@@ -5,11 +5,13 @@ import random
 import numpy as np
 import pygame
 
+import controls
 import missiles
 import missions
 import radar
 import sound
 import weapons
+from computer import SIDES, Computer
 from craft import WHEEL_LIMIT
 from parts import WEAPONS, draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
@@ -20,10 +22,10 @@ WARPS = [1, 2, 4, 8]
 PICK_PIXELS = 45    # how close to a tracked target the mouse must be to lead it or lock on
 SIGHT_ZOOM = 14.0   # the starting zoom; the pilot can see as far as the corners of this view
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
-HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
-        ("Down", "stop spinning"), ("Left mouse", "fire the chosen weapons at the mouse; guns lead tracked targets"),
+HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
+        ("Left mouse", "fire the chosen weapons at the mouse; guns lead tracked targets"),
         ("Weapon keys", "choose which weapons the mouse fires"),
-        ("Missiles", "hold the click on a tracked target to lock, let go to launch"), ("Your own keys", "listed bottom left"),
+        ("Missiles", "hold the click on a tracked target to lock, let go to launch"), ("Your part keys", "listed bottom left"),
         ("R", "radar pulse (default key); shows and tracks what is out of sight"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
@@ -48,7 +50,8 @@ def make_stars():
 
 
 class Flight:
-    def __init__(self, parts_factory, start, leave, speaker):
+    def __init__(self, parts_factory, start, leave, speaker, keys=None):
+        self.controls = keys or controls.Controls()
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
         self.speaker = speaker
         self.stars = make_stars()
@@ -57,6 +60,7 @@ class Flight:
 
     def restart(self):
         self.world = World(self.parts_factory(), self.start)
+        self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
         self.zoom, self.map_zoom, self.shown_zoom = SIGHT_ZOOM, 0.12, SIGHT_ZOOM
         self.map, self.pan = False, np.zeros(2)
@@ -84,6 +88,7 @@ class Flight:
                 name = pygame.key.name(e.key)
                 self.held.add(name)
                 if not self.help:
+                    self.fly_key(self.controls.action(name))
                     self.choose_weapons(name)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
@@ -103,6 +108,15 @@ class Flight:
                 self.zoom = max(0.5, min(40.0, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
+
+    def fly_key(self, action):
+        """A flight key went down. Pushing and turning act for as long as it is held, see update."""
+        if action in controls.MANEUVERS:
+            self.computer.choose(self.world, action)
+            self.speaker.play("click")
+        elif action in SIDES and self.world.player and self.computer.mode != "hover":
+            if self.computer.able(self.world, self.world.player)[action] == 0:
+                self.world.events.append(f"No working automatic engine pushes {action}")
 
     def weapon_groups(self):
         """The keys that select weapons, and the kinds of weapon each one selects."""
@@ -128,17 +142,15 @@ class Flight:
         if self.help:
             self.speaker.update(dt, {"space": 0.6})
             return
-        keys = pygame.key.get_pressed()
-        turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
-        if turn == 0:
-            turn = 0 if keys[pygame.K_DOWN] else None
+        stick = {self.controls.action(key) for key in self.held}
         self.world.pick_radius = PICK_PIXELS / self.shown_zoom
         self.world.radar.sight = math.hypot(*pygame.display.get_surface().get_size()) / 2 / SIGHT_ZOOM
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
             for _ in range(self.warp):
-                self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None)
+                push, turn = self.computer.fly(self.world, stick)
+                self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None, push)
                 self.world.step()
         run = self.world.mission
         if run and run.done and not self.recorded:
@@ -476,8 +488,9 @@ class Flight:
         R, z = craft.rotation(), self.shown_zoom
         for p, centre in zip(craft.parts, craft.world_parts()):
             up = R @ np.array(p.facing, float) * z
+            throttle = 0.35 + 0.65 * p.firing
             cx, cy = self.px(centre)
-            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
+            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
             if p.kind in ("gun", "laser"):
                 aim = up / z
@@ -552,6 +565,22 @@ class Flight:
                 pygame.draw.polygon(surf, WARN, [(cx + ux * 16, cy + uy * 16), (cx - uy * 8, cy + ux * 8), (cx + uy * 8, cy - ux * 8)])
                 text(surf, f"{dist:,.0f}", (cx - ux * 22, cy - uy * 22), WARN, 18, "center")
 
+    def draw_flight_keys(self, surf):
+        """The maneuver keys along the bottom, lit while they are on, and the keys that push and turn."""
+        keys, w, h = self.controls.keys, *self.size
+        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else name.capitalize()}")
+                 for name in controls.MANEUVERS]
+        x = w / 2 - 56 * len(chips)
+        for name, label in chips:
+            on = self.controls.steady if name == "steady" else self.computer.mode == name
+            box = pygame.Rect(x + 3, h - 38, 106, 26)
+            pygame.draw.rect(surf, (45, 75, 120) if on else (22, 26, 38), box, border_radius=5)
+            pygame.draw.rect(surf, ACCENT if on else (52, 60, 82), box, 1, border_radius=5)
+            text(surf, label, box.center, INK if on else DIM, 18, "center")
+            x += 112
+        text(surf, "   ".join(f"{keys[name].upper()} {name}" for name in controls.ACTIONS if name not in controls.MANEUVERS),
+             (w / 2, h - 46), DIM, 18, "midbottom")
+
     def draw_hud(self, surf):
         w, h = self.size
         craft = self.world.player
@@ -560,6 +589,7 @@ class Flight:
         text(surf, f"Time x{self.warp}", (w - 16, 40), WARN if self.warp > 1 else DIM, 20, "topright")
         text(surf, "F1 help", (w - 16, 60), DIM, 18, "topright")
         if craft:
+            self.draw_flight_keys(surf)
             b = self.world.nearest_body(craft.pos)
             rel = craft.pos - b.pos
             dist = np.hypot(*rel)
@@ -624,12 +654,15 @@ class Flight:
         for i, (m, _) in enumerate(self.messages):
             text(surf, m, (w / 2, 20 + 24 * i), WARN, 24, "midtop")
         if self.map:
-            text(surf, "MAP   drag to look around, wheel to zoom, Tab to close", (w / 2, h - 14), DIM, 20, "midbottom")
+            text(surf, "MAP   drag to look around, wheel to zoom, Tab to close", (w / 2, h - 68), DIM, 20, "midbottom")
         if self.help:
-            box = pygame.Rect(0, 0, 600, 60 + 28 * len(HELP))
+            rows = [(key.upper(), controls.ACTIONS[name][0]) for name, key in self.controls.keys.items()]
+            rows = [(" ".join(k for k, _ in rows[:6]), "forward, back, slide left, slide right, turn left, turn right"),
+                    ("Arrows", "forward, back and turn")] + rows[6:] + HELP
+            box = pygame.Rect(0, 0, 640, 60 + 28 * len(rows))
             box.center = w // 2, h // 2
             pygame.draw.rect(surf, (22, 26, 38), box, border_radius=8)
             text(surf, "Paused", (box.x + 24, box.y + 16), INK, 28)
-            for i, (k, what) in enumerate(HELP):
+            for i, (k, what) in enumerate(rows):
                 text(surf, k, (box.x + 24, box.y + 50 + 28 * i), WARN)
                 text(surf, what, (box.x + 180, box.y + 50 + 28 * i), INK)

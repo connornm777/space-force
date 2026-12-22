@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from parts import ION_POWER
+from parts import EXHAUST_SPEED, ION_POWER
 
 WHEEL_TORQUE, WHEEL_LIMIT = 90.0, 150.0   # the command module's reaction wheel: torque and momentum it can hold
 TURN_SPEED = 2.0           # Left/Right will not spin the ship faster than this
@@ -60,6 +60,35 @@ def components(n, joints, skip=()):
     return label, count
 
 
+def within_limits(curve, slope, least, limit):
+    """The x between least and limit that makes x @ curve @ x / 2 - slope @ x smallest.
+
+    Starts with everything held at a limit nearest zero. Then it lets go of whichever value gains
+    most by moving, solves for the free ones, and holds any that run into a limit.
+    """
+    x = np.clip(0.0, least, limit)
+    free = np.zeros(len(x), bool)
+    for _ in range(6 * len(x)):
+        pull = slope - curve @ x
+        gain = np.where(free, 0.0, np.maximum(np.where(x < limit, pull, 0.0), np.where(x > least, -pull, 0.0)))
+        best = int(gain.argmax())
+        if gain[best] < 1e-7:
+            break
+        free[best] = True
+        while free.any():
+            step = np.zeros(len(x))
+            step[free] = np.linalg.solve(curve[np.ix_(free, free)], pull[free])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                room = np.where(step > 0, (limit - x) / step, np.where(step < 0, (least - x) / step, np.inf))
+            tight = int(room.argmin())
+            x = np.clip(x + min(1.0, room[tight]) * step, least, limit)
+            if room[tight] >= 1.0:
+                break
+            free[tight] = False
+            pull = slope - curve @ x
+    return x
+
+
 class Craft:
     def __init__(self, parts, pos, angle=0.0, vel=(0, 0), spin=0.0, joints=None):
         """`pos` and `vel` are those of the centre of mass."""
@@ -69,7 +98,8 @@ class Craft:
         self.angle, self.spin = angle, spin
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
-        self.assist = {}       # side thrusters helping the turn: part index to throttle
+        self.push = None       # force wanted from the automatic engines, in ship directions; None leaves them off
+        self.assist = {}       # what they are doing: part index to throttle
         self.aim = None                        # where weapons point
         self.field_hits = None                 # see weapons.run_fields
         self.landed = False
@@ -206,13 +236,14 @@ class Craft:
         """Local thrust on each part. Burns fuel when dt > 0."""
         F = np.zeros((len(self.parts), 2))
         for i, p in enumerate(self.parts):
-            p.firing = False
+            p.firing = 0.0
             throttle = 1.0 if p.on else self.assist.get(i, 0.0)
             if not (throttle and p.type.thrust) or self.blocked[i]:
                 continue
             if p.kind == "ion":
-                share = self.draw_power(ION_POWER * dt)
-                p.firing = share > 0
+                share = self.draw_power(ION_POWER * throttle * dt)
+                share *= throttle
+                p.firing = share
                 F[i] = np.array(p.facing) * p.type.thrust * share
                 continue
             need, share = throttle * p.type.thrust / p.type.exhaust * dt, 1.0
@@ -224,7 +255,7 @@ class Craft:
                 share = min(1.0, have / need)
                 for t in tanks:
                     t.fuel = max(0.0, t.fuel - need * share * t.fuel / have)
-            p.firing = True
+            p.firing = throttle
             F[i] = np.array(p.facing) * p.type.thrust * share * throttle
         return F
 
@@ -237,36 +268,89 @@ class Craft:
             return 0.0
         return change
 
-    def steer_with_side_thrusters(self, dt):
-        """Throttle up the side thrusters that push the way the pilot is turning."""
-        self.assist = {}
-        need = self.wanted_spin_change() * self.inertia / dt
-        if abs(need) < 1e-6:
-            return
-        for i, p in enumerate(self.parts):
-            if p.kind == "side" and not p.on and not self.blocked[i]:
-                torque = float(cross(self.r[i], np.array(p.facing) * p.type.thrust))
-                if torque * need > 0 and abs(torque) > 0.3 * p.type.thrust:
-                    self.assist[i] = abs(torque)
-        total = sum(self.assist.values())
-        if total:
-            self.assist = dict.fromkeys(self.assist, min(1.0, abs(need) / total))
+    def supplied(self, i):
+        """Whether an engine has something to burn."""
+        if self.parts[i].kind == "ion":
+            return self.charge() > 1
+        return any(t.fuel > 1e-6 for t in self.tanks.get(self.fuel_group[i], ()))
 
-    def wheel(self, thruster_torque, dt):
-        """Torque from the reaction wheel. Whatever spin it gives the ship it takes on
-        itself in the other direction, so the total never changes, and it can only hold
-        so much. After that, only thrusters can turn the ship."""
-        change = self.wanted_spin_change()
-        if not change:
+    def steer_engines(self, dt):
+        """Set the throttle of every automatic engine for the push and turn wanted.
+        Returns the torque of the reaction wheel."""
+        self.assist = {}
+        if self.command is None:
             return 0.0
-        torque = change * self.inertia / dt - thruster_torque
-        if torque * change <= 0:
-            return 0.0
-        torque = max(-WHEEL_TORQUE, min(WHEEL_TORQUE, torque))
+        low = high = 0.0
         held = self.command.wheel
-        after = max(-WHEEL_LIMIT, min(WHEEL_LIMIT, held - torque * dt))
-        self.command.wheel = after
-        return (held - after) / dt
+        if self.turn is not None or self.push is not None and any(self.push):     # also evens out lopsided engines
+            low = max(-WHEEL_TORQUE, (held - WHEEL_LIMIT) / dt)
+            high = min(WHEEL_TORQUE, (held + WHEEL_LIMIT) / dt)
+        engines = [] if self.push is None else [i for i, p in enumerate(self.parts)
+                                                if p.automatic and not self.blocked[i] and self.supplied(i)]
+        torque = self.wanted_spin_change() * self.inertia / dt
+        relief = 0.3 * held if engines and abs(held) > WHEEL_LIMIT / 3 else 0.0      # let engines empty a full wheel
+        self.assist, wheel = self.share_out(engines, (0.0, 0.0) if self.push is None else self.push, torque, low, high, relief)
+        return wheel
+
+    def share_out(self, engines, push, torque, low, high, relief=0.0):
+        """Find throttles for these engines, and a wheel torque between low and high, that together
+        give this push and torque as nearly as possible.
+
+        This is least squares with limits. Going off course or twisting counts for much more
+        than pushing too little, so a lopsided ship flies straight and slowly instead of spinning.
+        """
+        most = max([self.parts[i].type.thrust for i in engines], default=1.0)       # keeps the numbers near 1
+        size = math.sqrt(self.inertia / self.mass)
+        want = math.hypot(*push)
+        ahead = np.array(push) / want if want > 1e-9 else np.array([0.0, 1.0])
+        along, across = (1.0, 4.0) if want > 1e-9 else (0.3, 0.3)
+        twist = 15.0 / size
+        thrust = np.array([np.array(self.parts[i].facing, float) * self.parts[i].type.thrust for i in engines]).reshape(-1, 2)
+        turning = cross(self.r[engines], thrust) if engines else np.zeros(0)
+        torque = max(low + turning[turning < 0].sum(), min(high + turning[turning > 0].sum(), torque))
+        relief = max(low, min(high, relief))
+
+        # one column per engine, and a last one for the wheel, whose share goes from -1 to 1
+        columns = np.empty((3, len(engines) + 1))
+        columns[0, :-1] = along * thrust @ ahead
+        columns[1, :-1] = across * (thrust[:, 1] * ahead[0] - thrust[:, 0] * ahead[1])
+        columns[2, :-1] = twist * turning
+        columns[:, -1] = 0, 0, twist * WHEEL_TORQUE
+        columns /= most
+        goal = np.array([along * want, 0.0, twist * torque]) / most
+        curve = columns.T @ columns + np.diag([1e-4] * len(engines) + [1e-3])
+        slope = columns.T @ goal
+        for k, i in enumerate(engines):                      # do not burn fuel for next to nothing
+            slope[k] -= 0.02 * self.parts[i].type.thrust * EXHAUST_SPEED / self.parts[i].type.exhaust / most
+        slope[-1] += 1e-3 * relief / WHEEL_TORQUE
+        least = np.array([0.0] * len(engines) + [low / WHEEL_TORQUE])
+        limit = np.array([1.0] * len(engines) + [high / WHEEL_TORQUE])
+        share = within_limits(curve, slope, least, limit)
+        return {i: float(u) for i, u in zip(engines, share) if u > 0.01}, float(share[-1]) * WHEEL_TORQUE
+
+    def engines_for(self, way):
+        """Throttles of the automatic engines when pushing as hard as possible one way."""
+        engines = [i for i, p in enumerate(self.parts) if p.automatic and not self.blocked[i] and self.supplied(i)]
+        most = sum(max(0.0, np.dot(self.parts[i].facing, way)) * self.parts[i].type.thrust for i in engines)
+        if not most:
+            return {}, 0.0
+        used, _ = self.share_out(engines, (way[0] * most, way[1] * most), 0.0, -WHEEL_TORQUE, WHEEL_TORQUE)
+        return used, sum(u * np.dot(self.parts[i].facing, way) * self.parts[i].type.thrust for i, u in used.items())
+
+    def engines_for_turn(self, direction):
+        """The same for turning on the spot: +1 left, -1 right. The torque includes the wheel's."""
+        engines = [i for i, p in enumerate(self.parts) if p.automatic and not self.blocked[i] and self.supplied(i)]
+        used, wheel = self.share_out(engines, (0.0, 0.0), direction * 1e9, -WHEEL_TORQUE, WHEEL_TORQUE)
+        torque = sum(u * float(cross(self.r[i], np.array(self.parts[i].facing) * self.parts[i].type.thrust))
+                     for i, u in used.items())
+        return used, abs(torque + wheel)
+
+    def abilities(self):
+        """Force the flight computer can get in each direction, and the torque it can turn with."""
+        ways = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
+        able = {name: max(0.0, float(self.engines_for(way)[1])) for name, way in ways.items()}
+        able["turn"] = float(min(self.engines_for_turn(1)[1], self.engines_for_turn(-1)[1]))
+        return able
 
     def ground_forces(self, body, R):
         """World force and torque on each part from resting on or hitting a planet."""
@@ -324,11 +408,12 @@ class Craft:
         self.update_mass()
         R = self.rotation()
         gravity = world.gravity(self.world_parts())   # per part, so tides are felt
-        self.steer_with_side_thrusters(dt)
+        wheel = self.steer_engines(dt)
         F = self.engine_forces(dt)
         T = np.zeros(len(self.parts))
         if self.command is not None:
-            T[self.parts.index(self.command)] = self.wheel(float(cross(self.r, F).sum()), dt)
+            T[self.parts.index(self.command)] = wheel
+            self.command.wheel -= wheel * dt       # it takes on the opposite spin, so the total never changes
         F = F + self.mass_i[:, None] * gravity @ R
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False
@@ -375,11 +460,20 @@ class Craft:
 
 
 def full_thrust_stress(parts):
-    """Worst weld load when each key group fires on its own, for the editor."""
+    """Worst weld load over every way the ship can push or turn, and every key group. For the editor."""
     craft = Craft(parts, (0, 0))
     worst = np.zeros(len(craft.joints))
+    def check():
+        return np.maximum(worst, craft.weld_loads(craft.engine_forces(0), np.zeros(len(parts))))
+    for used in [craft.engines_for(way)[0] for way in ((0, 1), (0, -1), (-1, 0), (1, 0))] + \
+            [craft.engines_for_turn(d)[0] for d in (1, -1)]:
+        craft.assist = used
+        worst = check()
+    craft.assist = {}
     for key in {k for p in parts for k in p.keys}:
         for p in parts:
             p.on = key in p.keys
-        worst = np.maximum(worst, craft.weld_loads(craft.engine_forces(0), np.zeros(len(parts))))
+        worst = check()
+    for p in parts:
+        p.on = False
     return craft, worst

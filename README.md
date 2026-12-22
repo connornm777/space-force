@@ -1,7 +1,7 @@
 # Space Force
 
-A 2D space game with roughly real physics. Build a rocket out of parts, give the
-parts your own keys, then launch it into a small solar system full of asteroids.
+A 2D space game with roughly real physics. Build a rocket out of parts, let the flight
+computer fly it or take over any engine yourself, then launch it into a small solar system full of asteroids.
 
 ```
 pip install -r requirements.txt
@@ -12,6 +12,8 @@ python main.py
 
 - Pick a part on the left and click the grid. Touching parts are welded together.
 - Right click removes. `R` rotates, `M` mirrors, `Ctrl+Z` undoes, the wheel zooms.
+- Under **Flying** are the keys that push and turn. Point at one to see which engines it
+  fires on this ship. Red means nothing can do it. **Flight keys** explains and changes them all.
 - With no part picked, click or drag a box to select parts, then press `K` and
   the key you want. Many parts can share a key and a part can have several keys.
   Pressing a key the selection already has takes it away.
@@ -20,10 +22,10 @@ python main.py
 
 | Part | What it does |
 | --- | --- |
-| Command module | Required. Turns the ship and sends radar pulses (`R` by default). Lose it and the flight is over. |
+| Command module | Required. Turns the ship, runs the flight computer and sends radar pulses (`R` by default). Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
 | Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
-| Side thruster | For turning. Joins in with `Left`/`Right`/`Down` by itself and burns a quarter of the fuel. |
+| Side thruster | For sliding and turning. Burns a quarter of the fuel for the same push. |
 | Solid booster | Own fuel, cannot be shut off. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
@@ -34,19 +36,37 @@ python main.py
 | Laser | Follows the mouse, never misses, wears things down slowly. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers the three parts above. The command module slowly recharges it. |
+| Battery | Powers lasers, ion thrusters and force fields. The command module slowly recharges it. |
 
 ## Flight
+
+**Flight computer.** Say where to go and it works out which engines to fire, and how hard,
+so the ship goes straight even if it is lopsided. The same keys fly every ship:
+
+| Key | Does |
+| --- | --- |
+| `W` `S` `A` `D` | Push forward, back, left, right |
+| `Q` `E` | Turn |
+| `1` Steady | Stops the spin and holds the heading whenever you are not turning. Stays on until pressed again |
+| `2` Stop | Turns and burns until the ship stands still |
+| `3` / `4` | Points the nose along or against your path |
+| `5` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+
+The arrow keys also push and turn. All of these can be changed in the hangar.
+
+**Manual engines.** An engine without a key is automatic. Give it a key (`K` in the hangar) and
+only that key fires it; the computer leaves it alone. *Automatic* hands it back. Boosters,
+separators and force fields always use their own keys.
 
 **Weapons.** Guns, lasers and missiles are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
-`Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
-`Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume. Everything else is whatever you set.
+`Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
+`Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
-**Turning.** Spin is conserved: let go and the ship keeps turning. The command
+**Turning.** Spin is conserved: with Steady off, let go and the ship keeps turning. The command
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
@@ -90,6 +110,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | --- | --- |
 | `parts.py` | Part stats, ship designs, part drawing |
 | `craft.py` | Rigid body flight and the weld stress check |
+| `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
 | `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
 | `weapons.py` | Guns, lasers and force fields |

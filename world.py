@@ -202,11 +202,12 @@ class World:
         if fired:
             self.separate(craft, fired)
 
-    def hold(self, keys, turn=None, aim=None, fire=None):
-        """Keys currently held down, where the mouse points, and the key of the weapon group it is firing."""
+    def hold(self, keys, turn=None, aim=None, fire=None, push=(0.0, 0.0)):
+        """Part keys currently held down, the turn and push wanted from the flight computer, where the
+        mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
-        self.player.turn, self.player.aim = turn, aim
+        self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
             if p.weapon:
@@ -343,7 +344,7 @@ class World:
         if craft is self.player:
             self.player = next((c for c in pieces if c.command), None)
             if self.player:
-                self.player.turn, self.player.aim = craft.turn, craft.aim
+                self.player.turn, self.player.aim, self.player.push = craft.turn, craft.aim, craft.push
             else:
                 self.events.append("Command module lost")
         elif craft.command and not any(c.command for c in pieces):
