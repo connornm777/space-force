@@ -82,8 +82,9 @@ def make_effects(rng):
         "boom": 0.75 * fade(n(1.6, 40, 1100), 0.4) + 0.3 * fade(tone(1.6, 95, 32), 0.45),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
-        "tick": 0.22 * fade(tone(0.05, 1500), 0.02),
-        "drop": 0.4 * fade(tone(0.3, 300, 120), 0.1) + 0.25 * ring(0.3, (240, 610), 0.06),
+        "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
+        "lock": 0.25 * fade(tone(0.07, 1200), 0.03),
+        "locked": 0.3 * join(*[fade(tone(0.08, 1700), 0.06)] * 3),
         "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
         "echo": 0.25 * fade(tone(0.25, 1400), 0.06),
         "echo-ship": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
@@ -230,6 +231,8 @@ def flight_loops(world, ear):
                 total[JETS[p.kind]] += near
         if craft.field_hits is not None:
             total["field"] += near * (1 + min(3, len(craft.field_hits)))
+    for m in world.missiles:
+        total["jets"] += 1.5 * nearness(ear, m.pos) * m.burning
     for points, _ in world.beams:
         total["laser"] += nearness(ear, points[0])
     loops = {name: x / (1 + x) for name, x in total.items()}      # many at once never get deafening

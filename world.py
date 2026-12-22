@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-import bombs
 import hostiles
+import missiles
 import weapons
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -98,7 +98,8 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
-        self.beams, self.bombs, self.blasts = [], [], []
+        self.beams, self.missiles, self.blasts = [], [], []
+        self.targeting = None      # missile lock in progress
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -175,7 +176,7 @@ class World:
         craft = self.player
         if craft is None:
             return
-        fired, bomb = [], False
+        fired = []
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -186,26 +187,33 @@ class World:
             elif p.kind == "field":
                 p.on = not p.on
                 self.noise("field-on" if p.on else "field-off", craft.pos)
-            elif p.kind == "bomb":
-                bomb = True
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
-            elif p.toggle:
+            elif p.toggle and not p.weapon:
                 p.on = not p.on
-        if bomb:
-            bombs.light(self, craft, key)
         if fired:
             self.separate(craft, fired)
 
-    def hold(self, keys, turn=None, aim=None, trigger=()):
-        """Keys currently held down, where the mouse points, and the kinds of weapon it is firing."""
+    def hold(self, keys, turn=None, aim=None, fire=None):
+        """Keys currently held down, where the mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
-        self.player.turn, self.player.aim, self.player.trigger = turn, aim, trigger
+        self.player.turn, self.player.aim = turn, aim
+        lock = False
         for p in self.player.parts:
-            if not p.toggle and p.kind not in ("booster", "separator", "field"):
+            if p.weapon:
+                p.on = fire in p.keys
+                lock |= p.on and p.kind == "missile"
+            elif not p.toggle and p.kind not in ("booster", "separator", "field"):
                 p.on = any(k in keys for k in p.keys)
+
+        # missiles lock while the button is held and launch when it is let go
+        if lock:
+            self.targeting = self.targeting or missiles.Targeting(fire)
+        elif self.targeting:
+            targeting, self.targeting = self.targeting, None
+            missiles.release(self, targeting)
 
     def separate(self, craft, fired):
         cut, kicks = set(), []
@@ -250,7 +258,7 @@ class World:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
                     p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
-                    p.bombs = min(p.type.bombs, p.bombs + p.type.bombs * RESTOCK_RATE * dt)
+                    p.missiles = min(p.type.missiles, p.missiles + p.type.missiles * RESTOCK_RATE * dt)
                     p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
@@ -270,7 +278,7 @@ class World:
         weapons.fire(self, dt)
         weapons.run_fields(self, dt)
         weapons.move_bullets(self, dt)
-        bombs.move(self, dt)
+        missiles.move(self, dt)
         for b in self.blasts:
             b[1] += dt
         self.blasts = [b for b in self.blasts if b[1] < 0.5]
@@ -323,7 +331,7 @@ class World:
         if craft is self.player:
             self.player = next((c for c in pieces if c.command), None)
             if self.player:
-                self.player.turn, self.player.aim, self.player.trigger = craft.turn, craft.aim, craft.trigger
+                self.player.turn, self.player.aim = craft.turn, craft.aim
             else:
                 self.events.append("Command module lost")
         elif craft.command and not any(c.command for c in pieces):

@@ -15,6 +15,7 @@ APPEAR_AT = 480.0
 LOSE_AT = 1600.0                   # give up when the player gets this far away
 CLOSE, FAR = 55.0, 110.0           # distance they like to keep
 GUN_REACH, LASER_REACH = 260.0, 155.0
+DEFEND = {"gun": (45.0, 0.2), "laser": (100.0, 0.02)}    # how close missiles get before they shoot, and how far they miss
 
 
 def enemies(world):
@@ -54,7 +55,7 @@ def update(world, dt):
 
 
 def idle(c):
-    c.turn, c.trigger = None, ()
+    c.turn = None
     for p in c.parts:
         p.on = False
 
@@ -89,7 +90,7 @@ def steer(world, c, target):
         return (angle - nose + math.pi) % (2 * math.pi) - math.pi
     c.turn = max(-1.0, min(1.0, off(want) * 1.5))
     sweep = target.radius * 0.5 * np.array([math.sin(world.time * 2), math.cos(world.time * 3)])
-    c.aim, c.trigger = target.pos + sweep, ()
+    c.aim = target.pos + sweep
     for p in c.parts:
         if p.kind in ("thruster", "ion"):
             p.on = moving and abs(off(want)) < 0.35
@@ -98,3 +99,12 @@ def steer(world, c, target):
             c.aim = c.pos + dist * np.array([math.cos(shot), math.sin(shot)])
         elif p.kind == "laser":
             p.on = attack and dist < LASER_REACH
+    threat = min(world.missiles, key=lambda m: math.hypot(*(m.pos - c.pos)), default=None)
+    gap = threat.pos - c.pos if threat else np.zeros(2)
+    for p in c.parts if threat else ():
+        reach, error = DEFEND.get(p.kind, (0, 0))
+        if math.hypot(*gap) < reach:
+            lead = gap + (threat.vel - c.vel) * math.hypot(*gap) / BULLET_SPEED if p.kind == "gun" else gap
+            way = math.atan2(lead[1], lead[0]) + error * math.sin(world.time * 9 + id(threat) % 7)
+            c.aim = c.pos + math.hypot(*lead) * np.array([math.cos(way), math.sin(way)])
+            p.on = True

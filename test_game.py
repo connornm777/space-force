@@ -12,17 +12,17 @@ from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from flight import Flight
 from parts import Design, Part
 import hostiles
-import bombs
+import missiles
 import radar
 import sound
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
 
-def run(world, seconds, keys=(), turn=None, aim=None):
-    """Fly for a while. `aim` is where the mouse points, measured from the ship."""
+def run(world, seconds, keys=(), turn=None, aim=None, fire=None):
+    """Fly for a while. `aim` is where the mouse points, measured from the ship, and `fire` the weapon key it uses."""
     for _ in range(int(seconds / DT)):
-        world.hold(set(keys), turn, None if aim is None or world.player is None else world.player.pos + aim)
+        world.hold(set(keys), turn, None if aim is None or world.player is None else world.player.pos + aim, fire)
         world.step()
 
 
@@ -286,7 +286,7 @@ def seconds_to_split(radius):
     rock = Asteroid(w.player.pos + (60, 0), (0, 0), radius)
     w.asteroids = [rock]
     for n in range(1200):
-        w.hold({"l"}, 0, rock.pos)
+        w.hold(set(), 0, rock.pos, "l")
         w.step()
         if rock not in w.asteroids:
             return n * DT
@@ -298,8 +298,8 @@ def test_laser_hits_where_it_points_and_big_rocks_take_longer():
 
 
 def test_laser_fires_on_click_and_needs_charge():
-    w = armed(Part("laser", 0, 1))
-    w.hold(set(), 0, w.player.pos + (50, 0), trigger=["laser"])
+    w = armed(Part("laser", 0, 1, keys=["l"]))
+    w.hold(set(), 0, w.player.pos + (50, 0), "l")
     w.step()
     assert len(w.beams) == 1 and w.player.charge() < 100
     w.player.batteries[0].charge = 0
@@ -339,7 +339,7 @@ def test_force_field_toggles_stays_on_and_drains_the_battery():
     w.press("g")
     run(w, 3)
     assert w.player.field_hits is not None and w.player.charge() == pytest.approx(100 - 3 * 3, abs=1)
-    run(w, 0.1, {"f"}, aim=(50, 0))
+    run(w, 0.1, fire="f", aim=(50, 0))
     np.testing.assert_allclose(np.hypot(*(w.bullets[0].vel - w.player.vel)), weapons.BULLET_SPEED, rtol=0.05)
     w.press("g")
     run(w, 0.1)
@@ -393,7 +393,7 @@ def test_hostile_can_be_shot_down(monkeypatch):
     foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 40))
     w.crafts.append(foe)
     before = w.score
-    run(w, 4, {"f"}, aim=(0, 40))
+    run(w, 4, fire="f", aim=(0, 40))
     assert w.score >= before + 100 and not hostiles.enemies(w)
 
 
@@ -414,7 +414,7 @@ def test_laser_bends_like_light_near_a_hole_and_is_straight_elsewhere():
 
 def test_laser_aimed_too_close_falls_in():
     w, hole = quiet_hole_level("corsair")
-    w.hold({"l"}, None, hole.pos + (2.0 * hole.radius, 0))     # a straight line would miss
+    w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "l")     # a straight line would miss
     w.step()
     end = w.beams[0][0][-1]
     assert np.hypot(*(end - hole.pos)) == pytest.approx(hole.radius, rel=0.02)
@@ -424,7 +424,7 @@ def test_laser_aimed_too_close_falls_in():
 
 def test_gun_recoil_and_range():
     w = armed(Part("gun", 0, 1, keys=["f"]))
-    run(w, 0.1, {"f"}, aim=(0, 50))
+    run(w, 0.1, fire="f", aim=(0, 50))
     assert w.player.vel[1] < -0.2
     shot = w.bullets[0]
     start = shot.pos.copy()
@@ -434,18 +434,18 @@ def test_gun_recoil_and_range():
 
 def test_guns_share_ammo_stores_and_stop_when_empty():
     w = armed(Part("gun", 0, 1, keys=["f"]))
-    run(w, 12, {"f"}, aim=(0, 50))
+    run(w, 12, fire="f", aim=(0, 50))
     assert w.player.ammo() == 0
     fired = len(w.bullets)
-    run(w, 1, {"f"}, aim=(0, 50))
+    run(w, 1, fire="f", aim=(0, 50))
     assert len(w.bullets) <= fired
     assert armed(Part("gun", 0, 1), Part("ammo", 1, 0)).player.ammo() == 560
 
 
-def test_click_fires_only_the_chosen_kind_of_weapon():
-    for kinds, shots, beams in ((["gun"], 1, 0), (["laser"], 0, 1), (["gun", "laser"], 1, 1)):
-        w = armed(Part("gun", 1, 0), Part("laser", -1, 0))
-        w.hold(set(), None, w.player.pos + (100.0, 50), trigger=kinds)
+def test_click_fires_only_the_chosen_group():
+    for key, shots, beams in (("f", 1, 0), ("l", 0, 1), ("x", 1, 1), (None, 0, 0)):
+        w = armed(Part("gun", 1, 0, keys=["f", "x"]), Part("laser", -1, 0, keys=["l", "x"]))
+        w.hold(set(), None, w.player.pos + (100.0, 50), key)
         w.step()
         assert (len(w.bullets), len(w.beams)) == (shots, beams)
         for b in w.bullets:
@@ -456,112 +456,140 @@ def test_click_fires_only_the_chosen_kind_of_weapon():
 def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     monkeypatch.setattr("parts.SAVE_DIR", tmp_path)
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "keys": keys, "toggle": False}
-            for x, (k, keys) in enumerate([("command", ["r"]), ("turret", ["t"]), ("missile", ["m"]), ("rack", []), ("gun", ["f"])])]
+            for x, (k, keys) in enumerate([("command", ["r"]), ("turret", ["t"]), ("bomb", ["b"]), ("missile", ["m"]), ("gun", ["f"])])]
     (tmp_path / "old.json").write_text(json.dumps(rows))
     d = Design.load("old")
     assert [(p.kind, p.keys) for p in d.parts.values()] == \
-           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("strut", []), ("gun", ["f"])]
+           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["m"]), ("gun", ["f"])]
     assert len(d.connected()) == 5
 
 
-def bomb_away(w, held=0.0):
-    """Light a bomb, hold it for a while, let go."""
-    w.press("b")
-    run(w, held, turn=0)
-    bombs.release(w, "b")
+def shoot_missile(w, thing, hold=0.6):
+    """Hold the click on something, then let go."""
+    for _ in range(int(hold / DT)):
+        w.hold(set(), None, thing.pos, "m")
+        w.step()
+    w.hold(set(), None, thing.pos)
 
 
-def test_bomb_is_lit_on_press_and_let_go_on_release():
-    w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("bomb", -1, 0, 2, keys=["b"]))
-    w.press("b")
-    run(w, 2)
-    bomb, = w.bombs
-    assert w.player.bomb_count() == 15 and np.hypot(*(bomb.pos - w.player.pos)) < 1.5       # still in its bay
-    bombs.release(w, "x")
-    assert bomb.bay
-    bombs.release(w, "b")
-    run(w, bombs.FUSE - 2.1)
-    assert w.bombs == [bomb] and 12 < np.hypot(*(bomb.pos - w.player.pos)) < 25 and not w.bullets
-    run(w, 0.2)
-    assert not w.bombs and len(w.bullets) > 100
-
-
-def test_bomb_held_too_long_goes_off_in_the_ship():
-    w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("tank", -1, 0))
-    w.press("b")
-    run(w, bombs.FUSE + 0.5)
-    assert not w.bombs and (w.player is None or len(w.player.parts) < 4)
-
-
-def test_bomb_floats_free_if_its_bay_is_destroyed():
-    w = armed(Part("bomb", 1, 0, 2, keys=["b"]))
-    w.press("b")
-    run(w, 0.5)
-    w.hurt(w.player, 2, 5)
-    run(w, 0.1)
-    assert len(w.bombs) == 1 and w.bombs[0].bay is None
-    bombs.release(w, "b")
-    run(w, bombs.FUSE)
-    assert not w.bombs
-
-
-def test_bomb_flashes_faster_and_faster():
-    w = armed(Part("bomb", 1, 0, 2, keys=["b"]))
-    w.press("b")
-    bomb, count = w.bombs[0], []
-    for bomb.age in range(6):
-        count.append(bomb.flashes)
-    steps = np.diff(count)
-    assert (np.diff(steps) > 0).all() and steps[-1] > 4 * steps[0]
-
-
-def test_bomb_goes_off_when_it_meets_a_rock():
-    w = armed(Part("bomb", 1, 0, 1, keys=["b"]))
-    rock = Asteroid(w.player.pos + (6, 0), (0, 0), 3)
+def test_missile_needs_a_lock_and_fires_one_at_a_time():
+    w = armed(Part("missile", 1, 0, keys=["m"]), Part("missile", -1, 0, keys=["m"]), Part("rack", 0, 1))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
-    bomb_away(w)
-    run(w, 0.8)
-    assert not w.bombs and rock not in w.asteroids
+    assert w.player.missile_count() == 6
+    w.press("r")
+    run(w, 0.5)
+    shoot_missile(w, rock, hold=0.1)
+    assert not w.missiles                              # let go too early
+    shoot_missile(w, Asteroid(w.player.pos - (0, 25.0), (0, 0), 3))
+    assert not w.missiles                              # nothing there
+    shoot_missile(w, rock)
+    assert len(w.missiles) == 1 and w.player.missile_count() == 5
 
 
-def test_bombs_push_an_armored_ship_but_wreck_a_bare_one():
-    random.seed(1)
-    w = empty_space(Craft(Design.load("orion").flight_parts(), (0, 0)))
-    parts = len(w.player.parts)
-    for _ in range(8):
-        bomb_away(w, bombs.FUSE - 1.5)
-        run(w, 2, turn=0)
-    assert w.player.vel[1] > 30 and len(w.player.parts) == parts
-    w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("tank", -1, 0))
-    for _ in range(8):
-        if w.player:
-            bomb_away(w, bombs.FUSE - 1.5)
-            run(w, 2, turn=0)
-    assert w.player is None or len(w.player.parts) < 4
+def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
+    w.crafts.append(foe)
+    w.asteroids = [Asteroid(foe.pos + (4, 0), (0, 0), 2)]
+    w.press("r")
+    run(w, 0.5)
+    shoot_missile(w, w.asteroids[0])
+    assert w.missiles[0].target.token is foe.parts[0]
 
 
-def test_wheel_picks_one_weapon_and_the_mouse_can_hold_a_bomb(monkeypatch):
+@pytest.mark.parametrize("place,vel", [((0, 28.0), (0, 0)), ((150.0, 120), (-20, 30)), ((-300.0, -50), (40, 10))])
+def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = World(Design.load("corsair").flight_parts(), "orbit")
+    w.populate = lambda: None
+    w.hostile_wait = math.inf
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + place, 0, w.player.vel + vel)
+    w.crafts.append(foe)
+    w.press("r")
+    run(w, 2.5)
+    shoot_missile(w, foe)
+    assert len(w.missiles) == 1
+    run(w, 14)
+    assert not hostiles.enemies(w) and not w.missiles
+
+
+def test_missile_gives_up_when_its_target_is_gone():
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    w.asteroids = [rock]
+    w.press("r")
+    run(w, 0.5)
+    shoot_missile(w, rock)
+    w.asteroids = []
+    run(w, 1)
+    assert w.missiles[0].target is None and not w.missiles[0].burning
+
+
+def test_no_missile_lock_without_a_track():
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    w.asteroids = [rock]
+    shoot_missile(w, rock)
+    assert not w.missiles
+    w.press("r")
+    run(w, 0.5)
+    shoot_missile(w, rock)
+    assert len(w.missiles) == 1
+
+
+@pytest.mark.parametrize("kind", ["gun", "laser"])
+def test_missile_can_be_shot_down(kind):
+    w = armed(Part(kind, 0, 1, keys=["f"]))
+    m = missiles.Missile(w.player.pos + (60.0, 0), np.zeros(2), 0.0, None)
+    m.age = 1.0
+    w.missiles = [m]
+    for _ in range(90):
+        w.hold(set(), None, m.pos, "f")
+        w.step()
+    assert not w.missiles and len(w.player.parts) == 3
+
+
+def test_hostile_ships_shoot_at_missiles_that_get_close():
+    random.seed(2)
+    w = armed()
+    foe = hostiles.spawn(w, "gunboat")
+    m = missiles.Missile(foe.pos + (60.0, 0), foe.vel.copy(), 0.0, None)
+    m.age = 1.0
+    w.missiles = [m]
+    run(w, 3)
+    assert not w.missiles and foe in w.crafts
+
+
+def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     pygame.init()
     pygame.display.set_mode((800, 600))
     silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
-    f = Flight(lambda: Design.load("orion").flight_parts(), "orbit", None, silent)
+    f = Flight(lambda: Design.load("corsair").flight_parts(), "orbit", None, silent)
+    w = f.world
+    w.populate = lambda: None
     send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
-    zoom, seen = f.zoom, []
-    for _ in range(4):
-        seen.append(f.chosen_weapon())
-        send(pygame.MOUSEWHEEL, x=0, y=-1)
-    assert seen == ["gun", "laser", "bomb", "gun"] and f.zoom == zoom
-    send(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0))      # lasers now
+    click = lambda down: send(pygame.MOUSEBUTTONDOWN if down else pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
+    send(pygame.KEYDOWN, key=pygame.K_l)
     f.update(DT)
-    assert f.world.beams and not f.world.bullets
-    send(pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
-    send(pygame.MOUSEWHEEL, x=0, y=-1)
-    send(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0))
+    assert not w.beams and not w.bullets             # choosing does not fire
+    click(True)
     f.update(DT)
-    assert len(f.world.bombs) == 1 and f.world.bombs[0].bay and not f.world.beams
-    send(pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
-    assert f.world.bombs[0].bay is None
+    assert w.beams and not w.bullets
+    send(pygame.KEYDOWN, key=pygame.K_f)
+    f.update(DT)
+    assert w.bullets and not w.beams
+    send(pygame.KEYDOWN, key=pygame.K_m)
+    f.update(DT)
+    assert w.targeting
+    click(False)
+    f.update(DT)
+    assert not w.targeting and not w.missiles        # nothing was locked
+    zoom = f.zoom
+    send(pygame.MOUSEWHEEL, x=0, y=1)
+    assert f.zoom > zoom
 
 
 def test_sight_is_a_circle_and_radar_reaches_past_it():
@@ -649,7 +677,7 @@ def tracked_shot(pulse):
         w.press("r")
     run(w, 1)
     for n in range(240):
-        w.hold({"f"} if n < 2 else set(), None, rock.pos)
+        w.hold(set(), None, rock.pos, "f" if n < 2 else None)
         w.step()
     return rock not in w.asteroids
 
@@ -673,7 +701,7 @@ def test_every_noise_the_world_makes_has_a_sound():
     import re
     from pathlib import Path
     made = set(sound.make_effects(np.random.default_rng(1)))
-    for file in ("world", "weapons", "bombs", "hostiles", "radar"):
+    for file in ("world", "weapons", "missiles", "hostiles", "radar"):
         for call in re.findall(r"noise\((.*)", (Path(sound.__file__).parent / f"{file}.py").read_text()):
             if not call.startswith("self"):
                 assert set(re.findall(r'"([a-z-]+)"', call)) <= made, call

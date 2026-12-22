@@ -9,8 +9,9 @@ from radar import Contact
 GUN_DELAY, GUN_KICK = 0.14, 2.0            # seconds between shots, recoil impulse
 HOSTILE_GUN = 1.5                          # hostile guns take this much longer between shots
 BULLET_SPEED, BULLET_LIFE = 220.0, 12.0
+BULLET_MASS = GUN_KICK / BULLET_SPEED
 BULLET_DAMAGE = 0.25                       # share of an ordinary part destroyed per hit
-PARTICLE_ON_ARMOR = 0.35                   # share of a bomb particle's damage that armor feels
+MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
@@ -27,13 +28,9 @@ FIELD_FORCE = 800.0                        # push on asteroids and ships
 
 
 class Bullet:
-    """A gun shot, or a particle from a bomb."""
-
-    def __init__(self, pos, vel, hostile, life=BULLET_LIFE, damage=BULLET_DAMAGE,
-                 mass=GUN_KICK / BULLET_SPEED, speed=BULLET_SPEED):
-        self.pos, self.vel = pos, vel
-        self.hostile = hostile     # fired by a hostile, by the player (False), or None: hits everyone
-        self.life, self.damage, self.mass, self.speed = life, damage, mass, speed
+    def __init__(self, pos, vel, hostile):
+        self.pos, self.vel, self.hostile = pos, vel, hostile
+        self.life = BULLET_LIFE
 
 
 def closest(rel, path):
@@ -45,7 +42,7 @@ def closest(rel, path):
 
 def may_hit(craft, world, hostile):
     """Pilots do not hit their own side; loose wreckage stops everything."""
-    return craft.command is None or hostile is None or (craft is world.player) == hostile
+    return craft.command is None or (craft is world.player) == hostile
 
 
 def fire(world, dt):
@@ -57,7 +54,7 @@ def fire(world, dt):
             p.cooldown -= dt
             if p.cooldown > 0:
                 continue
-            if p.kind != "gun" or craft.aim is None or not (p.on or p.kind in craft.trigger):
+            if p.kind != "gun" or craft.aim is None or not p.on:
                 continue
             here = craft.world_parts()[i]
             aim = gun_aim(world, craft, here) - here
@@ -72,7 +69,7 @@ def fire(world, dt):
                                             craft is not world.player))
                 craft.hit(i, -aim * GUN_KICK)
         for i, p in enumerate(craft.parts):
-            if p.kind == "laser" and craft.aim is not None and (p.on or p.kind in craft.trigger):
+            if p.kind == "laser" and craft.aim is not None and p.on:
                 share = craft.draw_power(LASER_POWER * dt)
                 if share > 0:
                     shine(world, craft, i, share * dt)
@@ -148,6 +145,8 @@ def shine(world, craft, i, dt):
         if other is not craft and may_hit(other, world, hostile):
             targets += [((other, j), centre, 0.5) for j, centre in enumerate(other.world_parts())]
 
+    targets += [(m, m.pos, MISSILE_SIZE) for m in world.missiles if m.age > MISSILE_SAFE]
+
     # where each stretch of the beam enters each target
     begin, along = points[:-1], np.diff(points, axis=0)
     lengths = np.sqrt((along ** 2).sum(-1))
@@ -169,6 +168,8 @@ def shine(world, craft, i, dt):
         dt *= HOSTILE_LASER
     if isinstance(target, tuple):
         world.hurt(*target, LASER_DAMAGE * dt)
+    elif target in world.missiles:
+        target.health -= LASER_DAMAGE * dt
     elif target in world.asteroids:
         target.heat += dt / (MELT_TIME * target.radius ** 2)
         if target.heat >= 1:
@@ -190,6 +191,13 @@ def move_bullets(world, dt):
             if k not in spent and rocks[m] in world.asteroids:
                 spent.add(k)
                 world.shatter(rocks[m], vel[k], scores=not world.bullets[k].hostile)
+    for m in world.missiles:
+        if m.age > MISSILE_SAFE:
+            near, _ = closest(m.pos - pos, (vel - m.vel) * dt)
+            for k in np.flatnonzero(near < MISSILE_SIZE):
+                if k not in spent:
+                    spent.add(k)
+                    m.health -= BULLET_DAMAGE
     for craft in list(world.crafts):
         close = np.sqrt(((craft.pos - pos) ** 2).sum(-1)) < craft.radius + 8
         for k in np.flatnonzero(close):
@@ -201,11 +209,10 @@ def move_bullets(world, dt):
             if len(touched):
                 spent.add(k)
                 i = int(touched[t[touched].argmin()])
-                craft.hit(i, (b.vel - craft.vel) * b.mass)
+                craft.hit(i, (b.vel - craft.vel) * BULLET_MASS)
                 world.burst(craft.world_parts()[i], craft.vel, 3)
                 world.noise("hit", b.pos)
-                shielded = b.hostile is None and craft.parts[i].kind == "armor"
-                world.hurt(craft, i, b.damage * (PARTICLE_ON_ARMOR if shielded else 1))
+                world.hurt(craft, i, BULLET_DAMAGE)
     alive = []
     for k, b in enumerate(world.bullets):
         b.pos = b.pos + b.vel * dt
@@ -233,8 +240,8 @@ def run_fields(world, dt):
         craft.field_hits = []
         for b in world.bullets:
             if may_hit(craft, world, b.hostile):   # a ship's own shots pass freely
-                kick = push_out(craft, b, 0.0, FIELD_BULLET_SHARE * b.speed ** 2 / 2 / FIELD_DEPTH, dt)
-                craft.vel = craft.vel - kick * b.mass / craft.mass
+                kick = push_out(craft, b, 0.0, FIELD_BULLET_SHARE * BULLET_SPEED ** 2 / 2 / FIELD_DEPTH, dt)
+                craft.vel = craft.vel - kick * BULLET_MASS / craft.mass
         for thing in world.asteroids + world.crafts:
             if thing is not craft:
                 kick = push_out(craft, thing, thing.radius, FIELD_FORCE / thing.mass, dt)
