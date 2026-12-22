@@ -10,6 +10,7 @@ from parts import Design, Part
 import hostiles
 import missiles
 import radar
+import sound
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
@@ -587,3 +588,46 @@ def test_no_missile_lock_without_a_track():
     run(w, 0.5)
     shoot_missile(w, rock)
     assert len(w.missiles) == 1
+
+
+def test_sounds_are_clean_and_loops_have_no_seam():
+    rng = np.random.default_rng(1)
+    loops = sound.make_loops(rng)
+    for name, wave in {**sound.make_effects(rng), **loops}.items():
+        assert np.isfinite(wave).all() and 0.05 < np.abs(wave).max() <= 1, name
+    for name, wave in loops.items():
+        jump = np.abs(wave[0] - wave[-1]).max()
+        assert jump <= 1.5 * np.abs(np.diff(wave, axis=0)).max(), name
+
+
+def test_every_noise_the_world_makes_has_a_sound():
+    import re
+    from pathlib import Path
+    made = set(sound.make_effects(np.random.default_rng(1)))
+    for file in ("world", "weapons", "missiles", "hostiles", "radar"):
+        for call in re.findall(r"noise\((.*)", (Path(sound.__file__).parent / f"{file}.py").read_text()):
+            if not call.startswith("self"):
+                assert set(re.findall(r'"([a-z-]+)"', call)) <= made, call
+
+
+def test_far_sounds_are_quiet_and_engines_are_heard():
+    here = np.zeros(2)
+    assert sound.nearness(here, (0, 0)) == 1
+    assert sound.nearness(here, (600, 0)) < 0.02
+    craft = Craft([Part("command", 0, 1), Part("tank", 0, 0), Part("thruster", 0, -1, keys=["w"])], (0, 0))
+    w = empty_space(craft)
+    assert sound.flight_loops(w, craft.pos)["engine"] == 0
+    run(w, 0.1, ["w"])
+    assert sound.flight_loops(w, craft.pos)["engine"] > 0.3
+
+
+def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("parts.SAVE_DIR", tmp_path)
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    a = sound.Sound()
+    before = a.volume
+    assert a.change(sound.pygame.K_F3) and a.change(sound.pygame.K_F2)
+    assert a.master == 0
+    b = sound.Sound()
+    assert b.muted and b.volume == pytest.approx(before - sound.STEP)
+    assert "volume" not in Design.names()

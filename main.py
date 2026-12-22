@@ -5,6 +5,8 @@ import pygame
 
 from editor import Editor
 from flight import Flight
+from sound import Sound
+from ui import INK, text
 
 SIZE = (1400, 860)
 FPS = 60
@@ -15,20 +17,29 @@ class Game:
         pygame.init()
         pygame.display.set_caption("Space Force")
         self.surface = pygame.display.set_mode(SIZE, pygame.RESIZABLE)
-        self.editor = Editor(self.launch)
+        self.speaker, self.volume_shown = Sound(), 0.0
+        self.editor = Editor(self.launch, self.speaker)
         self.screen = self.editor
 
     def launch(self, parts, start):
-        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land)
+        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker)
 
     def land(self):
         self.screen = self.editor
 
     def frame(self, events, dt):
         for e in events:
-            self.screen.handle(e)
+            if e.type == pygame.KEYDOWN and self.speaker.change(e.key):
+                self.volume_shown = 1.5
+            else:
+                self.screen.handle(e)
         self.screen.update(dt)
-        self.screen.draw(pygame.display.get_surface())
+        surf = pygame.display.get_surface()
+        self.screen.draw(surf)
+        self.volume_shown -= dt
+        if self.volume_shown > 0:
+            level = "off" if self.speaker.muted else f"{self.speaker.volume * 100:.0f}%"
+            text(surf, f"Sound {level}", (surf.get_width() / 2, surf.get_height() * 0.8), INK, 30, "center")
 
     def run(self):
         clock = pygame.time.Clock()

@@ -81,6 +81,7 @@ class Radar:
             return
         self.wait = RECHARGE
         origin = world.player.pos.copy()
+        world.noise("ping", origin)
         surface = []
         for b in world.bodies:
             rel = origin - b.pos
@@ -127,6 +128,8 @@ class Radar:
             if echo[2] >= math.hypot(*(echo[0] - world.player.pos)):
                 self.blips.append([echo[0], echo[1], 0.0, bool(echo[3] and echo[3].ship)])
                 if echo[3]:
+                    world.noise("echo-ship" if echo[3].ship else "echo", world.player.pos,
+                                1 - 0.7 * min(1.0, echo[2] / RANGE))
                     self.tracks[id(echo[3].token)] = echo[3]
             else:
                 travelling.append(echo)

@@ -22,8 +22,9 @@ def cell_mapper(centre, size, rot):
 
 
 class Editor:
-    def __init__(self, launch):
+    def __init__(self, launch, speaker):
         self.launch = launch               # called with (parts, start place)
+        self.speaker = speaker
         self.buttons = Buttons()
         self.tool, self.rot = None, 0
         self.mirror, self.show_stress = True, True
@@ -78,9 +79,12 @@ class Editor:
     def paint(self, x, y):
         for cx, cy, rot in self.twins(x, y, self.rot):
             self.design.place(self.tool, cx, cy, rot)
+        self.speaker.play("place")
         self.changed()
 
     def erase(self, x, y):
+        if (x, y) in self.design.parts:
+            self.speaker.play("remove")
         for cx, cy, _ in self.twins(x, y):
             self.design.remove(cx, cy)
         self.selected = [p for p in self.selected if p in self.design.parts.values()]
@@ -97,6 +101,7 @@ class Editor:
             self.rot = (self.rot + 1) % 4
 
     def delete_selected(self):
+        self.speaker.play("remove")
         self.remember()
         for p in self.selected:
             self.design.remove(p.x, p.y)
@@ -211,6 +216,7 @@ class Editor:
     def mouse_down(self, e):
         self.typing = self.capture = False
         if e.button == 1 and self.buttons.click(e.pos):
+            self.speaker.play("click")
             return
         if not self.grid_area().collidepoint(e.pos):
             return
@@ -236,6 +242,7 @@ class Editor:
             self.drag = cell
 
     def go(self):
+        self.speaker.play("launch")
         self.launch(self.design.flight_parts(), self.start)
 
     def set(self, name, value):
@@ -244,7 +251,7 @@ class Editor:
     # ------------------------------------------------------------ drawing
 
     def update(self, dt):
-        pass
+        self.speaker.update(dt, {"space": 0.4})
 
     def draw(self, surf):
         surf.fill((12, 15, 24))
@@ -307,6 +314,7 @@ class Editor:
                      "Left click: place or select    Right click: remove    Drag empty space: box select    "
                      "Wheel: zoom    Middle drag: pan")
         text(surf, help_line, (area.centerx, area.bottom - 14), WARN if self.capture else DIM, 18, "midbottom")
+        text(surf, "F2: mute    F3 / F4: volume", (area.centerx, area.bottom - 34), DIM, 18, "midbottom")
         if self.note:
             text(surf, self.note, (area.centerx, 16), WARN, 22, "midtop")
         surf.set_clip(None)

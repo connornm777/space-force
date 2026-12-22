@@ -33,6 +33,7 @@ def spawn(world, name=None):
     craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel)
     world.crafts.append(craft)
     world.events.append("Hostile ship approaching")
+    world.noise("alarm", target.pos)
     return craft
 
 

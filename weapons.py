@@ -59,8 +59,11 @@ def fire(world, dt):
                 aim = aim / max(math.hypot(*aim), 1e-6)
             else:
                 continue
-            if craft.use_ammo(1):
-                p.cooldown = delay
+            p.cooldown = delay
+            if not craft.use_ammo(1):
+                world.noise("empty", here)
+            else:
+                world.noise("gun", here, 0.7)
                 muzzle = here + aim * 0.6
                 world.bullets.append(Bullet(muzzle, craft.velocity_at(muzzle) + aim * BULLET_SPEED,
                                             craft is not world.player))
@@ -196,6 +199,7 @@ def move_bullets(world, dt):
                 spent.add(k)
                 i = int(touched[t[touched].argmin()])
                 world.burst(craft.world_parts()[i], craft.vel, 3)
+                world.noise("hit", b.pos)
                 world.hurt(craft, i, BULLET_DAMAGE)
     alive = []
     for k, b in enumerate(world.bullets):
@@ -219,6 +223,7 @@ def run_fields(world, dt):
                 p.on = p.on and p.kind != "field"
             if craft is world.player:
                 world.events.append("Force field is out of power")
+                world.noise("field-off", craft.pos)
             continue
         craft.field_hits = []
         for b in world.bullets:
