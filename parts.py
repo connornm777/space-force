@@ -1,0 +1,201 @@
+"""Part catalogue, ship designs (lists of parts on a grid), and part drawing.
+
+Every part fills one grid cell. x is right, y is up, and `rot` says which way
+the part points: 0 up, 1 right, 2 down, 3 left. Touching parts are welded.
+"""
+import copy
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pygame
+
+DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+EXHAUST_SPEED = 400.0          # thrust = exhaust speed * fuel burned per second
+
+ROOT = Path(__file__).parent
+DESIGN_DIR = ROOT / "designs"  # designs that ship with the game
+SAVE_DIR = ROOT / "saves"      # the player's own designs
+
+
+@dataclass(frozen=True)
+class PartType:
+    name: str
+    blurb: str
+    color: tuple
+    mass: float            # without fuel
+    fuel: float = 0.0
+    thrust: float = 0.0
+    strength: float = 1.0  # how strong its welds are
+    crush: float = 1500.0  # direct hit force that destroys it
+    key: str = ""          # key given to a newly placed part
+
+
+PART_TYPES = {
+    "command": PartType("Command module", "The pilot. Lose it and you lose. Turns the ship with Left/Right.",
+                        (225, 228, 235), 2.0, crush=2500),
+    "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
+                     (190, 150, 90), 0.5, fuel=4.0),
+    "thruster": PartType("Thruster", "Main engine. Blocked while a part sits behind its nozzle.",
+                         (130, 140, 155), 1.5, thrust=260, key="w"),
+    "rcs": PartType("Small thruster", "Light engine for turning and docking-style nudges.",
+                    (90, 160, 200), 0.3, thrust=30),
+    "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
+                        (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
+    "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
+                          (70, 74, 84), 0.3, strength=0.6, key="x"),
+    "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
+                      (120, 125, 135), 0.3, strength=2.5, crush=2500),
+    "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
+                      (95, 105, 100), 3.0, strength=1.5, crush=7000),
+    "gun": PartType("Gun", "Breaks up asteroids. Kicks back a little.",
+                    (150, 90, 170), 0.6, key="f"),
+}
+
+
+@dataclass(eq=False)
+class Part:
+    kind: str
+    x: int
+    y: int
+    rot: int = 0
+    keys: list = field(default_factory=list)
+    toggle: bool = False   # press on / press off, instead of hold
+    # flight state
+    fuel: float = -1.0
+    on: bool = False
+    firing: bool = False
+    used: bool = False
+    cooldown: float = 0.0
+
+    def __post_init__(self):
+        if self.fuel < 0:
+            self.fuel = self.type.fuel
+
+    @property
+    def type(self):
+        return PART_TYPES[self.kind]
+
+    @property
+    def facing(self):
+        return DIRS[self.rot]
+
+
+class Design:
+    """An editable ship: one command module at (0, 0) and parts around it."""
+
+    def __init__(self, name="new ship", parts=None):
+        self.name = name
+        self.parts = {(p.x, p.y): p for p in (parts or [])}
+        self.parts[0, 0] = Part("command", 0, 0)
+
+    def place(self, kind, x, y, rot=0):
+        if (x, y) in self.parts:
+            return None
+        key = PART_TYPES[kind].key
+        part = Part(kind, x, y, rot, [key] if key else [])
+        self.parts[x, y] = part
+        return part
+
+    def remove(self, x, y):
+        if (x, y) != (0, 0):
+            self.parts.pop((x, y), None)
+
+    def connected(self):
+        """Parts that are actually attached to the command module."""
+        seen, todo = {(0, 0)}, [(0, 0)]
+        while todo:
+            x, y = todo.pop()
+            for dx, dy in DIRS:
+                c = (x + dx, y + dy)
+                if c in self.parts and c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return [p for c, p in self.parts.items() if c in seen]
+
+    def flight_parts(self):
+        return copy.deepcopy(self.connected())
+
+    def key_groups(self):
+        groups = {}
+        for p in self.parts.values():
+            for k in p.keys:
+                groups.setdefault(k, []).append(p)
+        return dict(sorted(groups.items()))
+
+    def save(self):
+        SAVE_DIR.mkdir(exist_ok=True)
+        rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle}
+                for p in self.parts.values()]
+        text = "[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n"
+        (SAVE_DIR / f"{self.name}.json").write_text(text)
+
+    @classmethod
+    def load(cls, name):
+        path = SAVE_DIR / f"{name}.json"
+        if not path.exists():
+            path = DESIGN_DIR / f"{name}.json"
+        return cls(name, [Part(**row) for row in json.loads(path.read_text())])
+
+    @staticmethod
+    def names():
+        return sorted({f.stem for d in (DESIGN_DIR, SAVE_DIR) if d.exists() for f in d.glob("*.json")})
+
+
+# ---------------------------------------------------------------- drawing
+
+def _shade(c, f):
+    return tuple(max(0, min(255, int(v * f))) for v in c)
+
+
+def draw_part(surf, part, to_screen, flame=0.0):
+    """Draw a part. `to_screen(u, v)` maps cell coordinates (-0.5..0.5, with
+    the part pointing towards +v) to pixels."""
+    def poly(color, *pts):
+        pygame.draw.polygon(surf, color, [to_screen(*p) for p in pts])
+
+    def box(color, x0, y0, x1, y1):
+        poly(color, (x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+    c, dark, light = part.type.color, _shade(part.type.color, 0.6), _shade(part.type.color, 1.25)
+    k = part.kind
+    if flame > 0:
+        w = 0.17 if k == "rcs" else 0.32
+        poly((255, 150, 40), (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
+        poly((255, 240, 170), (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
+    if k == "command":
+        poly(c, (-0.5, -0.5), (0.5, -0.5), (0.42, 0.1), (0.16, 0.5), (-0.16, 0.5), (-0.42, 0.1))
+        poly((60, 150, 220), (-0.22, 0.0), (0.22, 0.0), (0.1, 0.33), (-0.1, 0.33))
+        box((200, 60, 60), -0.48, -0.4, 0.48, -0.27)
+    elif k == "tank":
+        box(c, -0.48, -0.5, 0.48, 0.5)
+        box(dark, -0.3, -0.4, 0.3, 0.4)
+        level = -0.4 + 0.8 * part.fuel / part.type.fuel
+        box((245, 200, 80), -0.3, -0.4, 0.3, level)
+    elif k == "thruster":
+        box(dark, -0.45, 0.1, 0.45, 0.5)
+        poly(c, (-0.2, 0.1), (0.2, 0.1), (0.42, -0.5), (-0.42, -0.5))
+        box(light, -0.3, -0.12, 0.3, -0.02)
+    elif k == "rcs":
+        box(dark, -0.3, 0.2, 0.3, 0.5)
+        poly(c, (-0.12, 0.2), (0.12, 0.2), (0.24, -0.5), (-0.24, -0.5))
+    elif k == "booster":
+        box(c, -0.4, -0.25, 0.4, 0.5)
+        box((240, 240, 240), -0.4, 0.15, 0.4, 0.3)
+        poly(dark, (-0.2, -0.25), (0.2, -0.25), (0.34, -0.5), (-0.34, -0.5))
+    elif k == "separator":
+        box(c, -0.5, -0.5, 0.5, 0.5)
+        box((120, 100, 40) if part.used else (245, 205, 50), -0.5, 0.25, 0.5, 0.5)
+        poly(light, (-0.2, -0.25), (0.2, -0.25), (0, 0.12))
+    elif k == "strut":
+        for a, b in (((-0.45, -0.45), (0.45, 0.45)), ((-0.45, 0.45), (0.45, -0.45))):
+            pygame.draw.line(surf, c, to_screen(*a), to_screen(*b), 2)
+        pygame.draw.polygon(surf, light, [to_screen(*p) for p in
+                            ((-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45))], 2)
+    elif k == "armor":
+        box(c, -0.5, -0.5, 0.5, 0.5)
+        box(dark, -0.36, -0.36, 0.36, 0.36)
+        box(light, -0.24, -0.24, 0.24, 0.24)
+    elif k == "gun":
+        box(c, -0.4, -0.5, 0.4, 0.05)
+        box(light, -0.1, 0.0, 0.1, 0.5)
