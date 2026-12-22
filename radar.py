@@ -9,6 +9,7 @@ by radar becomes a contact: a guess that follows the orbit the thing was on when
 last observed. Rocks keep to their orbits, but a ship that thrusts since then is
 somewhere else, and only another look will tell.
 """
+import copy
 import math
 
 import numpy as np
@@ -45,6 +46,11 @@ class Contact:
         self.shape = getattr(thing, "shape", None)
         self.age = 0.0
         self.expires = CONTACT_LIFE
+
+    def copy(self):
+        twin = copy.copy(self)
+        twin.pos, twin.vel = self.pos.copy(), self.vel.copy()
+        return twin
 
 
 class Radar:
