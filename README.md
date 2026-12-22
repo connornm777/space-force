@@ -1,0 +1,55 @@
+# Space Force
+
+A 2D space game with roughly real physics. Build a rocket out of parts, give the
+parts your own keys, then launch it into a small solar system full of asteroids.
+
+```
+pip install -r requirements.txt
+python main.py
+```
+
+## Hangar
+
+- Pick a part on the left and click the grid. Touching parts are welded together.
+- Right click removes. `R` rotates, `M` mirrors, `Ctrl+Z` undoes, the wheel zooms.
+- With no part picked, click or drag a box to select parts, then press `K` and
+  the key you want. Many parts can share a key and a part can have several keys.
+  Pressing a key the selection already has takes it away.
+- The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
+- Save writes to `saves/`. Click the ship's name to rename it.
+
+| Part | What it does |
+| --- | --- |
+| Command module | Required. Turns the ship and sends radar pulses (`R` by default). Lose it and the flight is over. |
+| Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
+| Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
+| Solid booster | Own fuel, cannot be shut off. |
+| Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
+| Strut, armor | Bracing, and protection from knocks. |
+| Gun | Breaks up asteroids. |
+
+## Flight
+
+`Left`/`Right` turn, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
+`Backspace` restart, `Esc` hangar, `F1` help. Everything else is whatever you set.
+Land gently on a planet or moon to refuel.
+
+**Radar.** The dial at bottom right only shows what a pulse has found. A mark
+appears when its echo gets back, so far objects show up later and marks go
+stale. Planets block the view behind them. Black holes send nothing back.
+
+**Black hole level.** Choose it above the launch button. Falling asteroids make
+the hole heavier and its horizon wider, so shooting them down slows its growth.
+Close in there are no stable orbits, long ships are pulled apart, starlight
+bends, and your clock slows, so distant things appear to speed up.
+
+## Code
+
+| File | Contents |
+| --- | --- |
+| `parts.py` | Part stats, ship designs, part drawing |
+| `craft.py` | Rigid body flight and the weld stress check |
+| `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
+| `radar.py` | Radar pulses and echoes |
+| `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
+| `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |

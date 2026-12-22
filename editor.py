@@ -1,0 +1,437 @@
+"""The hangar: build a ship on a grid and give its parts keys."""
+import copy
+import math
+
+import pygame
+
+from craft import full_thrust_stress
+from parts import DIRS, PART_TYPES, Design, Part, draw_part
+from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
+
+LEFT, RIGHT = 220, 290
+HOME_GRAVITY = 6.0
+MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
+             "left meta", "right meta", "caps lock"}
+
+
+def cell_mapper(centre, size, rot):
+    """to_screen function for draw_part, for a part drawn upright on the grid."""
+    fx, fy = DIRS[rot]
+    cx, cy = centre
+    return lambda u, v: (cx + (u * fy + v * fx) * size, cy - (-u * fx + v * fy) * size)
+
+
+class Editor:
+    def __init__(self, launch):
+        self.launch = launch               # called with (parts, start place)
+        self.buttons = Buttons()
+        self.tool, self.rot = None, 0
+        self.mirror, self.show_stress = True, True
+        self.start = "pad"
+        self.capture = self.typing = False  # waiting for a key to bind / a name
+        self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
+        self.cell, self.view = 36.0, [0.0, -3.0]
+        self.note = ""
+        self.open("scout")
+
+    # ------------------------------------------------------------ design changes
+
+    def open(self, name):
+        self.design = Design.load(name)
+        self.selected, self.undo = [], []
+        self.changed()
+
+    def new(self):
+        names, n = Design.names(), 1
+        while f"ship-{n}" in names:
+            n += 1
+        self.design = Design(f"ship-{n}")
+        self.selected, self.undo = [], []
+        self.changed()
+
+    def save(self):
+        self.design.save()
+        self.note = f"Saved {self.design.name}"
+
+    def remember(self):
+        self.undo = (self.undo + [copy.deepcopy(self.design.parts)])[-60:]
+
+    def undo_last(self):
+        if self.undo:
+            self.design.parts = self.undo.pop()
+            self.selected = []
+            self.changed()
+
+    def changed(self):
+        self.note = ""
+        self.craft, self.loads = full_thrust_stress(self.design.flight_parts())
+        self.loose = len(self.design.parts) - len(self.craft.parts)
+        self.names = Design.names()
+
+    def twins(self, x, y, rot=0):
+        spots = [(x, y, rot)]
+        if self.mirror and x:
+            spots.append((-x, y, (-rot) % 4))
+        return spots
+
+    def paint(self, x, y):
+        for cx, cy, rot in self.twins(x, y, self.rot):
+            self.design.place(self.tool, cx, cy, rot)
+        self.changed()
+
+    def erase(self, x, y):
+        for cx, cy, _ in self.twins(x, y):
+            self.design.remove(cx, cy)
+        self.selected = [p for p in self.selected if p in self.design.parts.values()]
+        self.changed()
+
+    def rotate(self):
+        if self.selected:
+            self.remember()
+            for p in self.selected:
+                if p.kind != "command":
+                    p.rot = (p.rot + 1) % 4
+            self.changed()
+        else:
+            self.rot = (self.rot + 1) % 4
+
+    def delete_selected(self):
+        self.remember()
+        for p in self.selected:
+            self.design.remove(p.x, p.y)
+        self.selected = []
+        self.changed()
+
+    def bindable(self):
+        return [p for p in self.selected if p.usable]
+
+    def bind(self, key):
+        """Give the key to the selected parts, or take it away if they all have it."""
+        self.remember()
+        parts = self.bindable()
+        everyone = all(key in p.keys for p in parts)
+        for p in parts:
+            if everyone:
+                p.keys.remove(key)
+            elif key not in p.keys:
+                p.keys.append(key)
+        self.changed()
+
+    def clear_keys(self):
+        self.remember()
+        for p in self.selected:
+            p.keys = []
+        self.changed()
+
+    def flip_toggle(self):
+        self.remember()
+        on = not all(p.toggle for p in self.bindable())
+        for p in self.bindable():
+            p.toggle = on
+        self.changed()
+
+    # ------------------------------------------------------------ input
+
+    def grid_area(self):
+        w, h = pygame.display.get_surface().get_size()
+        return pygame.Rect(LEFT, 0, w - LEFT - RIGHT, h)
+
+    def to_px(self, x, y):
+        c = self.grid_area().center
+        return c[0] + (x - self.view[0]) * self.cell, c[1] - (y - self.view[1]) * self.cell
+
+    def to_cell(self, pos):
+        c = self.grid_area().center
+        return (math.floor((pos[0] - c[0]) / self.cell + self.view[0] + 0.5),
+                math.floor(-(pos[1] - c[1]) / self.cell + self.view[1] + 0.5))
+
+    def handle(self, e):
+        if e.type == pygame.KEYDOWN:
+            self.key_down(e)
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 2, 3):
+            self.mouse_down(e)
+        elif e.type == pygame.MOUSEBUTTONUP:
+            if isinstance(self.drag, tuple):
+                (x0, y0), (x1, y1) = self.drag, self.to_cell(e.pos)
+                self.selected = [p for p in self.design.parts.values()
+                                 if min(x0, x1) <= p.x <= max(x0, x1) and min(y0, y1) <= p.y <= max(y0, y1)]
+            self.drag = None
+        elif e.type == pygame.MOUSEMOTION:
+            if self.drag == "pan":
+                self.view[0] -= e.rel[0] / self.cell
+                self.view[1] += e.rel[1] / self.cell
+            elif self.drag in ("paint", "erase") and self.grid_area().collidepoint(e.pos):
+                cell = self.to_cell(e.pos)
+                if self.drag == "paint" and cell not in self.design.parts:
+                    self.paint(*cell)
+                elif self.drag == "erase" and cell in self.design.parts:
+                    self.erase(*cell)
+        elif e.type == pygame.MOUSEWHEEL:
+            self.cell = max(14, min(70, self.cell * 1.1 ** e.y))
+
+    def key_down(self, e):
+        name = pygame.key.name(e.key)
+        if self.typing:
+            if e.key in (pygame.K_RETURN, pygame.K_ESCAPE):
+                self.typing = False
+                self.design.name = self.design.name.strip() or "ship"
+            elif e.key == pygame.K_BACKSPACE:
+                self.design.name = self.design.name[:-1]
+            elif e.unicode and (e.unicode.isalnum() or e.unicode in " -_") and len(self.design.name) < 20:
+                self.design.name += e.unicode
+        elif self.capture:
+            if name in MODIFIERS - {"left shift", "right shift"} or not name:
+                return
+            self.capture = False
+            if name in RESERVED:
+                self.note = "" if name == "escape" else f"{name} is used by the game, pick another"
+            else:
+                self.bind(name)
+        elif e.key == pygame.K_z and e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META):
+            self.undo_last()
+        elif e.key == pygame.K_s and e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META):
+            self.save()
+        elif e.key == pygame.K_ESCAPE:
+            self.tool, self.selected = None, []
+        elif e.key == pygame.K_r:
+            self.rotate()
+        elif e.key == pygame.K_m:
+            self.mirror = not self.mirror
+        elif e.key in (pygame.K_DELETE, pygame.K_BACKSPACE) and self.selected:
+            self.delete_selected()
+        elif e.key == pygame.K_k and self.bindable():
+            self.capture = True
+        elif e.key == pygame.K_RETURN:
+            self.go()
+
+    def mouse_down(self, e):
+        self.typing = self.capture = False
+        if e.button == 1 and self.buttons.click(e.pos):
+            return
+        if not self.grid_area().collidepoint(e.pos):
+            return
+        cell = self.to_cell(e.pos)
+        part = self.design.parts.get(cell)
+        if e.button == 2:
+            self.drag = "pan"
+        elif e.button == 3:
+            self.drag = "erase"
+            self.remember()
+            self.erase(*cell)
+        elif part:
+            if pygame.key.get_mods() & pygame.KMOD_SHIFT:
+                self.selected = [p for p in self.selected if p is not part] if part in self.selected \
+                    else self.selected + [part]
+            else:
+                self.selected = [part]
+        elif self.tool:
+            self.drag, self.selected = "paint", []
+            self.remember()
+            self.paint(*cell)
+        else:
+            self.drag = cell
+
+    def go(self):
+        self.launch(self.design.flight_parts(), self.start)
+
+    def set(self, name, value):
+        setattr(self, name, value)
+
+    # ------------------------------------------------------------ drawing
+
+    def update(self, dt):
+        pass
+
+    def draw(self, surf):
+        surf.fill((12, 15, 24))
+        self.buttons.clear()
+        self.draw_grid(surf)
+        self.draw_left(surf)
+        self.draw_right(surf)
+
+    def draw_grid(self, surf):
+        area = self.grid_area()
+        surf.set_clip(area)
+        x0, y1 = self.to_cell(area.topleft)
+        x1, y0 = self.to_cell(area.bottomright)
+        for x in range(x0, x1 + 2):
+            px = self.to_px(x - 0.5, 0)[0]
+            pygame.draw.line(surf, (24, 29, 42), (px, area.top), (px, area.bottom))
+        for y in range(y0, y1 + 2):
+            py = self.to_px(0, y - 0.5)[1]
+            pygame.draw.line(surf, (24, 29, 42), (area.left, py), (area.right, py))
+        if self.mirror:
+            cx = self.to_px(0, 0)[0]
+            pygame.draw.line(surf, (40, 60, 90), (cx, area.top), (cx, area.bottom))
+
+        attached = {(p.x, p.y) for p in self.craft.parts}
+        for cell, p in self.design.parts.items():
+            centre = self.to_px(*cell)
+            draw_part(surf, p, cell_mapper(centre, self.cell, p.rot))
+            box = pygame.Rect(0, 0, self.cell, self.cell)
+            box.center = centre
+            if cell not in attached:
+                pygame.draw.rect(surf, BAD, box, 2)
+            if p in self.selected:
+                pygame.draw.rect(surf, ACCENT, box.inflate(2, 2), 3)
+        if self.show_stress:
+            for (a, b), load in zip(self.craft.joints, self.loads):
+                mid = (self.craft.xy[a] + self.craft.xy[b]) / 2
+                along = self.craft.xy[b] - self.craft.xy[a]
+                w = 0.32
+                p, q = (self.to_px(mid[0] + s * w * along[1], mid[1] + s * w * along[0]) for s in (-1, 1))
+                pygame.draw.line(surf, load_color(load), p, q, 4)
+        for p in self.design.parts.values():   # key labels
+            if p.keys:
+                x, y = self.to_px(p.x, p.y)
+                label = " ".join(k.upper() for k in p.keys)
+                r = text(surf, label, (x, y), INK, 17, "center")
+                pygame.draw.rect(surf, (10, 12, 20), r.inflate(6, 4), border_radius=3)
+                text(surf, label, (x, y), WARN, 17, "center")
+
+        mouse = pygame.mouse.get_pos()
+        if area.collidepoint(mouse):
+            cell = self.to_cell(mouse)
+            if isinstance(self.drag, tuple):
+                a, b = self.to_px(*self.drag), self.to_px(*cell)
+                r = pygame.Rect(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1]))
+                pygame.draw.rect(surf, ACCENT, r.inflate(self.cell, self.cell), 2)
+            elif self.tool and cell not in self.design.parts:
+                for x, y, rot in self.twins(*cell, self.rot):
+                    draw_part(surf, Part(self.tool, x, y, rot), cell_mapper(self.to_px(x, y), self.cell * 0.8, rot))
+        help_line = ("Press the key to add or remove  (Esc cancels)" if self.capture else
+                     "Left click: place or select    Right click: remove    Drag empty space: box select    "
+                     "Wheel: zoom    Middle drag: pan")
+        text(surf, help_line, (area.centerx, area.bottom - 14), WARN if self.capture else DIM, 18, "midbottom")
+        if self.note:
+            text(surf, self.note, (area.centerx, 16), WARN, 22, "midtop")
+        surf.set_clip(None)
+
+    def draw_left(self, surf):
+        h = surf.get_height()
+        pygame.draw.rect(surf, PANEL, (0, 0, LEFT, h))
+        pygame.draw.line(surf, LINE, (LEFT, 0), (LEFT, h))
+        text(surf, "Parts", (14, 14), INK, 26)
+        y = 42
+        self.buttons.add(surf, (12, y, LEFT - 24, 30), "Select (Esc)", lambda: self.set("tool", None),
+                         self.tool is None)
+        for kind, t in PART_TYPES.items():
+            if kind == "command":
+                continue
+            y += 36
+            r = self.buttons.add(surf, (12, y, LEFT - 24, 32), f"       {t.name}",
+                                 lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
+                                 self.tool == kind, align="left")
+            draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 24, self.rot if self.tool == kind else 0))
+        y += 42
+        half = (LEFT - 30) // 2
+        self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
+        self.buttons.add(surf, (18 + half, y, half, 30), "Mirror (M)", lambda: self.set("mirror", not self.mirror), self.mirror)
+        y += 36
+        self.buttons.add(surf, (12, y, half, 30), "Undo", self.undo_last)
+        self.buttons.add(surf, (18 + half, y, half, 30), "Stress", lambda: self.set("show_stress", not self.show_stress),
+                         self.show_stress)
+        y += 44
+        text(surf, "Ships", (14, y), INK, 26)
+        y += 26
+        self.buttons.add(surf, (12, y, half, 28), "New", self.new)
+        self.buttons.add(surf, (18 + half, y, half, 28), "Save", self.save)
+        for name in self.names:
+            y += 32
+            if y > h - 32:
+                break
+            self.buttons.add(surf, (12, y, LEFT - 24, 28), name, lambda name=name: self.open(name), name == self.design.name)
+
+    def draw_right(self, surf):
+        w, h = surf.get_size()
+        x, wide = w - RIGHT + 14, RIGHT - 28
+        pygame.draw.rect(surf, PANEL, (w - RIGHT, 0, RIGHT, h))
+        pygame.draw.line(surf, LINE, (w - RIGHT, 0), (w - RIGHT, h))
+        name = self.design.name + ("|" if self.typing else "")
+        self.buttons.add(surf, (x, 12, wide, 32), name, lambda: self.set("typing", True), self.typing)
+
+        # numbers for the whole ship
+        c = self.craft
+        lift = sum(p.type.thrust for i, p in enumerate(c.parts) if p.rot == 0 and p.keys and not c.blocked[i])
+        ratio = lift / (c.mass * HOME_GRAVITY)
+        peak = self.loads.max() if len(self.loads) else 0
+        idle = sum(1 for p in self.design.parts.values()
+                   if not p.keys and p.usable)
+        rows = [("Mass", f"{c.mass:.1f}", INK),
+                ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
+                ("Peak engine stress", f"{peak * 100:.0f}%", load_color(peak))]
+        y = 54
+        for label, value, color in rows:
+            text(surf, label, (x, y), DIM)
+            text(surf, value, (x + wide, y), color, 20, "topright")
+            y += 21
+        problems = [
+            (self.loose, f"{self.loose} loose part(s) will be left behind", BAD),
+            (idle, f"{idle} part(s) have no key", WARN),
+            (ratio <= 1 and self.start == "pad", "Too heavy to lift off, start in orbit", WARN),
+            (peak > 1, "Red welds will snap at full thrust", BAD),
+        ]
+        for wrong, message, color in problems:
+            if wrong:
+                text(surf, message, (x, y), color, 18)
+                y += 19
+
+        y += 10
+        if self.selected:
+            y = self.draw_selection(surf, x, y, wide)
+        elif self.tool:
+            text(surf, PART_TYPES[self.tool].name, (x, y), INK, 24)
+            y = wrapped(surf, PART_TYPES[self.tool].blurb, (x, y + 24), wide) + 10
+
+        text(surf, "Keys", (x, y), INK, 26)
+        text(surf, "click a row to select its parts", (x + wide, y + 4), DIM, 16, "topright")
+        y += 26
+        for key, parts in self.design.key_groups().items():
+            if y > h - 160:
+                break
+            kinds = {}
+            for p in parts:
+                kinds[p.action] = kinds.get(p.action, 0) + 1
+            label = f"{key.upper()}:  " + ", ".join(f"{n}x {k}" for k, n in kinds.items())
+            if len(label) > 36:
+                label = label[:34] + "..."
+            self.buttons.add(surf, (x, y, wide, 26), label, lambda parts=parts: self.set("selected", list(parts)),
+                             bool(self.selected) and set(map(id, parts)) == set(map(id, self.selected)), align="left")
+            y += 30
+
+        text(surf, "Level: " + ("Black hole" if self.start == "hole" else "Solar system"), (x, h - 122), DIM)
+        third = (wide - 12) // 3
+        for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"))):
+            self.buttons.add(surf, (x + i * (third + 6), h - 98, third, 30), label,
+                             lambda start=start: self.set("start", start), self.start == start)
+        self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
+
+    def draw_selection(self, surf, x, y, wide):
+        sel = self.selected
+        kinds = {p.kind for p in sel}
+        title = sel[0].type.name if len(sel) == 1 else f"{len(sel)} parts selected"
+        text(surf, title, (x, y), INK, 24)
+        y += 24
+        if len(kinds) == 1:
+            y = wrapped(surf, sel[0].type.blurb, (x, y), wide)
+        y += 6
+        half = (wide - 6) // 2
+        parts = self.bindable()
+        if parts:
+            keys = sorted({k for p in parts for k in p.keys})
+            text(surf, "Keys: " + (", ".join(k.upper() for k in keys) or "none"), (x, y), WARN if keys else DIM)
+            y += 22
+            self.buttons.add(surf, (x, y, half, 30), "Press a key..." if self.capture else "Add key (K)",
+                             lambda: self.set("capture", True), self.capture)
+            self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
+            y += 36
+            if any(p.kind in ("thruster", "rcs", "gun") for p in parts):
+                on = all(p.toggle for p in parts)
+                self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
+                                 self.flip_toggle, on)
+                y += 34
+        if kinds != {"command"}:
+            self.buttons.add(surf, (x, y, half, 28), "Rotate (R)", self.rotate)
+            self.buttons.add(surf, (x + half + 6, y, half, 28), "Delete", self.delete_selected)
+            y += 34
+        return y + 8
