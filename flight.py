@@ -7,6 +7,7 @@ import pygame
 
 import missiles
 import radar
+import sound
 import weapons
 from craft import WHEEL_LIMIT
 from parts import draw_part
@@ -23,7 +24,7 @@ HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
         ("R", "radar pulse (default key); tracks what it reaches for a while"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
-        ("Esc", "back to the hangar"), ("F1", "close this help")]
+        ("F2, F3 / F4", "mute, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
 
 
 def make_stars():
@@ -44,8 +45,9 @@ def make_stars():
 
 
 class Flight:
-    def __init__(self, parts_factory, start, leave):
+    def __init__(self, parts_factory, start, leave, speaker):
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
+        self.speaker = speaker
         self.stars = make_stars()
         self.restart()
 
@@ -102,6 +104,7 @@ class Flight:
     def update(self, dt):
         self.messages = [(m, t - dt) for m, t in self.messages if t > dt]
         if self.help:
+            self.speaker.update(dt, {"space": 0.6})
             return
         keys = pygame.key.get_pressed()
         turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
@@ -124,6 +127,9 @@ class Flight:
             self.path_age += 1
             if self.path_age > 8:
                 self.path, self.path_age = self.world.predict(craft, 205), 0
+        self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
+        self.speaker.play_from(self.cam, self.world.noises)
+        self.world.noises.clear()
         target = self.map_zoom if self.map else self.zoom
         self.shown_zoom *= (target / self.shown_zoom) ** min(1.0, dt * 12)
 
@@ -527,7 +533,7 @@ class Flight:
         if self.map:
             text(surf, "MAP   drag to look around, wheel to zoom, Tab to close", (w / 2, h - 14), DIM, 20, "midbottom")
         if self.help:
-            box = pygame.Rect(0, 0, 520, 60 + 28 * len(HELP))
+            box = pygame.Rect(0, 0, 600, 60 + 28 * len(HELP))
             box.center = w // 2, h // 2
             pygame.draw.rect(surf, (22, 26, 38), box, border_radius=8)
             text(surf, "Paused", (box.x + 24, box.y + 16), INK, 28)

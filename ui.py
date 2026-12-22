@@ -5,7 +5,7 @@ INK, DIM, PANEL, LINE = (225, 230, 240), (140, 150, 170), (22, 26, 38), (52, 60,
 ACCENT, WARN, BAD = (90, 170, 255), (255, 200, 70), (255, 95, 85)
 
 # Keys the game itself uses; everything else can be given to parts.
-RESERVED = {"left", "right", "down", "escape", "tab", "backspace", "page up", "page down", "f1"}
+RESERVED = {"left", "right", "down", "escape", "tab", "backspace", "page up", "page down", "f1", "f2", "f3", "f4"}
 
 _fonts = {}
 

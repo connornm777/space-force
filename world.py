@@ -102,6 +102,7 @@ class World:
         self.targeting, self.pick_radius = None, 5.0    # missile lock in progress; how near the pointer counts
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
+        self.noises = []       # (sound, place, loudness) since the screen last played them
         self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
         if start == "pad":
@@ -116,6 +117,9 @@ class World:
         if start == "hole":
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
+
+    def noise(self, name, pos, loud=1.0):
+        self.noises.append((name, pos, loud))
 
     # ------------------------------------------------------------ gravity
 
@@ -181,6 +185,7 @@ class World:
                 self.radar.ping(self)
             elif p.kind == "field":
                 p.on = not p.on
+                self.noise("field-on" if p.on else "field-off", craft.pos)
             elif p.kind == "missile":
                 self.targeting = self.targeting or missiles.Targeting(key)
             elif p.kind == "separator":
@@ -218,6 +223,7 @@ class World:
                 if other is not None and (craft.parts[other].x, craft.parts[other].y) == ahead:
                     cut.add(k)
                     kicks.append((p, craft.parts[other]))
+        self.noise("separate", craft.pos)
         R = craft.rotation()
         pieces = self.break_up(craft, (), cut)
         owner = {id(p): (c, i) for c in pieces for i, p in enumerate(c.parts)}
@@ -237,7 +243,10 @@ class World:
         hostiles.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
+            airborne, speed = not craft.landed, math.hypot(*craft.vel)
             crushed, broken = craft.step(self, local)
+            if airborne and craft.landed and speed > 1:
+                self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
             docked = craft.landed and craft is self.player and np.hypot(*craft.vel) < 1
             if craft.command:
@@ -257,6 +266,8 @@ class World:
                     self.swallow(body, craft, crushed)
                     continue
             if len(crushed) or len(broken):
+                if len(broken):
+                    self.noise("snap", craft.pos)
                 if craft is self.player:
                     self.events.append(f"Lost {len(crushed)} part(s)" if len(crushed) else "A weld snapped!")
                 self.break_up(craft, crushed, broken)
@@ -287,6 +298,7 @@ class World:
     def swallow(self, hole, craft, lost):
         """Parts that crossed the horizon are gone and add to the hole."""
         hole.feed(craft.mass_i[lost].sum())
+        self.noise("swallow", craft.pos)
         if craft is self.player:
             self.events.append(f"{len(lost)} part(s) crossed the event horizon")
         self.break_up(craft, lost, (), sparks=False)
@@ -306,7 +318,11 @@ class World:
             self.burst(world[i], craft.vel, 14)
         for k in dead_joints:
             self.burst(world[list(craft.joints[k])].mean(0), craft.vel, 4)
+        if len(dead_parts) and sparks:
+            self.noise("crunch", craft.pos)
         pieces = craft.pieces(dead_parts, dead_joints)
+        if sparks and craft.command and not any(c.command for c in pieces):
+            self.noise("boom", craft.pos)
         at = self.crafts.index(craft)
         self.crafts[at:at + 1] = pieces
         if craft is self.player:
@@ -329,6 +345,7 @@ class World:
     def shatter(self, a, push, scores=True):
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
+        self.noise("rock-big" if a.radius > 3 else "rock-small", a.pos)
         self.score += 10 if scores else 0
         if a.radius > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
@@ -354,6 +371,7 @@ class World:
             if b.hole and math.hypot(*(a.pos - b.pos)) < b.radius:
                 self.asteroids.remove(a)
                 b.feed(a.mass)
+                self.noise("swallow", a.pos)
 
     def spawn_around_hole(self, hole):
         """Drop an asteroid in from outside. Most are too slow to stay in orbit."""
@@ -422,6 +440,7 @@ class World:
                 point = centres[i] + n * PART_RADIUS
                 j = self.impulse(c, point, n, a.vel, 1 / a.mass)
                 if j:
+                    self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
                     a.vel = a.vel + n * j / a.mass
                 share = a.mass / (a.mass + c.mass)
@@ -444,6 +463,7 @@ class World:
                 arm = float(cross(point - d.pos, n))
                 j = self.impulse(c, point, n, d.velocity_at(point), 1 / d.mass + arm ** 2 / d.inertia)
                 if j:
+                    self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
                     d.hit(m, n * j)
                 share = d.mass / (c.mass + d.mass)

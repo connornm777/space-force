@@ -1,0 +1,238 @@
+"""Sound: every effect is worked out from noise and tones at start-up, so there are no audio files.
+
+The simulation only notes what made a noise and where (World.noise). The flight
+screen hands those notes to a Sound, which makes far things quiet and puts them
+on the left or right. Engines and other steady sounds are loops that never stop
+playing; only their volume changes.
+"""
+import math
+
+import numpy as np
+import pygame
+
+import parts
+
+RATE = 44100
+HEARING = 60.0             # distance at which a sound has dropped to half
+REPEAT_GAP = 0.05          # the same effect is not started again sooner than this
+FADE = 8.0                 # how quickly loops follow their target volume
+STEP = 0.1                 # one press of a volume key
+VOLUME_FILE = "volume.txt"
+
+
+# ------------------------------------------------------------ building blocks
+
+def clock(seconds):
+    return np.arange(int(seconds * RATE)) / RATE
+
+
+def hiss(rng, seconds, low, high, tilt=0.5):
+    """Noise between two frequencies, peaking at 1. It repeats without a seam, so it can loop."""
+    n = int(seconds * RATE)
+    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 1e-3)
+    size = f ** -tilt / (1 + (low / f) ** 6) / (1 + (f / high) ** 6)
+    wave = np.fft.irfft(size * np.exp(2j * math.pi * rng.random(len(f))), n)
+    return wave / np.abs(wave).max()
+
+
+def tone(seconds, start, end=None):
+    """A sine wave that slides from one pitch to another."""
+    t = clock(seconds)
+    pitch = start * ((end or start) / start) ** (t / seconds)
+    return np.sin(2 * math.pi * np.cumsum(pitch) / RATE)
+
+
+def fade(wave, length, attack=0.003):
+    """Start fast and die away; `length` is the time to drop to about a third."""
+    t = np.arange(len(wave)) / RATE
+    return wave * np.minimum(1, t / attack) * np.exp(-t / length) * np.minimum(1, (t[-1] - t) / 0.01)
+
+
+def ring(seconds, pitches, length):
+    """Struck metal: several unrelated pitches, the high ones dying first."""
+    return sum(fade(tone(seconds, p), length * pitches[0] / p) for p in pitches) / len(pitches)
+
+
+def join(*waves):
+    return np.concatenate(waves)
+
+
+# ------------------------------------------------------------ the sounds
+
+def make_effects(rng):
+    n = lambda *a: hiss(rng, *a)
+    return {
+        "gun": 0.5 * fade(n(0.18, 300, 5000), 0.03) + 0.5 * fade(tone(0.18, 240, 70), 0.05),
+        "empty": 0.3 * fade(n(0.05, 1500, 6000), 0.008),
+        "hit": 0.4 * fade(n(0.2, 500, 4000), 0.03) + 0.4 * ring(0.2, (520, 1130, 1870), 0.06),
+        "crunch": 0.6 * fade(n(0.6, 100, 2500), 0.12) + 0.3 * ring(0.6, (180, 410, 770), 0.18),
+        "snap": 0.6 * fade(n(0.35, 700, 7000), 0.02) + 0.5 * ring(0.35, (330, 890, 1490), 0.12),
+        "clank": 0.6 * ring(0.5, (150, 365, 590, 1010), 0.2) + 0.3 * fade(n(0.5, 80, 900), 0.05),
+        "thud": 0.7 * fade(tone(0.4, 90, 45), 0.12) + 0.3 * fade(n(0.4, 60, 500), 0.08),
+        "rock-small": 0.6 * fade(n(0.4, 250, 3000), 0.08),
+        "rock-big": 0.7 * fade(n(1.0, 60, 1400), 0.25) + 0.25 * fade(tone(1.0, 80, 40), 0.3),
+        "boom": 0.75 * fade(n(1.6, 40, 1100), 0.4) + 0.3 * fade(tone(1.6, 95, 32), 0.45),
+        "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
+        "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
+        "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
+        "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
+        "echo": 0.25 * fade(tone(0.25, 1400), 0.06),
+        "echo-ship": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
+        "lock": 0.25 * fade(tone(0.07, 1200), 0.03),
+        "locked": 0.3 * join(*[fade(tone(0.08, 1700), 0.06)] * 3),
+        "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
+        "alarm": 0.35 * join(*[fade(tone(0.2, 520, 700), 0.2), fade(tone(0.2, 520, 390), 0.2)] * 2),
+        "field-on": 0.4 * fade(tone(0.5, 110, 330), 0.3, 0.05),
+        "field-off": 0.4 * fade(tone(0.5, 330, 90), 0.2, 0.02),
+        "click": 0.2 * fade(tone(0.04, 900), 0.012),
+        "place": 0.35 * ring(0.15, (280, 700), 0.05),
+        "remove": 0.3 * fade(tone(0.12, 420, 210), 0.05),
+        "launch": 0.35 * fade(tone(0.7, 180, 540), 0.4, 0.05),
+    }
+
+
+def make_loops(rng):
+    n = lambda *a: hiss(rng, *a)
+    t = clock(4)                   # whole-number pitches fit a 4 second loop exactly
+    sine = lambda pitch: np.sin(2 * math.pi * pitch * t)
+    slow = lambda times: np.sin(2 * math.pi * times * t / 4)
+    return {
+        "engine": 0.8 * n(4, 50, 700, 0.8),
+        "jets": 0.45 * n(4, 900, 6000),
+        "ion": 0.14 * (sine(220) + 0.6 * sine(331) + 0.3 * sine(662)) * (0.85 + 0.15 * slow(26)),
+        "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
+        "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
+        "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
+        "hole": 0.8 * n(4, 30, 150, 0.8),
+        "space": make_ambience(rng),
+    }
+
+
+def make_ambience(rng, seconds=40):
+    """Quiet background: a low chord whose notes swell at different times, over a far-off wind."""
+    t = clock(seconds)
+    sides = []
+    for _ in range(2):             # left and right drift apart slowly
+        wave = 0.22 * hiss(rng, seconds, 60, 420, 1.0)
+        for pitch, size in ((55, 0.16), (82.5, 0.12), (110, 0.10), (165, 0.06), (220, 0.035), (330, 0.02)):
+            swell = 0.5 + 0.5 * np.sin(2 * math.pi * (rng.integers(1, 4) * t / seconds + rng.random()))
+            wave += size * swell * np.sin(2 * math.pi * pitch * t)
+        sides.append(wave)
+    return np.stack(sides, -1)
+
+
+# ------------------------------------------------------------ playing them
+
+class Sound:
+    def __init__(self):
+        self.volume, self.muted = 0.7, False
+        self.levels, self.last, self.time = {}, {}, 0.0
+        self.effects, self.loops = {}, {}
+        self.recall()
+        try:
+            pygame.mixer.quit()
+            pygame.mixer.init(RATE, -16, 2, 512, allowedchanges=0)
+        except pygame.error:       # no sound card: the game simply runs silent
+            return
+        rng = np.random.default_rng(7)
+        loops = make_loops(rng)
+        pygame.mixer.set_num_channels(32)
+        pygame.mixer.set_reserved(len(loops))
+        self.effects = {name: self.load(wave) for name, wave in make_effects(rng).items()}
+        for i, (name, wave) in enumerate(loops.items()):
+            channel = pygame.mixer.Channel(i)
+            channel.play(self.load(wave), loops=-1)
+            channel.set_volume(0)
+            self.loops[name], self.levels[name] = channel, 0.0
+
+    @staticmethod
+    def load(wave):
+        if wave.ndim == 1:
+            wave = np.stack([wave, wave], -1)
+        return pygame.sndarray.make_sound((np.clip(wave, -1, 1) * 32767).astype(np.int16))
+
+    @property
+    def master(self):
+        return 0.0 if self.muted else self.volume
+
+    # ---------------------------------------- volume, kept between games
+
+    def recall(self):
+        try:
+            volume, muted = (parts.SAVE_DIR / VOLUME_FILE).read_text().split()
+            self.volume, self.muted = max(0.0, min(1.0, float(volume))), muted == "muted"
+        except (OSError, ValueError):
+            pass
+
+    def change(self, key):
+        """F2 mutes, F3 and F4 turn it down and up. Returns whether the key was one of these."""
+        if key == pygame.K_F2:
+            self.muted = not self.muted
+        elif key in (pygame.K_F3, pygame.K_F4):
+            self.volume = round(max(0.0, min(1.0, self.volume + (STEP if key == pygame.K_F4 else -STEP))), 2)
+            self.muted = False
+        else:
+            return False
+        parts.SAVE_DIR.mkdir(exist_ok=True)
+        (parts.SAVE_DIR / VOLUME_FILE).write_text(f"{self.volume} {'muted' if self.muted else 'on'}")
+        return True
+
+    # ---------------------------------------- effects and loops
+
+    def play(self, name, loud=1.0, side=0.0):
+        """Play an effect once. `side` runs from -1 (left) to 1 (right)."""
+        loud *= self.master
+        if name not in self.effects or loud < 0.02 or self.time - self.last.get(name, -1) < REPEAT_GAP:
+            return
+        channel = pygame.mixer.find_channel()
+        if channel:
+            self.last[name] = self.time
+            channel.play(self.effects[name])
+            channel.set_volume(loud * min(1, 1 - side), loud * min(1, 1 + side))
+
+    def play_from(self, ear, notes):
+        """Play what the world noted down, as heard at `ear`. The loudest of each kind goes first."""
+        heard = [(loud * nearness(ear, pos), name, pos) for name, pos, loud in notes]
+        for loud, name, pos in sorted(heard, key=lambda h: -h[0]):
+            self.play(name, loud, 0.7 * max(-1.0, min(1.0, (pos[0] - ear[0]) / HEARING)))
+
+    def update(self, dt, targets):
+        """Move every loop towards its wanted volume (0 if not listed)."""
+        self.time += dt
+        for name, channel in self.loops.items():
+            level = self.levels[name]
+            level += (min(1.0, targets.get(name, 0.0)) - level) * min(1.0, FADE * dt)
+            self.levels[name] = level
+            channel.set_volume(level * self.master)
+
+
+def nearness(ear, pos):
+    return 1 / (1 + (math.hypot(pos[0] - ear[0], pos[1] - ear[1]) / HEARING) ** 2)
+
+
+JETS = {"thruster": "engine", "booster": "engine", "rcs": "jets", "side": "jets", "ion": "ion"}
+
+
+def flight_loops(world, ear):
+    """How loud each steady sound should be for what is happening in the world."""
+    total = dict.fromkeys(("engine", "jets", "ion", "laser", "field"), 0.0)
+    for craft in world.crafts:
+        near = nearness(ear, craft.pos)
+        for p in craft.parts:
+            if p.firing and p.kind in JETS:
+                total[JETS[p.kind]] += near
+        if craft.field_hits is not None:
+            total["field"] += near * (1 + min(3, len(craft.field_hits)))
+    for m in world.missiles:
+        total["jets"] += 1.5 * nearness(ear, m.pos) * m.burning
+    for points, _ in world.beams:
+        total["laser"] += nearness(ear, points[0])
+    loops = {name: x / (1 + x) for name, x in total.items()}      # many at once never get deafening
+    loops["space"] = 0.6
+    if world.player and len(world.player.stress):
+        loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
+    body = world.nearest_body(ear)
+    if body.hole:
+        loops["hole"] = min(1.0, 3 * body.radius / max(math.hypot(*(ear - body.pos)), 1.0))
+    return loops
+

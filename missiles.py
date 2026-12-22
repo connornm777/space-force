@@ -48,8 +48,13 @@ class Targeting:
             return
         best = world.radar.pick(aim, world.pick_radius)
         same = best and self.track and best.token is self.track.token
+        locked = self.locked
+        if best and not same:
+            world.noise("lock", world.player.pos)
         self.time = self.time + dt if same else 0.0
         self.track = best
+        if self.locked and not (locked and same):
+            world.noise("locked", world.player.pos)
 
 
 def release(world, targeting):
@@ -57,20 +62,24 @@ def release(world, targeting):
     craft = world.player
     if not targeting.locked:
         world.events.append("No lock, missile not fired")
+        world.noise("deny", craft.pos)
         return
     ready = [i for i, p in enumerate(craft.parts)
              if p.kind == "missile" and targeting.key in p.keys and p.cooldown <= 0]
     if not ready:
         world.events.append("Launcher reloading")
+        world.noise("deny", craft.pos)
         return
     if not craft.take_missile():
         world.events.append("Out of missiles")
+        world.noise("deny", craft.pos)
         return
     i = min(ready, key=lambda i: craft.parts[i].cooldown)      # take turns between launchers
     part = craft.parts[i]
     part.cooldown = RELOAD
     aim = craft.rotation() @ np.array(part.facing, float)
     pos = craft.world_parts()[i] + aim * 0.8
+    world.noise("missile", pos)
     world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED,
                                   math.atan2(aim[1], aim[0]), Contact(targeting.track.thing)))
 
@@ -167,6 +176,7 @@ def struck(world, m, before, dt):
 def blast(world, pos, vel):
     """An explosion hurts and pushes everything close by, including the ship that fired it."""
     world.blasts.append([pos, 0.0])
+    world.noise("boom", pos)
     world.burst(pos, vel * 0.2, 25)
     for a in list(world.asteroids):
         away = a.pos - pos

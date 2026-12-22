@@ -40,7 +40,7 @@ python main.py
 ## Flight
 
 `Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
-`Backspace` restart, `Esc` hangar, `F1` help. Everything else is whatever you set.
+`Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume. Everything else is whatever you set.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
 **Turning.** Spin is conserved: let go and the ship keeps turning. The command
@@ -79,6 +79,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `radar.py` | Radar pulses, echoes and tracks |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
+| `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |
