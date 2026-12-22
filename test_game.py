@@ -411,51 +411,83 @@ def test_turret_shoots_towards_the_mouse():
     assert math.atan2(v[1], v[0]) == pytest.approx(math.atan2(-51, 100), abs=0.03)
 
 
-def test_missile_burns_towards_the_mouse_only_while_held_and_guided():
+def shoot_missile(w, thing, hold=0.6):
+    """Hold M with the mouse on something, then let go."""
+    w.press("m")
+    for _ in range(int(hold / DT)):
+        w.hold({"m"}, None, thing.pos)
+        w.step()
+    w.release("m")
+
+
+def test_missile_needs_a_lock_and_fires_one_at_a_time():
+    w = armed(Part("missile", 1, 0, keys=["m"]), Part("missile", -1, 0, keys=["m"]), Part("rack", 0, 1))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    w.asteroids = [rock]
+    assert w.player.missile_count() == 6
+    w.step()
+    shoot_missile(w, rock, hold=0.1)
+    assert not w.missiles                              # let go too early
+    shoot_missile(w, Asteroid(w.player.pos - (0, 25.0), (0, 0), 3))
+    assert not w.missiles                              # nothing there
+    shoot_missile(w, rock)
+    assert len(w.missiles) == 1 and w.player.missile_count() == 5
+
+
+def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed(Part("missile", 0, 1, keys=["m"]))
-    aim = w.player.pos + (5000.0, 0)
-    w.press("m")
-    m = w.missiles[0]
-    w.press("m")
-    assert len(w.missiles) == 1                       # one at a time per launcher
-    for _ in range(60):
-        w.hold({"m"}, None, aim)
-        w.step()
-    assert m.vel[0] > 60 and abs(m.angle) < 0.1
-    for _ in range(60):
-        w.hold(set(), None, aim)
-        w.step()
-    coasting = m.vel.copy()
-    assert m.fuel == pytest.approx(missiles.BURN_TIME - 1, abs=0.1)
-    m.guide = 0.0
-    for _ in range(60):
-        w.hold({"m"}, None, aim)
-        w.step()
-    np.testing.assert_allclose(m.vel, coasting)
+    foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
+    w.crafts.append(foe)
+    w.asteroids = [Asteroid(foe.pos + (4, 0), (0, 0), 2)]
+    w.step()
+    shoot_missile(w, w.asteroids[0])
+    assert w.missiles[0].target.token is foe.parts[0]
 
 
-def test_predicted_missile_curve_matches_its_flight():
+@pytest.mark.parametrize("place,vel", [((0, 28.0), (0, 0)), ((150.0, 120), (-20, 30)), ((-300.0, -50), (40, 10))])
+def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = World(Design.load("corsair").flight_parts(), "orbit")
     w.populate = lambda: None
     w.hostile_wait = math.inf
-    w.press("m")
-    m = w.missiles[0]
-    path, _ = w.predict(m, 50, longest=0.2)
-    run(w, 10)
-    assert np.hypot(*(m.pos - path[-1])) < 8
-
-
-def test_missile_blast_wrecks_a_hostile_ship(monkeypatch):
-    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    w = armed(Part("missile", 0, 1, keys=["m"]))
-    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 80))
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + place, 0, w.player.vel + vel)
     w.crafts.append(foe)
-    w.press("m")
-    for _ in range(180):
-        w.hold({"m"}, None, foe.pos)
-        w.step()
-    assert not hostiles.enemies(w) and w.score == 100
-    assert len(w.player.parts) == 3
+    w.press("r")
+    run(w, 2.5)
+    shoot_missile(w, foe)
+    assert len(w.missiles) == 1
+    run(w, 8)
+    assert not hostiles.enemies(w) and not w.missiles
+
+
+def test_missile_hits_a_dodging_hostile_ship():
+    random.seed(5)
+    w = World(Design.load("corsair").flight_parts(), "orbit")
+    w.populate = lambda: None
+    w.hostile_wait = math.inf
+    foe = None
+    while foe is None:             # no room if it would start too near the ground
+        foe = hostiles.spawn(w, "raider")
+    foe.pos = w.player.pos + (180.0, 60)
+    parts = len(foe.parts)
+    w.press("r")
+    run(w, 1.5)
+    shoot_missile(w, w.radar.contacts[id(foe.command)])
+    assert len(w.missiles) == 1
+    run(w, 6)
+    assert not hostiles.enemies(w) or len(hostiles.enemies(w)[0].parts) < parts
+
+
+def test_missile_gives_up_when_its_target_is_gone():
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    w.asteroids = [rock]
+    w.step()
+    shoot_missile(w, rock)
+    w.asteroids = []
+    run(w, 1)
+    assert w.missiles[0].target is None and not w.missiles[0].burning
 
 
 # ---------------------------------------------------------------- what the pilot knows

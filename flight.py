@@ -16,10 +16,11 @@ from world import DT, World
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 WARPS = [1, 2, 4, 8]
 SIGHT_ZOOM = 14.0   # you can directly see what fits on screen at this zoom, which is also the starting one
+LOCK_PIXELS = 45    # how close to a target the mouse must be to lock on
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
         ("Down", "stop spinning"), ("Left mouse", "fire lasers and turrets at the pointer"),
-        ("Missile key", "press to launch, hold to burn towards the pointer"), ("Your own keys", "listed bottom left"),
+        ("Missile key", "hold, hover over a target to lock, release to fire"), ("Your own keys", "listed bottom left"),
         ("R", "radar pulse (default key); shows what is out of sight"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
@@ -80,10 +81,13 @@ class Flight:
                 if not self.help:
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
-            self.held.discard(pygame.key.name(e.key))
+            name = pygame.key.name(e.key)
+            self.held.discard(name)
+            self.world.release(name)
         elif e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
             self.trigger = False
+            self.world.targeting = None
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
             self.trigger = True
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
@@ -106,6 +110,7 @@ class Flight:
             turn = 0 if keys[pygame.K_DOWN] else None
         w, h = pygame.display.get_surface().get_size()
         self.world.radar.sight = w / 2 / SIGHT_ZOOM, h / 2 / SIGHT_ZOOM
+        self.world.pick_radius = LOCK_PIXELS / self.shown_zoom
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
@@ -204,6 +209,7 @@ class Flight:
                                    max(1, int(r * (0.6 - age))))
         for m in self.world.missiles:
             self.draw_missile(surf, m)
+        self.draw_targeting(surf)
         self.draw_hud(surf)
 
     # Light passing a black hole is bent, so something really at distance d from its
@@ -288,8 +294,8 @@ class Flight:
                 pygame.draw.circle(surf, color, self.px(c.pos), max(2, r), 1)
 
     def draw_missile(self, surf, m):
-        """The missile and the curve it will fall along if it stops burning now."""
-        guided = m.guide > 0
+        """The missile and the curve it would fall along if it stopped burning now."""
+        guided = m.target is not None and m.fuel > 0
         points, _ = self.world.predict(m, 60 if guided else 0, longest=0.2)
         dots = [self.px(p) for p in [m.pos, *points]]
         for a, b in zip(dots, dots[1:]):
@@ -305,6 +311,26 @@ class Flight:
             pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
         pygame.draw.polygon(surf, WARN if guided else INK,
                             [(x + c, y - s), (x - c - s * 0.4, y + s - c * 0.4), (x - c + s * 0.4, y + s + c * 0.4)])
+
+    def draw_targeting(self, surf):
+        """Brackets that close in on the target under the mouse and turn red once it is locked."""
+        t = self.world.targeting
+        if t is None:
+            return
+        mx, my = pygame.mouse.get_pos()
+        if t.contact is None:
+            pygame.draw.circle(surf, WARN, (mx, my), LOCK_PIXELS, 1)
+            text(surf, "Hover over a target", (mx, my + LOCK_PIXELS + 6), WARN, 18, "midtop")
+            return
+        x, y = self.px(t.contact.pos)
+        progress = min(1.0, t.time / missiles.LOCK_TIME)
+        k = max(12, t.contact.radius * self.shown_zoom * 1.2) + 30 * (1 - progress)
+        color = BAD if t.locked else WARN
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                pygame.draw.lines(surf, color, False, [(x + sx * k * 0.5, y + sy * k), (x + sx * k, y + sy * k),
+                                                       (x + sx * k, y + sy * k * 0.5)], 2)
+        text(surf, "LOCKED, release to fire" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
 
     def draw_body(self, surf, b):
         if b.hole:
@@ -464,10 +490,10 @@ class Flight:
                 self.bar(surf, "Ammo", rounds / most, y, (225, 205, 120) if rounds > 0.2 * most else BAD)
                 text(surf, f"{rounds:.0f}", (250, y - 2), DIM)
                 y += 20
-            for m in self.world.missiles:
-                if m.guide > 0:
-                    text(surf, f"Missile: guided for {m.guide:.0f}s, fuel {max(0, m.fuel) / missiles.BURN_TIME * 100:.0f}%", (16, y), WARN)
-                    y += 20
+            if any(p.type.missiles for p in craft.parts):
+                text(surf, "Missiles", (16, y), DIM)
+                text(surf, craft.missile_count(), (90, y), INK if craft.missile_count() else BAD)
+                y += 20
             if craft.landed and np.hypot(*craft.vel) < 1:
                 text(surf, "Landed: refuelling, charging, restocking, repairing", (16, y), WARN)
             if b.hole:

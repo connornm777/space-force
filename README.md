@@ -29,8 +29,9 @@ python main.py
 | Strut, armor | Bracing, and protection from knocks. |
 | Gun | Breaks up asteroids and ships. Kicks back. Uses ammo. |
 | Turret gun | Slower gun that follows the mouse. Left button or its key. |
-| Missile launcher | Press to launch, hold the key to burn towards the mouse. 20 rounds each. |
-| Ammo store | 300 rounds, shared by every gun and launcher on the ship. |
+| Missile launcher | Fires homing missiles, one at a time. Holds 1. |
+| Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
+| Ammo store | 300 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse. Hold the left button or its key. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | A pulse that gently pushes everything away, bullets too. |
@@ -55,9 +56,11 @@ The dial at bottom right shows what recent pulses found. A mark
 appears when its echo gets back, so far objects show up later and marks go
 stale. Planets block the view behind them. Black holes send nothing back.
 
-**Missiles.** You have 10 seconds of guidance and 4 seconds of fuel per missile.
-The orange curve shows where it will coast if you stop burning. The blast also
-hurts your own ship if it is close.
+**Missiles.** Hold the launcher's key and hover over a target. When the brackets
+turn red it is locked: let go to fire one missile. Letting go without a lock
+fires nothing. Radar outlines can be locked too, but the missile then flies to
+where the target should be and has to spot it from close by. The blast also hurts
+your own ship if it is near.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar marks them in red. Hits wear parts down until
@@ -77,7 +80,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
 | `radar.py` | Radar, and what the pilot knows about things out of sight |
 | `weapons.py` | Guns, lasers and force fields |
-| `missiles.py` | Guided missiles and explosions |
+| `missiles.py` | Missile lock, homing and explosions |
 | `hostiles.py` | Hostile ships and how they fly |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |

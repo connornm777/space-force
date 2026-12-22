@@ -31,7 +31,8 @@ class PartType:
     fuel: float = 0.0
     thrust: float = 0.0
     charge: float = 0.0    # battery capacity
-    ammo: int = 0          # rounds it holds
+    ammo: int = 0          # gun rounds it holds
+    missiles: int = 0
     needs_power: bool = False
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
@@ -67,10 +68,12 @@ PART_TYPES = {
                     (150, 90, 170), 0.6, ammo=40, key="f"),
     "turret": PartType("Turret gun", "A slower gun that follows the mouse. Hold the left button or its key.",
                        (170, 110, 150), 0.9, ammo=40, key="t"),
-    "missile": PartType("Missile launcher", "Press to launch, then hold the same key to burn towards the mouse. "
-                        "You have 10 seconds of guidance and 4 of fuel. Each missile costs 20 rounds.",
-                        (165, 160, 110), 1.0, ammo=20, key="m"),
-    "ammo": PartType("Ammo store", "Holds 300 rounds for every gun and launcher on the ship. Land to restock.",
+    "missile": PartType("Missile launcher", "Hold its key, hover over a target until it locks, then let go to fire "
+                        "one homing missile. Holds 1.",
+                        (165, 160, 110), 1.0, missiles=1, key="m"),
+    "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
+                     (140, 110, 90), 1.0, missiles=4),
+    "ammo": PartType("Ammo store", "Holds 300 rounds for every gun on the ship. Land to restock.",
                      (125, 115, 75), 0.8, ammo=300),
     "laser": PartType("Laser", "Follows the mouse. Hold the left button or its key. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="l"),
@@ -91,6 +94,7 @@ class Part:
     fuel: float = -1.0
     charge: float = -1.0
     ammo: float = -1.0
+    missiles: float = -1.0
     damage: float = 0.0    # destroyed at 1
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
@@ -105,6 +109,8 @@ class Part:
             self.charge = self.type.charge
         if self.ammo < 0:
             self.ammo = self.type.ammo
+        if self.missiles < 0:
+            self.missiles = self.type.missiles
 
     @property
     def type(self):
@@ -273,6 +279,11 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(dark, -0.4, -0.5, 0.4, 0.3)
         poly(light, (-0.15, -0.35), (0.15, -0.35), (0.15, 0.25), (0, 0.5), (-0.15, 0.25))
         poly((210, 80, 60), (-0.15, 0.2), (0.15, 0.2), (0, 0.5))
+    elif k == "rack":
+        box(c, -0.48, -0.5, 0.48, 0.5)
+        for n in range(4):
+            x, color = -0.35 + n * 0.23, (230, 225, 215) if part.missiles >= n + 1 else dark
+            poly(color, (x - 0.08, -0.35), (x + 0.08, -0.35), (x + 0.08, 0.2), (x, 0.38), (x - 0.08, 0.2))
     elif k == "ammo":
         box(c, -0.48, -0.5, 0.48, 0.5)
         for n in range(3):

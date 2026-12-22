@@ -1,67 +1,150 @@
-"""Guided missiles. One key does it all: press to launch, then hold to burn towards the mouse.
+"""Homing missiles. Hold the key, hover over a target until it locks, release to fire one.
 
-Guidance lasts a set time and the motor has a set amount of fuel. When neither
-is in use the missile coasts, falling along the same orbits as everything else.
+A missile steers by the best guess of where its target is: the pilot's radar
+contact while it is far away, and its own seeker once it is close. So a ship that
+changes orbit after its last radar echo can still slip away from a long shot.
 """
 import math
 
 import numpy as np
 
+from radar import Contact, token
 from weapons import PART_RADIUS, closest, may_hit
 
-EJECT_SPEED = 25.0
-THRUST, BURN_TIME = 140.0, 4.0      # acceleration, and seconds of fuel
-TURN_RATE = 4.0
-GUIDE_TIME, LIFE = 10.0, 30.0
-ROUNDS = 20                         # ammunition one missile costs
-BLAST_RADIUS, BLAST_DAMAGE, BLAST_PUSH = 9.0, 2.5, 40.0
+LOCK_TIME = 0.4                     # seconds of hovering
+EJECT_SPEED, IGNITION_DELAY, RELOAD = 25.0, 0.25, 0.7
+THRUST, BURN_TIME = 140.0, 4.5      # acceleration, and seconds of fuel
+CLOSING_SPEED = 300.0               # how fast it tries to approach
+TURN_RATE = 7.0
+SEEKER_RANGE = 180.0
+DRIFT_GAIN = 4.0                    # how much more it cares about aiming true than about speed
+FUSE = 3.5                          # goes off when passing this close to its target
+LIFE = 30.0
+BLAST_RADIUS, BLAST_DAMAGE, BLAST_PUSH = 9.0, 3.0, 40.0
 
 
 class Missile:
-    def __init__(self, launcher, pos, vel, angle):
-        self.launcher = launcher    # the part that fired it and now guides it
+    def __init__(self, pos, vel, angle, target):
         self.pos, self.vel, self.angle = pos, vel, angle
-        self.guide, self.fuel, self.life = GUIDE_TIME, BURN_TIME, LIFE
+        self.target = target        # a Contact of its own, or None once it has lost it
+        self.fuel, self.age = BURN_TIME, 0.0
         self.burning = False
 
 
-def launch(world, craft, i):
-    """Fire launcher i, unless it is still guiding its last missile."""
+class Targeting:
+    """What the pilot is doing while the missile key is held."""
+
+    def __init__(self, key):
+        self.key, self.contact, self.time = key, None, 0.0
+
+    @property
+    def locked(self):
+        return self.contact is not None and self.time >= LOCK_TIME
+
+    def update(self, world, dt):
+        aim = world.player.aim
+        if aim is None:
+            return
+        def off(c):
+            return max(0.0, math.hypot(*(c.pos - aim)) - c.radius)
+        near = [c for c in world.radar.contacts.values() if (c.ship or c.shape) and off(c) < world.pick_radius]
+        best = min(near, key=lambda c: (not c.ship, off(c)), default=None)     # ships before rocks
+        same = best and self.contact and best.token is self.contact.token
+        self.time = self.time + dt if same else 0.0
+        self.contact = best
+
+
+def release(world, targeting):
+    """Launch one missile at the locked target. Without a lock nothing is fired."""
+    craft = world.player
+    if not targeting.locked:
+        world.events.append("No lock, missile not fired")
+        return
+    ready = [i for i, p in enumerate(craft.parts)
+             if p.kind == "missile" and targeting.key in p.keys and p.cooldown <= 0]
+    if not ready:
+        world.events.append("Launcher reloading")
+        return
+    if not craft.take_missile():
+        world.events.append("Out of missiles")
+        return
+    i = min(ready, key=lambda i: craft.parts[i].cooldown)      # take turns between launchers
     part = craft.parts[i]
-    if any(m.launcher is part and m.guide > 0 for m in world.missiles):
-        return
-    if not craft.use_ammo(ROUNDS):
-        world.events.append("Not enough ammo for a missile")
-        return
+    part.cooldown = RELOAD
     aim = craft.rotation() @ np.array(part.facing, float)
     pos = craft.world_parts()[i] + aim * 0.8
-    world.missiles.append(Missile(part, pos, craft.velocity_at(pos) + aim * EJECT_SPEED, math.atan2(aim[1], aim[0])))
+    world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED,
+                                  math.atan2(aim[1], aim[0]), targeting.contact.copy()))
+
+
+def update_target(world, m, dt):
+    """Follow the target's predicted orbit, corrected by anything that can see it."""
+    world.coast(m.target, dt)
+    m.target.age += dt
+    known = world.radar.contacts.get(id(m.target.token))
+    if known and known.age < m.target.age:
+        m.target = known.copy()
+    for thing in world.asteroids + world.crafts:
+        if token(thing) is m.target.token:
+            if math.hypot(*(thing.pos - m.pos)) < SEEKER_RANGE:
+                m.target = Contact(thing)
+            return
+    if math.hypot(*(m.target.pos - m.pos)) < SEEKER_RANGE:
+        m.target = None             # close enough to see that it is gone
+
+
+def steer(m, dt):
+    """Burn towards a collision course: straight at the target, with no sideways drift."""
+    to = m.target.pos - m.pos
+    dist = max(math.hypot(*to), 1e-6)
+    way, speed = to / dist, m.vel - m.target.vel
+    closing = float(speed @ way)
+    change = way * (CLOSING_SPEED - closing) - DRIFT_GAIN * (speed - closing * way)
+    need = math.hypot(*change)
+    if need < 1:
+        return
+    off = (math.atan2(change[1], change[0]) - m.angle + math.pi) % (2 * math.pi) - math.pi
+    m.angle += max(-TURN_RATE * dt, min(TURN_RATE * dt, off))
+    if abs(off) < 0.5:
+        throttle = min(1.0, need / (THRUST * dt))
+        m.burning = True
+        m.fuel -= dt * throttle
+        m.vel = m.vel + THRUST * throttle * dt * np.array([math.cos(m.angle), math.sin(m.angle)])
 
 
 def move(world, dt):
-    pilot = world.player
+    if world.player is None:
+        world.targeting = None
+    elif world.targeting:
+        world.targeting.update(world, dt)
     for m in list(world.missiles):
-        m.guide -= dt
-        m.life -= dt
-        if pilot is None or m.launcher not in pilot.parts:
-            m.guide = 0.0
-        m.burning = m.guide > 0 and m.fuel > 0 and m.launcher.on
-        if m.guide > 0 and pilot.aim is not None:
-            to = pilot.aim - m.pos
-            off = (math.atan2(to[1], to[0]) - m.angle + math.pi) % (2 * math.pi) - math.pi
-            m.angle += max(-TURN_RATE * dt, min(TURN_RATE * dt, off))
-        if m.burning:
-            m.fuel -= dt
-            m.vel = m.vel + THRUST * dt * np.array([math.cos(m.angle), math.sin(m.angle)])
+        m.age += dt
+        m.burning = False
+        if m.target:
+            update_target(world, m, dt)
+        if m.target and m.age > IGNITION_DELAY and m.fuel > 0:
+            steer(m, dt)
         before = m.pos
         world.coast(m, dt)
         body = world.nearest_body(m.pos)
         inside = math.hypot(*(m.pos - body.pos)) < body.radius
         if inside and body.hole:
             world.missiles.remove(m)
-        elif inside or m.life <= 0 or struck(world, m, before, dt):
+        elif inside or m.age > LIFE or struck(world, m, before, dt) or fused(m, before, dt):
             world.missiles.remove(m)
             blast(world, m.pos, m.vel)
+
+
+def fused(m, before, dt):
+    """Whether the missile just made a near miss. If so it is moved to its closest point."""
+    if m.target is None or m.target.age > 2 * dt:      # it has to actually see the target
+        return False
+    path = m.pos - before
+    near, t = closest(m.target.pos - before, path - m.target.vel * dt)
+    if near > FUSE or t >= 1:                          # t = 1 means it is still getting closer
+        return False
+    m.pos = before + path * t
+    return True
 
 
 def struck(world, m, before, dt):

@@ -99,6 +99,7 @@ class World:
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.fields, self.missiles, self.blasts = [], [], [], []
+        self.targeting, self.pick_radius = None, 5.0    # missile lock in progress; how near the pointer counts
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
         self.radar, self.spawn_wait = Radar(), 0.0
@@ -181,7 +182,7 @@ class World:
             elif p.kind == "field":
                 weapons.start_field(self, craft, p, i)
             elif p.kind == "missile":
-                missiles.launch(self, craft, i)
+                self.targeting = self.targeting or missiles.Targeting(key)
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
@@ -189,6 +190,13 @@ class World:
                 p.on = not p.on
         if fired:
             self.separate(craft, fired)
+
+    def release(self, key):
+        """A key came up: this is what fires a missile."""
+        if self.targeting and self.targeting.key == key:
+            targeting, self.targeting = self.targeting, None
+            if self.player:
+                missiles.release(self, targeting)
 
     def hold(self, keys, turn=None, aim=None, trigger=False):
         """Keys currently held down, where the mouse points, and whether it is clicked."""
@@ -238,6 +246,7 @@ class World:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
                     p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
+                    p.missiles = min(p.type.missiles, p.missiles + p.type.missiles * RESTOCK_RATE * dt)
                     p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
