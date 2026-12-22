@@ -8,6 +8,7 @@ import pytest
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from parts import Design, Part
 import hostiles
+import missiles
 import radar
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
@@ -23,6 +24,8 @@ def empty_space(craft):
     """A world with no gravity and nothing in it but this craft."""
     w = World(Design().flight_parts())
     w.gravity = lambda points: np.zeros_like(points)
+    for body in w.bodies:
+        body.surface_gravity = 0.0
     w.hostile_wait = math.inf
     w.populate = lambda: None
     craft.pos = np.array([26000.0, 5000.0])
@@ -269,7 +272,7 @@ def test_orbit_start_in_hole_level_is_safe():
 
 def armed(*extra):
     """A lone ship in empty space with a battery and the given parts around it."""
-    return empty_space(Craft([Part("command", 0, 0), Part("battery", 0, -1), *extra], (0, 0)))
+    return empty_space(Craft([Part("command", 0, 0, keys=["r"]), Part("battery", 0, -1), *extra], (0, 0)))
 
 
 def seconds_to_split(radius):
@@ -285,7 +288,7 @@ def seconds_to_split(radius):
 
 def test_laser_hits_where_it_points_and_big_rocks_take_longer():
     small, big = seconds_to_split(2), seconds_to_split(6)
-    assert 0.1 < small < 0.5 and big > 5 * small
+    assert 0.2 < small < 1 and big > 5 * small
 
 
 def test_laser_fires_on_click_and_needs_charge():
@@ -386,3 +389,115 @@ def test_laser_aimed_too_close_falls_in():
     w.step()
     end = w.beams[0][0][-1]
     assert np.hypot(*(end - hole.pos)) == pytest.approx(hole.radius, rel=0.02)
+
+
+# ---------------------------------------------------------------- ammo, turrets, missiles
+
+def test_guns_share_ammo_stores_and_stop_when_empty():
+    w = armed(Part("gun", 0, 1, keys=["f"]))
+    run(w, 10, {"f"})
+    assert w.player.ammo() == 0
+    fired = len(w.bullets)
+    run(w, 1, {"f"})
+    assert len(w.bullets) <= fired
+    assert armed(Part("gun", 0, 1), Part("ammo", 1, 0)).player.ammo() == 340
+
+
+def test_turret_shoots_towards_the_mouse():
+    w = armed(Part("turret", 0, 1))
+    w.hold(set(), None, w.player.pos + (100.0, -50), trigger=True)
+    w.step()
+    v = w.bullets[0].vel
+    assert math.atan2(v[1], v[0]) == pytest.approx(math.atan2(-51, 100), abs=0.03)
+
+
+def test_missile_burns_towards_the_mouse_only_while_held_and_guided():
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    aim = w.player.pos + (5000.0, 0)
+    w.press("m")
+    m = w.missiles[0]
+    w.press("m")
+    assert len(w.missiles) == 1                       # one at a time per launcher
+    for _ in range(60):
+        w.hold({"m"}, None, aim)
+        w.step()
+    assert m.vel[0] > 60 and abs(m.angle) < 0.1
+    for _ in range(60):
+        w.hold(set(), None, aim)
+        w.step()
+    coasting = m.vel.copy()
+    assert m.fuel == pytest.approx(missiles.BURN_TIME - 1, abs=0.1)
+    m.guide = 0.0
+    for _ in range(60):
+        w.hold({"m"}, None, aim)
+        w.step()
+    np.testing.assert_allclose(m.vel, coasting)
+
+
+def test_predicted_missile_curve_matches_its_flight():
+    w = World(Design.load("corsair").flight_parts(), "orbit")
+    w.populate = lambda: None
+    w.hostile_wait = math.inf
+    w.press("m")
+    m = w.missiles[0]
+    path, _ = w.predict(m, 50, longest=0.2)
+    run(w, 10)
+    assert np.hypot(*(m.pos - path[-1])) < 8
+
+
+def test_missile_blast_wrecks_a_hostile_ship(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 80))
+    w.crafts.append(foe)
+    w.press("m")
+    for _ in range(180):
+        w.hold({"m"}, None, foe.pos)
+        w.step()
+    assert not hostiles.enemies(w) and w.score == 100
+    assert len(w.player.parts) == 3
+
+
+# ---------------------------------------------------------------- what the pilot knows
+
+def test_only_radar_reveals_distant_things_and_rocks_stay_on_their_predicted_orbit():
+    w = World(Design.load("scout").flight_parts(), "orbit")
+    w.populate = lambda: None
+    w.hostile_wait = math.inf
+    rock = Asteroid(w.player.pos + (0, 200.0), w.player.vel + (3, 0), 4)
+    w.asteroids = [rock]
+    run(w, 1)
+    assert not w.radar.contacts and not w.radar.in_sight(w, rock.pos, rock.radius)
+    w.press("r")
+    run(w, 20)
+    contact = w.radar.contacts[id(rock)]
+    np.testing.assert_allclose(contact.pos, rock.pos, atol=1e-3)
+
+
+def test_contact_misleads_when_a_ship_changes_orbit_until_the_next_pulse(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = armed()
+    foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 200.0))
+    w.crafts.append(foe)
+    w.press("r")
+    run(w, 1.5)
+    foe.vel = np.array([20.0, 0])
+    run(w, 5)
+    key = id(foe.parts[0])
+    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) > 90
+    w.press("r")
+    run(w, 1.5)
+    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) < 0.01
+
+
+def test_contact_is_dropped_when_a_pulse_finds_nothing_there():
+    w = armed()
+    rock = Asteroid(w.player.pos + (0, 200.0), (0, 0), 4)
+    w.asteroids = [rock]
+    w.press("r")
+    run(w, 1.5)
+    assert w.radar.contacts
+    w.asteroids = []
+    w.press("r")
+    run(w, 2)
+    assert not w.radar.contacts

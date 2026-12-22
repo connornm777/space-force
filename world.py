@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import hostiles
+import missiles
 import weapons
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -16,6 +17,7 @@ ASTEROID_RANGE, ASTEROID_MAX = 600.0, 36
 REFUEL_RATE = 0.8          # per tank per second while landed
 GENERATOR = 5.0            # battery charge per second from the command module
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
+RESTOCK_RATE = 0.2         # share of each ammo store refilled per second while landed
 KILL_SCORE = 100
 
 HOLE_GROWTH = 0.006        # horizon radius gained per unit of mass swallowed
@@ -96,7 +98,7 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
-        self.beams, self.fields = [], []
+        self.beams, self.fields, self.missiles, self.blasts = [], [], [], []
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
         self.radar, self.spawn_wait = Radar(), 0.0
@@ -143,7 +145,7 @@ class World:
         if speed > top:
             thing.vel = thing.vel * top / speed
 
-    def predict(self, craft, steps=205):
+    def predict(self, craft, steps=205, longest=20.0):
         """Points along the unpowered path ahead, and the body it hits, if any."""
         x, y = map(float, craft.pos)
         vx, vy = map(float, craft.vel)
@@ -154,7 +156,7 @@ class World:
             r = math.hypot(dx, dy)
             if r < b.radius:
                 return points, b
-            dt = min(20.0, max(0.05, 0.03 * r / max(math.hypot(vx, vy), b.orbit_speed(r))))
+            dt = min(longest, max(0.05, 0.03 * r / max(math.hypot(vx, vy), b.orbit_speed(r))))
             g = -b.pull(r) / r
             vx, vy = vx + g * dx * dt, vy + g * dy * dt
             x, y = x + vx * dt, y + vy * dt
@@ -178,6 +180,8 @@ class World:
                 self.radar.ping(self)
             elif p.kind == "field":
                 weapons.start_field(self, craft, p, i)
+            elif p.kind == "missile":
+                missiles.launch(self, craft, i)
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
@@ -233,6 +237,7 @@ class World:
             if docked:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
+                    p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
                     p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
@@ -250,6 +255,10 @@ class World:
         weapons.fire(self, dt)
         weapons.move_bullets(self, dt)
         weapons.move_fields(self, dt)
+        missiles.move(self, dt)
+        for b in self.blasts:
+            b[1] += dt
+        self.blasts = [b for b in self.blasts if b[1] < 0.5]
         self.collide()
         self.populate()
         self.radar.update(self, dt)
@@ -318,13 +327,20 @@ class World:
                 self.asteroids.append(Asteroid(a.pos + side * s * a.radius * 0.6,
                                                a.vel + side * s * random.uniform(2, 6), a.radius * 0.62))
 
+    def coast(self, thing, dt):
+        """Move something under gravity alone. Returns the time that passed for it."""
+        local = dt * self.clock_ratio(thing.pos)
+        b = self.nearest_body(thing.pos)
+        rel = thing.pos - b.pos
+        r = max(math.hypot(*rel), 1e-6)
+        thing.vel = thing.vel - rel * (b.pull(r) / r * local)
+        self.limit_speed(thing)
+        thing.pos = thing.pos + thing.vel * local
+        return local
+
     def move_asteroids(self, dt):
         for a in list(self.asteroids):
-            local = dt * self.clock_ratio(a.pos)
-            a.vel += self.gravity(a.pos[None])[0] * local
-            self.limit_speed(a)
-            a.pos += a.vel * local
-            a.angle += a.spin * local
+            a.angle += a.spin * self.coast(a, dt)
             b = self.nearest_body(a.pos)
             if b.hole and math.hypot(*(a.pos - b.pos)) < b.radius:
                 self.asteroids.remove(a)

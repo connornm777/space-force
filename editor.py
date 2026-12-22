@@ -319,14 +319,15 @@ class Editor:
         y = 42
         self.buttons.add(surf, (12, y, LEFT - 24, 30), "Select (Esc)", lambda: self.set("tool", None),
                          self.tool is None)
+        y += 5
         for kind, t in PART_TYPES.items():
             if kind == "command":
                 continue
-            y += 31
-            r = self.buttons.add(surf, (12, y, LEFT - 24, 28), f"       {t.name}",
+            y += 27
+            r = self.buttons.add(surf, (12, y, LEFT - 24, 25), f"       {t.name}",
                                  lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
                                  self.tool == kind, align="left")
-            draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 24, self.rot if self.tool == kind else 0))
+            draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 21, self.rot if self.tool == kind else 0))
         y += 38
         half = (LEFT - 30) // 2
         self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
@@ -431,7 +432,7 @@ class Editor:
                              lambda: self.set("capture", True), self.capture)
             self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
             y += 36
-            if any(p.kind in ("thruster", "rcs", "side", "ion", "gun", "laser") for p in parts):
+            if any(p.kind in ("thruster", "rcs", "side", "ion", "gun", "turret", "laser") for p in parts):
                 on = all(p.toggle for p in parts)
                 self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
                                  self.flip_toggle, on)

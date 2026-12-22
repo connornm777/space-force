@@ -5,15 +5,15 @@ import numpy as np
 
 from craft import perp
 
-GUN_DELAY, GUN_KICK = 0.2, 3.0             # seconds between shots, recoil impulse
+GUN_DELAY, TURRET_DELAY, GUN_KICK = 0.2, 0.3, 3.0    # seconds between shots, recoil impulse
 BULLET_SPEED, BULLET_LIFE = 120.0, 7.0
 BULLET_DAMAGE = 0.34                       # share of an ordinary part destroyed per hit
 PART_RADIUS = 0.45
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
-LASER_DAMAGE = 1.2                         # ordinary parts destroyed per second
-MELT_TIME = 0.06                           # seconds to split a rock, times its radius squared
-HOSTILE_LASER = 0.12                       # hostile lasers are this much weaker
+LASER_DAMAGE = 0.6                         # ordinary parts destroyed per second
+MELT_TIME = 0.12                           # seconds to split a rock, times its radius squared
+HOSTILE_LASER = 0.24                       # hostile lasers are this much weaker
 
 FIELD_RANGE, FIELD_SPEED = 160.0, 220.0
 FIELD_COST, FIELD_RECHARGE = 25.0, 0.8
@@ -46,10 +46,19 @@ def fire(world, dt):
             continue
         for i, p in enumerate(craft.parts):
             p.cooldown -= dt
-            if p.kind == "gun" and p.on and p.cooldown <= 0:
-                p.cooldown = GUN_DELAY
-                aim = craft.rotation() @ np.array(p.facing, float)
-                muzzle = craft.world_parts()[i] + aim * 0.6
+            if p.cooldown > 0:
+                continue
+            here = craft.world_parts()[i]
+            if p.kind == "gun" and p.on:
+                aim, delay = craft.rotation() @ np.array(p.facing, float), GUN_DELAY
+            elif p.kind == "turret" and craft.aim is not None and (p.on or craft.trigger):
+                aim, delay = craft.aim - here, TURRET_DELAY
+                aim = aim / max(math.hypot(*aim), 1e-6)
+            else:
+                continue
+            if craft.use_ammo(1):
+                p.cooldown = delay
+                muzzle = here + aim * 0.6
                 world.bullets.append(Bullet(muzzle, craft.velocity_at(muzzle) + aim * BULLET_SPEED,
                                             craft is not world.player))
                 craft.hit(i, -aim * GUN_KICK)

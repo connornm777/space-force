@@ -8,5 +8,6 @@
   {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
   {"kind": "side", "x": 1, "y": -2, "rot": 3, "keys": ["a", "e"], "toggle": false},
   {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
-  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false}
+  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false},
+  {"kind": "ammo", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false}
 ]
