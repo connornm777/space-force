@@ -236,7 +236,7 @@ def flight_loops(world, ear):
         near = nearness(ear, craft.pos)
         for p in craft.parts:
             if p.firing and p.kind in JETS:
-                total[JETS[p.kind]] += near
+                total[JETS[p.kind]] += near * p.firing
         if craft.field_hits is not None:
             total["field"] += near * (1 + min(3, len(craft.field_hits)))
     for m in world.missiles:

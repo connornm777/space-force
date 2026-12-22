@@ -23,7 +23,7 @@ class Game:
         self.screen = self.editor
 
     def launch(self, parts, start):
-        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker)
+        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker, self.editor.controls)
 
     def land(self):
         """Back to the hangar. A finished mission makes way for the next one."""

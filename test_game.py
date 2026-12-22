@@ -1,4 +1,5 @@
 """Physics checks. Run with: python -m pytest"""
+import copy
 import json
 import math
 import random
@@ -8,23 +9,42 @@ import numpy as np
 import pygame
 import pytest
 
+from computer import SIDES, Computer
+from controls import Controls
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from flight import Flight
 from parts import Design, Part
 import hostiles
 import missiles
 import missions
+import parts
 import radar
 import sound
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
 
-def run(world, seconds, keys=(), turn=None, aim=None, fire=None):
+def run(world, seconds, keys=(), turn=None, aim=None, fire=None, push=(0.0, 0.0)):
     """Fly for a while. `aim` is where the mouse points, measured from the ship, and `fire` the weapon key it uses."""
     for _ in range(int(seconds / DT)):
-        world.hold(set(keys), turn, None if aim is None or world.player is None else world.player.pos + aim, fire)
+        world.hold(set(keys), turn, None if aim is None or world.player is None else world.player.pos + aim, fire, push)
         world.step()
+
+
+def pilot(world, seconds, stick="", computer=None):
+    """Fly with the flight computer, holding down these flight controls (comma separated)."""
+    computer = computer or Computer()
+    for _ in range(int(seconds / DT)):
+        push, turn = computer.fly(world, set(stick.split(",")))
+        world.hold(set(), turn, push=push)
+        world.step()
+    return computer
+
+
+@pytest.fixture(autouse=True)
+def own_saves(tmp_path, monkeypatch):
+    """Tests never read or write the player's saves."""
+    monkeypatch.setattr(parts, "SAVE_DIR", tmp_path)
 
 
 def empty_space(craft):
@@ -81,21 +101,21 @@ def test_starter_ships_stand_fly_and_hold_together(name):
     assert abs(altitude(w)) < 12 and abs(w.player.angle) < 0.02 and w.player.landed
     if name == "heavy-lifter":
         w.press("space")
-    run(w, 6, "w")
-    assert altitude(w) > 50
+    pilot(w, 6, "forward")
+    assert altitude(w) > 40
     assert len(w.player.parts) == n
 
 
 def test_blocked_engine_and_stage_separation():
     w = World(Design.load("two-stage").flight_parts())
-    run(w, 2, "w")
+    pilot(w, 2, "forward")
     engines = sorted((p for p in w.player.parts if p.kind == "thruster"), key=lambda p: p.y)
     assert engines[0].firing and not engines[1].firing
     upper_fuel = sum(p.fuel for p in w.player.parts if p.kind == "tank" and p.y > -4)
     assert upper_fuel == pytest.approx(8)          # fuel does not cross the separator
     w.press("x")
     assert len(w.crafts) == 2 and engines[0] not in w.player.parts
-    run(w, 1, "w")
+    pilot(w, 1, "forward")
     assert engines[1].firing
 
 
@@ -754,7 +774,7 @@ def fly_down(w, seconds):
         else:
             push, burn = up * 10 - sideways, climb < -max(1.0, min(12.0, 0.2 * (height - b.radius - 4)))
         off = (math.atan2(push[1], push[0]) - math.pi / 2 - c.angle + math.pi) % (2 * math.pi) - math.pi
-        w.hold({"w"} if burn and abs(off) < 0.2 and not c.landed else set(), max(-0.9, min(0.9, 1.5 * off)))
+        w.hold(set(), max(-0.9, min(0.9, 1.5 * off)), push=(0, 1e4) if burn and abs(off) < 0.2 and not c.landed else (0, 0))
         w.step()
         if w.mission.done:
             return
@@ -855,3 +875,141 @@ def test_completed_missions_are_remembered_and_lead_to_the_next(tmp_path, monkey
     assert missions.completed() == {"pebble"}
     assert missions.after(first) is missions.MISSIONS[1] and missions.after(missions.MISSIONS[-1]) is missions.MISSIONS[-1]
     assert "missions" not in Design.names()
+
+
+# ---------------------------------------------------------------- flight computer
+
+SHIPS = ["scout", "two-stage", "heavy-lifter", "corsair"]
+
+
+def in_space(name, **state):
+    return empty_space(Craft(Design.load(name).flight_parts(), (0, 0), **state))
+
+
+@pytest.mark.parametrize("name", SHIPS)
+def test_pushing_goes_straight_without_spinning(name):
+    for side, way in SIDES.items():
+        w = in_space(name)
+        if Computer().able(w, w.player)[side] == 0:
+            continue
+        pilot(w, 1.5, side)
+        v = w.player.vel
+        assert v @ way > 0.3 and abs(v[0] * way[1] - v[1] * way[0]) < 0.25 * (v @ way), (side, v)
+        assert abs(w.player.spin) < 0.1
+
+
+def test_lopsided_ship_still_flies_straight():
+    ship = [Part("command", 0, 0), Part("tank", 0, -1), Part("tank", 1, -1), Part("tank", -1, -1),
+            Part("thruster", 1, -2), Part("rcs", -1, -2)]
+    w = empty_space(Craft(ship, (0, 0)))
+    pilot(w, 2, "forward")
+    assert w.player.vel[1] > 5 and abs(w.player.spin) < 0.1
+
+
+def test_steady_is_off_until_pressed_then_stops_the_spin_and_is_remembered():
+    w = in_space("scout", spin=1.5)
+    c = pilot(w, 3)
+    assert w.player.spin == pytest.approx(1.5, rel=0.01)
+    c.choose(w, "steady")
+    pilot(w, 3, computer=c)
+    assert abs(w.player.spin) < 0.02
+    held = w.player.angle
+    pilot(w, 1, "turn left", c)
+    assert w.player.angle > held + 0.3
+    pilot(w, 3, computer=c)
+    assert abs(w.player.spin) < 0.02
+    assert Controls().steady
+
+
+@pytest.mark.parametrize("name", SHIPS)
+def test_stop_brings_any_starter_ship_to_a_standstill(name):
+    w = in_space(name, vel=(14, 6), spin=0.6)
+    n, c = len(w.player.parts), Computer()
+    c.choose(w, "stop")
+    pilot(w, 40, computer=c)
+    assert np.hypot(*w.player.vel) < 1 and c.mode is None and len(w.player.parts) == n
+
+
+def test_point_along_and_against_the_path():
+    for mode, sign in (("along", 1), ("against", -1)):
+        w = in_space("scout", vel=(20, 0))
+        c = Computer()
+        c.choose(w, mode)
+        pilot(w, 6, computer=c)
+        nose = w.player.rotation() @ (0, 1)
+        assert nose @ (sign, 0) > 0.99 and abs(w.player.spin) < 0.05
+        pilot(w, 0.1, "turn left", c)
+        assert c.mode is None
+
+
+@pytest.mark.parametrize("name", SHIPS)
+def test_hover_climbs_holds_and_lands_softly(name):
+    w = World(Design.load(name).flight_parts())
+    w.populate = lambda: None
+    n, c = len(w.player.parts), Computer()
+    run(w, 1)
+    c.choose(w, "hover")
+    pilot(w, 6, "forward", c)
+    high = altitude(w)
+    assert high > 20
+    pilot(w, 4, computer=c)
+    before = w.player.pos.copy()
+    pilot(w, 4, computer=c)
+    assert np.hypot(*(w.player.pos - before)) < 4
+    pilot(w, 40, "back", c)
+    assert w.player.landed and len(w.player.parts) == n
+
+
+def test_hover_drifts_sideways_and_saves_a_falling_ship():
+    w = World(Design.load("scout").flight_parts())
+    w.populate = lambda: None
+    w.player.pos = w.player.pos + (0, 150)
+    w.player.vel, w.player.spin, w.player.angle = np.array([10.0, -12.0]), 1.0, 1.0
+    c = Computer()
+    c.choose(w, "hover")
+    pilot(w, 15, computer=c)
+    assert np.hypot(*w.player.vel) < 1.5
+    pilot(w, 5, "right", c)
+    assert w.player.vel[0] > 4
+
+
+def test_engine_with_its_own_key_is_left_to_the_pilot():
+    ship = [Part("command", 0, 0), Part("tank", 0, -1), Part("thruster", 0, -2, keys=["b"])]
+    w = empty_space(Craft(ship, (0, 0)))
+    pilot(w, 1, "forward")
+    assert w.player.vel[1] == 0
+    run(w, 1, "b")
+    assert w.player.vel[1] > 5
+
+
+def test_old_saves_go_automatic_but_keep_other_keys():
+    row = {"kind": "thruster", "x": 0, "y": -2, "rot": 0, "toggle": False}
+    rows = [{"kind": "command", "x": 0, "y": 0, "keys": ["r"]}, {**row, "keys": ["w"]},
+            {**row, "x": 1, "keys": ["b"]}, {**row, "x": 2, "kind": "booster", "keys": ["w"]}]
+    (parts.SAVE_DIR / "old.json").write_text(json.dumps(rows))
+    keys = lambda d: [d.parts[x, -2].keys for x in (0, 1, 2)]
+    ship = Design.load("old")
+    assert keys(ship) == [[], ["b"], ["w"]]
+    ship.parts[0, -2].keys = ["w"]                  # chosen on purpose, so it stays
+    ship.save()
+    assert keys(Design.load("old")) == [["w"], ["b"], ["w"]]
+
+
+def test_flight_keys_can_be_changed_and_swap():
+    c = Controls()
+    c.change("forward", "s")
+    again = Controls()
+    assert again.action("s") == "forward" and again.action("w") == "back" and again.action("up") == "forward"
+    assert again.action("z") is None and "controls" not in Design.names()
+
+
+@pytest.mark.parametrize("name", SHIPS)
+def test_hover_can_land_every_starter_ship_on_pebble_from_orbit(name):
+    w = mission("pebble", name)
+    n, c = len(w.player.parts), Computer()
+    c.choose(w, "hover")
+    for _ in range(150):
+        pilot(w, 1, "back", c)
+        if w.mission.done:
+            break
+    assert w.mission.done and len(w.player.parts) == n

@@ -5,11 +5,13 @@ import math
 import pygame
 
 import missions
+from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
-from parts import DIRS, PART_TYPES, Design, Part, draw_part
+from parts import DIRS, ENGINES, PART_TYPES, Design, Part, draw_part
 from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
 
 LEFT, RIGHT = 220, 290
+WAYS = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
 HOME_GRAVITY = 6.0
 MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
              "left meta", "right meta", "caps lock"}
@@ -31,6 +33,10 @@ class Editor:
         self.mirror, self.show_stress = True, True
         self.start = "pad"                 # or "orbit", "hole", or a Mission
         self.choosing = False              # the mission list is open
+        self.controls = Controls()
+        self.keys_open = False             # the flight key list is open
+        self.rebinding = None              # the flight action waiting for a new key
+        self.peek = None                   # the flight action whose engines are lit up on the grid
         self.capture = self.typing = False  # waiting for a key to bind / a name
         self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
         self.cell, self.view = 36.0, [0.0, -3.0]
@@ -69,6 +75,10 @@ class Editor:
     def changed(self):
         self.note = ""
         self.craft, self.loads = full_thrust_stress(self.design.flight_parts())
+        c = self.craft
+        self.uses = {name: c.engines_for(way)[0] for name, way in WAYS.items()}     # engines each flight key fires
+        self.uses |= {"turn left": c.engines_for_turn(1)[0], "turn right": c.engines_for_turn(-1)[0]}
+        self.able = c.abilities()
         self.loose = len(self.design.parts) - len(self.craft.parts)
         self.names = Design.names()
 
@@ -124,6 +134,9 @@ class Editor:
             elif key not in p.keys:
                 p.keys.append(key)
         self.changed()
+        action = self.controls.action(key)
+        if action and not everyone:
+            self.note = f"{key.upper()} also flies the ship ({action}), so it will do both"
 
     def clear_keys(self):
         self.remember()
@@ -182,8 +195,16 @@ class Editor:
 
     def key_down(self, e):
         name = pygame.key.name(e.key)
-        if self.choosing and e.key == pygame.K_ESCAPE:
-            self.choosing = False
+        if self.rebinding:
+            if name in MODIFIERS - {"left shift", "right shift"} or not name:
+                return
+            if name in RESERVED:
+                self.note = "" if name == "escape" else f"{name} is used by the game, pick another"
+            else:
+                self.controls.change(self.rebinding, name)
+            self.rebinding = None
+        elif (self.choosing or self.keys_open) and e.key == pygame.K_ESCAPE:
+            self.choosing = self.keys_open = False
         elif self.typing:
             if e.key in (pygame.K_RETURN, pygame.K_ESCAPE):
                 self.typing = False
@@ -219,11 +240,12 @@ class Editor:
 
     def mouse_down(self, e):
         self.typing = self.capture = False
+        self.rebinding = None
         if e.button == 1 and self.buttons.click(e.pos):
             self.speaker.play("click")
             return
-        if self.choosing:
-            self.choosing = False
+        if self.choosing or self.keys_open:
+            self.choosing = self.keys_open = False
             return
         if not self.grid_area().collidepoint(e.pos):
             return
@@ -272,6 +294,8 @@ class Editor:
         self.draw_right(surf)
         if self.choosing:
             self.draw_missions(surf)
+        elif self.keys_open:
+            self.draw_flight_keys(surf)
 
     def draw_grid(self, surf):
         area = self.grid_area()
@@ -288,10 +312,11 @@ class Editor:
             cx = self.to_px(0, 0)[0]
             pygame.draw.line(surf, (40, 60, 90), (cx, area.top), (cx, area.bottom))
 
+        lit = {(self.craft.parts[i].x, self.craft.parts[i].y): 0.4 + 1.0 * u for i, u in self.uses.get(self.peek, {}).items()}
         attached = {(p.x, p.y) for p in self.craft.parts}
         for cell, p in self.design.parts.items():
             centre = self.to_px(*cell)
-            draw_part(surf, p, cell_mapper(centre, self.cell, p.rot))
+            draw_part(surf, p, cell_mapper(centre, self.cell, p.rot), lit.get(cell, 0))
             box = pygame.Rect(0, 0, self.cell, self.cell)
             box.center = centre
             if cell not in attached:
@@ -378,11 +403,14 @@ class Editor:
 
         # numbers for the whole ship
         c = self.craft
-        lift = sum(p.type.thrust for i, p in enumerate(c.parts) if p.rot == 0 and p.keys and not c.blocked[i])
+        lift = sum(p.type.thrust for i, p in enumerate(c.parts)
+                   if p.rot == 0 and (p.keys or p.kind in ENGINES) and not c.blocked[i])
         ratio = lift / (c.mass * HOME_GRAVITY)
         peak = self.loads.max() if len(self.loads) else 0
         idle = sum(1 for p in self.design.parts.values()
-                   if not p.keys and p.usable and p.kind != "side")
+                   if not p.keys and p.usable and p.kind not in ENGINES)
+        blocked = sum(1 for i, p in enumerate(c.parts) if p.type.thrust and c.blocked[i])
+        dry = sum(1 for i, p in enumerate(c.parts) if p.kind in ENGINES and p.kind != "ion" and not c.supplied(i))
         rows = [("Mass", f"{c.mass:.1f}", INK),
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
                 ("Peak engine stress", f"{peak * 100:.0f}%", load_color(peak))]
@@ -396,6 +424,8 @@ class Editor:
             (starved, "Needs a battery for its powered parts", WARN),
             (self.loose, f"{self.loose} loose part(s) will be left behind", BAD),
             (idle, f"{idle} part(s) have no key", WARN),
+            (dry, f"{dry} engine(s) have no fuel tank joined on", WARN),
+            (blocked, f"{blocked} engine(s) blocked by the part behind", WARN),
             (ratio <= 1 and "pad" in (self.start, getattr(self.start, "start", "")), "Too heavy to lift off, start in orbit", WARN),
             (peak > 1, "Red welds will snap at full thrust", BAD),
         ]
@@ -404,15 +434,15 @@ class Editor:
                 text(surf, message, (x, y), color, 18)
                 y += 19
 
-        y += 10
+        y = self.draw_flying(surf, x, y + 6, wide)
         if self.selected:
             y = self.draw_selection(surf, x, y, wide)
         elif self.tool:
             text(surf, PART_TYPES[self.tool].name, (x, y), INK, 24)
             y = wrapped(surf, PART_TYPES[self.tool].blurb, (x, y + 24), wide) + 10
 
-        text(surf, "Keys", (x, y), INK, 26)
-        text(surf, "click a row to select its parts", (x + wide, y + 4), DIM, 16, "topright")
+        text(surf, "Part keys", (x, y), INK, 26)
+        text(surf, "click to select the parts", (x + wide, y + 4), DIM, 16, "topright")
         y += 26
         for key, parts in self.design.key_groups().items():
             if y > h - 200:
@@ -432,12 +462,76 @@ class Editor:
              "Free flight: " + ("black hole" if self.start == "hole" else "solar system"), (x, h - 158), INK)
         done = sum(m.key in self.completed for m in missions.MISSIONS)
         self.buttons.add(surf, (x, h - 98, wide, 30), f"Missions ({done} of {len(missions.MISSIONS)} done)",
-                         lambda: self.set("choosing", not self.choosing), bool(mission))
+                         lambda: (self.set("choosing", not self.choosing), self.set("keys_open", False)), bool(mission))
         third = (wide - 12) // 3
         for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"))):
             self.buttons.add(surf, (x + i * (third + 6), h - 134, third, 30), label,
                              lambda start=start: self.choose(start), self.start == start)
         self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
+
+    def draw_flying(self, surf, x, y, wide):
+        """The keys that push and turn, red where nothing can do it. Pointing at one lights up its engines."""
+        text(surf, "Flying", (x, y), INK, 26)
+        self.buttons.add(surf, (x + wide - 130, y - 2, 130, 24), "Flight keys...",
+                         lambda: (self.set("keys_open", not self.keys_open), self.set("choosing", False)), self.keys_open)
+        y += 27
+        half, self.peek = (wide - 6) // 2, None
+        for i, name in enumerate(("forward", "back", "left", "right", "turn left", "turn right")):
+            works = self.able["turn" if name in ("turn left", "turn right") else name] > 0
+            r = self.buttons.add(surf, (x + i % 2 * (half + 6), y + i // 2 * 27, half, 24),
+                                 f"{self.controls.keys[name].upper()}  {ACTIONS[name][0].lower()}",
+                                 lambda name=name: self.select_engines(name), color=INK if works else BAD, align="left")
+            if r.collidepoint(pygame.mouse.get_pos()):
+                self.peek = name
+        return y + 88
+
+    def select_engines(self, name):
+        spots = {(self.craft.parts[i].x, self.craft.parts[i].y) for i in self.uses[name]}
+        self.selected = [p for cell, p in self.design.parts.items() if cell in spots]
+
+    def explain(self, name):
+        """What a flight key will do on this ship, and whether that is a problem."""
+        engines = [self.craft.parts[i] for i in self.uses.get(name, ())]
+        kinds = {}
+        for p in engines:
+            kinds[p.type.name.lower()] = kinds.get(p.type.name.lower(), 0) + 1
+        fires = ", ".join(f"{n}x {kind}" for kind, n in kinds.items())
+        best = max(self.able[way] for way in WAYS)
+        if name in WAYS:
+            if not engines:
+                return "No automatic engine can push this way", True
+            return f"{fires}  ({self.able[name] / self.craft.mass / HOME_GRAVITY:.1f}x weight)", False
+        if name in ("turn left", "turn right"):
+            return "reaction wheel" + (f", {fires}" if fires else ""), False
+        if name == "stop" and best == 0:
+            return "Needs an engine on automatic", True
+        if name == "hover" and best < 1.05 * self.craft.mass * HOME_GRAVITY:
+            return "Too weak to hover at Home. May work on small moons" if best else "Needs an engine on automatic", True
+        return {"steady": "Stays on until pressed again", "stop": "Turns the ship and burns until it stands still",
+                "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
+                "hover": "Then forward climbs, back lands softly, sideways drifts"}[name], False
+
+    def draw_flight_keys(self, surf):
+        """Every flight key, what it does on this ship, and a button to change it."""
+        area, row = self.grid_area(), 46
+        box = pygame.Rect(0, 0, min(640, area.width - 20), 104 + row * len(ACTIONS))
+        box.center = area.center
+        pygame.draw.rect(surf, PANEL, box, border_radius=8)
+        pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
+        text(surf, "Flight keys", (box.x + 20, box.y + 16), INK, 28)
+        self.buttons.add(surf, (box.right - 150, box.y + 12, 130, 28), "Usual keys", self.controls.reset)
+        below = wrapped(surf, "The flight computer fires whichever engines can do what you ask. Give an engine its own key "
+                        "to run it by hand instead. Click a key to change it.", (box.x + 20, box.y + 46), box.width - 40)
+        for i, name in enumerate(ACTIONS):
+            y = below + 10 + row * i
+            waiting = self.rebinding == name
+            self.buttons.add(surf, (box.x + 20, y, 110, 34), "Press a key" if waiting else self.controls.keys[name].upper(),
+                             lambda name=name: self.set("rebinding", name), waiting)
+            what, wrong = self.explain(name)
+            text(surf, ACTIONS[name][0], (box.x + 146, y), INK)
+            text(surf, what, (box.x + 146, y + 19), BAD if wrong else DIM, 17)
+            if name not in MANEUVERS and pygame.Rect(box.x, y, box.width, row).collidepoint(pygame.mouse.get_pos()):
+                self.peek = name
 
     def draw_missions(self, surf):
         """The mission list, over the grid."""
@@ -464,18 +558,28 @@ class Editor:
         y += 24
         if len(kinds) == 1:
             y = wrapped(surf, sel[0].type.blurb, (x, y), wide)
+            if sel[0].runs_on:
+                y = wrapped(surf, f"Runs on {sel[0].runs_on}.", (x, y), wide, INK)
         y += 6
         half = (wide - 6) // 2
         parts = self.bindable()
+        engines = [p for p in parts if p.kind in ENGINES]
+        if engines:
+            auto = sum(p.automatic for p in engines)
+            text(surf, "Automatic: the flight computer runs it" if auto == len(engines) else
+                 "Manual: only its own key fires it" if not auto else f"{auto} automatic, {len(engines) - auto} manual",
+                 (x, y), ACCENT, 18)
+            y += 20
         if parts:
             keys = sorted({k for p in parts for k in p.keys})
             text(surf, "Keys: " + (", ".join(k.upper() for k in keys) or "none"), (x, y), WARN if keys else DIM)
             y += 22
             self.buttons.add(surf, (x, y, half, 30), "Press a key..." if self.capture else "Add key (K)",
                              lambda: self.set("capture", True), self.capture)
-            self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
+            self.buttons.add(surf, (x + half + 6, y, half, 30), "Automatic" if len(engines) == len(parts) else "Clear keys",
+                             self.clear_keys)
             y += 36
-            if any(p.kind in ("thruster", "rcs", "side", "ion") for p in parts):
+            if any(not p.automatic for p in engines):
                 on = all(p.toggle for p in parts)
                 self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
                                  self.flip_toggle, on)

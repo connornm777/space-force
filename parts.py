@@ -21,6 +21,9 @@ DESIGN_DIR = ROOT / "designs"  # designs that ship with the game
 ENEMY_DIR = DESIGN_DIR / "enemies"
 SAVE_DIR = ROOT / "saves"      # the player's own designs
 
+ENGINES = ("thruster", "rcs", "side", "ion")      # the flight computer can run these
+OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now they fly the whole ship
+
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
 
@@ -50,17 +53,17 @@ PART_TYPES = {
                         (225, 228, 235), 2.0, crush=2500, key="r"),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
-    "thruster": PartType("Thruster", "Main engine. Blocked while a part sits behind its nozzle.",
-                         (130, 140, 155), 1.5, thrust=260, key="w"),
-    "rcs": PartType("Small thruster", "Light engine for turning and docking-style nudges.",
+    "thruster": PartType("Thruster", "Main engine. Pushes the way it points. Blocked while a part sits right behind its nozzle.",
+                         (130, 140, 155), 1.5, thrust=260),
+    "rcs": PartType("Small thruster", "Light engine for sliding, turning and gentle pushes.",
                     (90, 160, 200), 0.3, thrust=30),
-    "side": PartType("Side thruster", "For turning. Helps Left/Right by itself, and burns a quarter of the fuel "
-                     "for the same push. Works best far from the middle.",
+    "side": PartType("Side thruster", "For turning and sliding. Burns a quarter of the fuel for the same push. "
+                     "Turns best far from the middle.",
                      (110, 190, 160), 0.3, thrust=20, exhaust=4 * EXHAUST_SPEED),
     "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
                         (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
     "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel.",
-                    (100, 120, 190), 0.6, thrust=45, needs_power=True, key="i"),
+                    (100, 120, 190), 0.6, thrust=45, needs_power=True),
     "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
                         (70, 150, 95), 0.8, charge=100),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
@@ -103,7 +106,7 @@ class Part:
     tough: float = 1.0     # divides the damage it takes
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
-    firing: bool = False
+    firing: float = 0.0    # throttle of an engine that is burning
     used: bool = False
     cooldown: float = 0.0
 
@@ -125,6 +128,16 @@ class Part:
     def usable(self):
         """Whether a key does anything for this part."""
         return bool(self.type.key or self.type.thrust)
+
+    @property
+    def automatic(self):
+        """An engine without a key of its own is run by the flight computer."""
+        return self.kind in ENGINES and not self.keys
+
+    @property
+    def runs_on(self):
+        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "gun": "ammo",
+                "missile": "missiles"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
     def weapon(self):
@@ -188,7 +201,7 @@ class Design:
     def save(self):
         SAVE_DIR.mkdir(exist_ok=True)
         rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle}
-                for p in self.parts.values()]
+                | ({"manual": bool(p.keys)} if p.kind in ENGINES else {}) for p in self.parts.values()]
         text = "[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n"
         (SAVE_DIR / f"{self.name}.json").write_text(text)
 
@@ -202,6 +215,9 @@ class Design:
             if row["kind"] in REPLACED:
                 row["kind"] = REPLACED[row["kind"]]
                 row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key else []
+            if "manual" not in row and row["kind"] in ENGINES:       # from before the flight computer
+                row["keys"] = [k for k in row["keys"] if k not in OLD_ENGINE_KEYS]
+            row.pop("manual", None)
             parts.append(Part(**row))
         return cls(name, parts)
 
