@@ -5,29 +5,26 @@ import random
 import numpy as np
 import pygame
 
-import bombs
+import missiles
 import radar
 import sound
 import weapons
 from craft import WHEEL_LIMIT
-from parts import draw_part
+from parts import WEAPONS, draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT, World
 
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 WARPS = [1, 2, 4, 8]
-PICK_PIXELS = 45    # how close to a tracked target the mouse must be for guns to lead it
+PICK_PIXELS = 45    # how close to a tracked target the mouse must be to lead it or lock on
 SIGHT_ZOOM = 14.0   # the starting zoom; the pilot can see as far as the corners of this view
-WEAPONS = {"gun": "guns", "laser": "lasers", "bomb": "bombs"}    # what the left button can fire, one kind at a time
-AIMED = ("gun", "laser")
-MOUSE = "left mouse button"     # stands in for a key when the mouse is holding a bomb
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
-        ("Down", "stop spinning"), ("Left mouse", "fire the chosen weapon at the mouse; guns lead tracked targets"),
-        ("Mouse wheel", "choose the weapon; on the map, zoom"), ("- / =", "zoom out / in, or right mouse button + wheel"),
-        ("Bombs", "press to light, let go to drop; 5 seconds until they go off"), ("Your own keys", "listed bottom left"),
+        ("Down", "stop spinning"), ("Left mouse", "fire the chosen weapons at the mouse; guns lead tracked targets"),
+        ("Weapon keys", "choose which weapons the mouse fires"),
+        ("Missiles", "hold the click on a tracked target to lock, let go to launch"), ("Your own keys", "listed bottom left"),
         ("R", "radar pulse (default key); shows and tracks what is out of sight"),
-        ("Tab", "map on or off; drag to look around"),
+        ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
         ("F2, F3 / F4", "mute, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
 
@@ -54,7 +51,7 @@ class Flight:
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
         self.speaker = speaker
         self.stars = make_stars()
-        self.armed = None          # the kind of weapon last chosen for the left button
+        self.armed = None          # key of the weapon group last chosen for the mouse
         self.restart()
 
     def restart(self):
@@ -86,58 +83,51 @@ class Flight:
                 name = pygame.key.name(e.key)
                 self.held.add(name)
                 if not self.help:
+                    self.choose_weapons(name)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
-            name = pygame.key.name(e.key)
-            self.held.discard(name)
-            bombs.release(self.world, name)
+            self.held.discard(pygame.key.name(e.key))
         elif e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
             self.trigger = False
-            bombs.release(self.world)
+            self.world.targeting = None
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
             self.trigger = True
-            if self.chosen_weapon() == "bomb" and not self.help:
-                bombs.light(self.world, self.world.player, MOUSE, any_bay=True)
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
-            bombs.release(self.world, MOUSE)
         elif e.type == pygame.MOUSEWHEEL:
-            if self.map or pygame.mouse.get_pressed()[2]:
-                self.zoom_by(1.18 ** e.y)
-            elif e.y:
-                self.switch_weapon(-1 if e.y > 0 else 1)
+            if self.map:
+                self.map_zoom = max(0.004, min(3.0, self.map_zoom * 1.2 ** e.y))
+            else:
+                self.zoom = max(0.5, min(40.0, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
 
-    def weapons_aboard(self):
-        craft = self.world.player
-        return [k for k in WEAPONS if craft and any(p.kind == k for p in craft.parts)]
+    def weapon_groups(self):
+        """The keys that select weapons, and the kinds of weapon each one selects."""
+        groups = {}
+        for p in self.world.player.parts if self.world.player else ():
+            for k in p.keys if p.weapon else ():
+                groups.setdefault(k, set()).add(WEAPONS[p.kind])
+        return groups
 
-    def chosen_weapon(self):
-        """The one kind of weapon the left button fires, or None on an unarmed ship."""
-        aboard = self.weapons_aboard()
-        return self.armed if self.armed in aboard else aboard[0] if aboard else None
+    def chosen_weapons(self):
+        """Key of the group the mouse fires, or None on an unarmed ship."""
+        groups = self.weapon_groups()
+        return self.armed if self.armed in groups else next(iter(groups), None)
 
-    def switch_weapon(self, steps):
-        aboard = self.weapons_aboard()
-        if len(aboard) > 1:
-            self.armed = aboard[(aboard.index(self.chosen_weapon()) + steps) % len(aboard)]
+    def choose_weapons(self, key):
+        if key in self.weapon_groups() and key != self.chosen_weapons():
+            self.armed = key
+            self.world.targeting = None        # changing weapons never launches a missile
             self.speaker.play("click")
-
-    def zoom_by(self, factor):
-        if self.map:
-            self.map_zoom = max(0.004, min(3.0, self.map_zoom * factor))
-        else:
-            self.zoom = max(0.5, min(40.0, self.zoom * factor))
 
     def update(self, dt):
         self.messages = [(m, t - dt) for m, t in self.messages if t > dt]
-        keys = pygame.key.get_pressed()
-        self.zoom_by(5 ** (dt * (keys[pygame.K_EQUALS] - keys[pygame.K_MINUS])))
         if self.help:
             self.speaker.update(dt, {"space": 0.6})
             return
+        keys = pygame.key.get_pressed()
         turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
         if turn == 0:
             turn = 0 if keys[pygame.K_DOWN] else None
@@ -147,7 +137,7 @@ class Flight:
         while self.clock >= DT * 0.99:
             self.clock -= DT
             for _ in range(self.warp):
-                self.world.hold(self.held, turn, self.pointer(), [self.chosen_weapon()] if self.trigger else ())
+                self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None)
                 self.world.step()
         for event in self.world.events:
             self.messages.append((event, 3.0))
@@ -220,7 +210,7 @@ class Flight:
         for b in self.world.bullets:
             if b.hostile and not scan.in_sight(world, b.pos) or not self.visible(b.pos, 5):
                 continue
-            color = (255, 150, 60) if b.hostile is None else (255, 110, 90) if b.hostile else (255, 240, 130)
+            color = (255, 110, 90) if b.hostile else (255, 240, 130)
             streak = (b.vel - (world.player.vel if world.player else 0)) * 0.012
             pygame.draw.line(surf, color, self.px(b.pos - streak), self.px(b.pos), max(1, int(0.15 * self.shown_zoom)))
         for points, hostile in self.world.beams:
@@ -236,12 +226,13 @@ class Flight:
             if self.visible((x, y), 1) and scan.in_sight(world, (x, y)):
                 pygame.draw.circle(surf, (255, int(120 + 120 * life), 60), self.px((x, y)), max(1, 0.12 * self.shown_zoom))
         for pos, age in self.world.blasts:
-            r = bombs.FLASH * min(1, age * 4) * self.shown_zoom
-            if self.visible(pos, bombs.FLASH):
+            r = missiles.BLAST_RADIUS * min(1, age * 4) * self.shown_zoom
+            if self.visible(pos, missiles.BLAST_RADIUS):
                 pygame.draw.circle(surf, (255, int(230 - 340 * age), int(140 - 270 * age)), self.px(pos), max(2, r),
                                    max(1, int(r * (0.6 - age))))
-        for bomb in self.world.bombs:
-            self.draw_bomb(surf, bomb)
+        for m in self.world.missiles:
+            self.draw_missile(surf, m)
+        self.draw_targeting(surf)
         self.draw_hud(surf)
 
     # Light passing a black hole is bent, so something really at distance d from its
@@ -340,15 +331,44 @@ class Flight:
         x, y = self.px(craft.pos)
         surf.blit(shell, (x - size, y - size))
 
-    def draw_bomb(self, surf, bomb):
-        """A lit bomb, in its bay or outside, flashes faster and faster."""
-        spot, r = self.px(bomb.pos), max(4.0, 0.34 * self.shown_zoom)
-        if bomb.flashes % 1 < 0.5:
-            pygame.draw.circle(surf, (190, 40, 30), spot, r * 1.7)
-            pygame.draw.circle(surf, (255, 235, 200), spot, r)
-        else:
-            pygame.draw.circle(surf, (120, 90, 70), spot, r)
-            pygame.draw.circle(surf, (200, 60, 45), spot, r * 0.5)
+    def draw_missile(self, surf, m):
+        """The missile and the curve it would fall along if it stopped burning now."""
+        guided = m.target is not None and m.fuel > 0
+        points, _ = self.world.predict(m, 60 if guided else 0, longest=0.2)
+        dots = [self.px(p) for p in [m.pos, *points]]
+        for a, b in zip(dots, dots[1:]):
+            if max(map(abs, a + b)) < 20000:
+                pygame.draw.aaline(surf, (255, 170, 70), a, b)
+        x, y = self.px(m.pos)
+        if not (-50 < x < self.size[0] + 50 and -50 < y < self.size[1] + 50):
+            return
+        k = max(5.0, 0.6 * self.shown_zoom)
+        c, s = math.cos(m.angle) * k, math.sin(m.angle) * k
+        if m.burning:
+            f = random.uniform(1.8, 3.0)
+            pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
+        pygame.draw.polygon(surf, WARN if guided else INK,
+                            [(x + c, y - s), (x - c - s * 0.4, y + s - c * 0.4), (x - c + s * 0.4, y + s + c * 0.4)])
+
+    def draw_targeting(self, surf):
+        """Brackets that close in on the target under the mouse and turn red once it is locked."""
+        t = self.world.targeting
+        if t is None:
+            return
+        mx, my = pygame.mouse.get_pos()
+        if t.track is None:
+            pygame.draw.circle(surf, WARN, (mx, my), PICK_PIXELS, 1)
+            text(surf, "Hover over a tracked target" if self.world.radar.tracks else "Nothing tracked, send a radar pulse", (mx, my + PICK_PIXELS + 6), WARN, 18, "midtop")
+            return
+        x, y = self.px(t.track.thing.pos)
+        progress = min(1.0, t.time / missiles.LOCK_TIME)
+        k = max(12, t.track.thing.radius * self.shown_zoom * 1.2) + 30 * (1 - progress)
+        color = BAD if t.locked else WARN
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                pygame.draw.lines(surf, color, False, [(x + sx * k * 0.5, y + sy * k), (x + sx * k, y + sy * k),
+                                                       (x + sx * k, y + sy * k * 0.5)], 2)
+        text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
 
     def draw_contacts(self, surf):
         """Outlines of things out of sight, where they should be by now on their last known orbits."""
@@ -454,7 +474,7 @@ class Flight:
             cx, cy = self.px(centre)
             flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
-            if p.kind in AIMED:
+            if p.kind in ("gun", "laser"):
                 aim = up / z
                 if craft.aim is not None:
                     aim = (weapons.gun_aim(self.world, craft, centre) if p.kind == "gun" else craft.aim) - centre
@@ -534,22 +554,20 @@ class Flight:
                 self.bar(surf, "Ammo", rounds / most, y, (225, 205, 120) if rounds > 0.2 * most else BAD)
                 text(surf, f"{rounds:.0f}", (250, y - 2), DIM)
                 y += 20
-            if any(p.type.bombs for p in craft.parts):
-                text(surf, "Bombs", (16, y), DIM)
-                text(surf, craft.bomb_count(), (90, y), INK if craft.bomb_count() else BAD)
+            if any(p.type.missiles for p in craft.parts):
+                text(surf, "Missiles", (16, y), DIM)
+                text(surf, craft.missile_count(), (90, y), INK if craft.missile_count() else BAD)
                 y += 20
-            if self.weapons_aboard():
-                text(surf, "Mouse", (16, y), DIM)
-                x = 90
-                for k in self.weapons_aboard():
-                    chosen = k == self.chosen_weapon()
-                    r = text(surf, WEAPONS[k], (x, y), WARN if chosen else (100, 108, 125))
-                    if chosen:
-                        pygame.draw.line(surf, WARN, (r.left, r.bottom), (r.right, r.bottom))
-                    x = r.right + 12
-                if len(self.weapons_aboard()) > 1:
-                    text(surf, "wheel switches", (x + 4, y + 1), DIM, 18)
-                y += 20
+            weapon_keys, chosen, x = self.weapon_groups(), self.chosen_weapons(), 90
+            if weapon_keys:
+                text(surf, "Weapons", (16, y), DIM)
+            for k, kinds in weapon_keys.items():
+                color = WARN if k == chosen else (100, 108, 125)
+                box = text(surf, f"{k.upper()} {' + '.join(sorted(kinds))}", (x, y), color)
+                if k == chosen:
+                    pygame.draw.line(surf, WARN, (box.left, box.bottom), (box.right, box.bottom))
+                x = box.right + 16
+            y += 20 if weapon_keys else 0
             if craft.landed and np.hypot(*craft.vel) < 1:
                 text(surf, "Landed: refuelling, charging, restocking, repairing", (16, y), WARN)
             if b.hole:
@@ -561,7 +579,7 @@ class Flight:
             groups = {}
             for p in craft.parts:
                 for k in p.keys:
-                    if not p.used:
+                    if not p.used and not p.weapon:      # weapons are listed at the top
                         groups.setdefault(k, set()).add(p.action + (" (on)" if p.kind == "field" and p.on else ""))
             y = h - 14 - 20 * len(groups)
             for k, kinds in sorted(groups.items()):

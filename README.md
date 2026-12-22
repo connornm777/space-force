@@ -28,7 +28,8 @@ python main.py
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
-| Bomb bay | Holds 8 bombs. Press to light one, let go to drop it. See Bombs below. |
+| Missile launcher | Launches homing missiles, one at a time. Holds 1. |
+| Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
 | Ammo store | 500 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down slowly. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
@@ -37,11 +38,11 @@ python main.py
 
 ## Flight
 
-The left mouse button fires one kind of weapon at the mouse: guns, lasers or bombs.
-Scroll the wheel to choose which. Each weapon also has its own key. Zoom with `-` and
-`=`, or hold the right mouse button and scroll. On the map the wheel zooms.
+**Weapons.** Guns, lasers and missiles are all fired with the left mouse button. Their
+keys only choose which ones: parts that share a key form a group, pressing the key
+selects it, and the mouse then fires that group. The groups are listed at top left.
 
-`Left`/`Right` turn, `Down` stops the spin, `Tab` map, `Page Up`/`Page Down` time speed,
+`Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
 `Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume. Everything else is whatever you set.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
@@ -58,12 +59,12 @@ follows the orbit it was last seen on, so a ship that has changed course will no
 there. Planets block the view behind them. Black holes send nothing back. The
 dial at bottom right shows recent echoes.
 
-**Bombs.** Pressing the key lights a bomb in its bay, and letting go drops it the way the
-bay points, straight through your own ship. It goes off 5 seconds after lighting, so
-the longer you hold it the sooner it bursts, and it will go off in the bay if you
-never let go. It flashes and ticks faster as the time runs out. The particles hit
-everything, you included. They wreck ordinary parts, but armor takes many bombs and
-gets a hard shove, which is the idea behind the `orion` starter ship.
+**Missiles.** With missiles selected, hold the mouse button on a target that radar is
+tracking. When the brackets turn red it is locked: let go to launch. Letting go
+without a lock launches nothing. If the track runs out in flight, the missile heads for
+where the target should be and has to spot it from close by. Missiles are slow, and
+one gun shot or a moment of laser blows them up. Hostile ships shoot at
+missiles that get close, so distract them or send several. The blast also hurts your own ship.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar marks them in red. Hits wear parts down until
@@ -83,7 +84,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
 | `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
 | `weapons.py` | Guns, lasers and force fields |
-| `bombs.py` | Bombs and the particles they burst into |
+| `missiles.py` | Missile lock, homing and explosions |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |

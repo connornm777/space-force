@@ -22,7 +22,9 @@ ENEMY_DIR = DESIGN_DIR / "enemies"
 SAVE_DIR = ROOT / "saves"      # the player's own designs
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "missile": "strut", "rack": "strut"}
+REPLACED = {"turret": "gun", "bomb": "strut"}
+
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles"}    # fired with the mouse
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ class PartType:
     thrust: float = 0.0
     charge: float = 0.0    # battery capacity
     ammo: int = 0          # gun rounds it holds
-    bombs: int = 0
+    missiles: int = 0
     needs_power: bool = False
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
@@ -67,14 +69,16 @@ PART_TYPES = {
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
-    "gun": PartType("Gun", "Follows the mouse. Click or hold its key. Fast, with a small kick from every shot.",
+    "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=60, key="f"),
-    "bomb": PartType("Bomb bay", "Press to light a bomb, let go to drop it the way the bay points. It goes off 5 seconds after "
-                     "lighting, even if you still hold it. Wrecks most parts but shoves armor along. Holds 8.",
-                     (150, 95, 65), 1.0, bombs=8, key="b"),
+    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar is tracking until it "
+                        "locks, then let go to launch one. Holds 1.",
+                        (165, 160, 110), 1.0, missiles=1, key="m"),
+    "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
+                     (140, 110, 90), 1.0, missiles=4),
     "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
                      (125, 115, 75), 0.8, ammo=500),
-    "laser": PartType("Laser", "Follows the mouse. Click or hold its key. Big asteroids take longer to split.",
+    "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="l"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
@@ -94,7 +98,7 @@ class Part:
     fuel: float = -1.0
     charge: float = -1.0
     ammo: float = -1.0
-    bombs: float = -1.0
+    missiles: float = -1.0
     damage: float = 0.0    # destroyed at 1
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
@@ -109,8 +113,8 @@ class Part:
             self.charge = self.type.charge
         if self.ammo < 0:
             self.ammo = self.type.ammo
-        if self.bombs < 0:
-            self.bombs = self.type.bombs
+        if self.missiles < 0:
+            self.missiles = self.type.missiles
 
     @property
     def type(self):
@@ -120,6 +124,11 @@ class Part:
     def usable(self):
         """Whether a key does anything for this part."""
         return bool(self.type.key or self.type.thrust)
+
+    @property
+    def weapon(self):
+        """Whether it is fired with the mouse. Its keys then select it."""
+        return self.kind in WEAPONS
 
     @property
     def action(self):
@@ -281,13 +290,15 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "gun":
         box(dark, -0.45, -0.5, 0.45, -0.2)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.36, 0))))
-    elif k == "bomb":
-        box(dark, -0.45, -0.5, 0.45, 0.35)
-        box(c, -0.3, 0.35, 0.3, 0.5)
-        for n in range(part.type.bombs):
-            color = (240, 190, 90) if part.bombs >= n + 1 else (45, 40, 40)
-            spot = to_screen(-0.3 + 0.2 * (n % 4), -0.28 + 0.36 * (n // 4))
-            pygame.draw.circle(surf, color, spot, max(1, math.dist(to_screen(0, 0), to_screen(0.085, 0))))
+    elif k == "missile":
+        box(dark, -0.4, -0.5, 0.4, 0.3)
+        poly(light, (-0.15, -0.35), (0.15, -0.35), (0.15, 0.25), (0, 0.5), (-0.15, 0.25))
+        poly((210, 80, 60), (-0.15, 0.2), (0.15, 0.2), (0, 0.5))
+    elif k == "rack":
+        box(c, -0.48, -0.5, 0.48, 0.5)
+        for n in range(4):
+            x, color = -0.35 + n * 0.23, (230, 225, 215) if part.missiles >= n + 1 else dark
+            poly(color, (x - 0.08, -0.35), (x + 0.08, -0.35), (x + 0.08, 0.2), (x, 0.38), (x - 0.08, 0.2))
     elif k == "ammo":
         box(c, -0.48, -0.5, 0.48, 0.5)
         for n in range(3):
