@@ -21,6 +21,9 @@ DESIGN_DIR = ROOT / "designs"  # designs that ship with the game
 ENEMY_DIR = DESIGN_DIR / "enemies"
 SAVE_DIR = ROOT / "saves"      # the player's own designs
 
+# What parts that no longer exist turn into when an old design is opened.
+REPLACED = {"turret": "gun", "missile": "strut", "rack": "strut"}
+
 
 @dataclass(frozen=True)
 class PartType:
@@ -32,7 +35,7 @@ class PartType:
     thrust: float = 0.0
     charge: float = 0.0    # battery capacity
     ammo: int = 0          # gun rounds it holds
-    missiles: int = 0
+    bombs: int = 0
     needs_power: bool = False
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
@@ -64,18 +67,14 @@ PART_TYPES = {
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
-    "gun": PartType("Gun", "Breaks up asteroids and ships. Kicks back when it fires.",
-                    (150, 90, 170), 0.6, ammo=40, key="f"),
-    "turret": PartType("Turret gun", "A slower gun that follows the mouse. Hold the left button or its key.",
-                       (170, 110, 150), 0.9, ammo=40, key="t"),
-    "missile": PartType("Missile launcher", "Hold its key, hover over a target until it locks, then let go to fire "
-                        "one homing missile. Holds 1.",
-                        (165, 160, 110), 1.0, missiles=1, key="m"),
-    "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
-                     (140, 110, 90), 1.0, missiles=4),
-    "ammo": PartType("Ammo store", "Holds 300 rounds for every gun on the ship. Land to restock.",
-                     (125, 115, 75), 0.8, ammo=300),
-    "laser": PartType("Laser", "Follows the mouse. Hold the left button or its key. Big asteroids take longer to split.",
+    "gun": PartType("Gun", "Follows the mouse. Click or hold its key. Fast, with a small kick from every shot.",
+                    (170, 110, 150), 0.9, ammo=60, key="f"),
+    "bomb": PartType("Bomb bay", "Each press drops one bomb the way it points, out through the ship. It bursts into particles "
+                     "that wreck most parts but shove armor along. Holds 8.",
+                     (150, 95, 65), 1.0, bombs=8, key="b"),
+    "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
+                     (125, 115, 75), 0.8, ammo=500),
+    "laser": PartType("Laser", "Follows the mouse. Click or hold its key. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="l"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
@@ -95,7 +94,7 @@ class Part:
     fuel: float = -1.0
     charge: float = -1.0
     ammo: float = -1.0
-    missiles: float = -1.0
+    bombs: float = -1.0
     damage: float = 0.0    # destroyed at 1
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
@@ -110,8 +109,8 @@ class Part:
             self.charge = self.type.charge
         if self.ammo < 0:
             self.ammo = self.type.ammo
-        if self.missiles < 0:
-            self.missiles = self.type.missiles
+        if self.bombs < 0:
+            self.bombs = self.type.bombs
 
     @property
     def type(self):
@@ -188,7 +187,13 @@ class Design:
         path = (folder or SAVE_DIR) / f"{name}.json"
         if not path.exists():
             path = DESIGN_DIR / f"{name}.json"
-        return cls(name, [Part(**row) for row in json.loads(path.read_text())])
+        parts = []
+        for row in json.loads(path.read_text()):
+            if row["kind"] in REPLACED:
+                row["kind"] = REPLACED[row["kind"]]
+                row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key else []
+            parts.append(Part(**row))
+        return cls(name, parts)
 
     @staticmethod
     def names():
@@ -273,23 +278,18 @@ def draw_part(surf, part, to_screen, flame=0.0):
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, size))
         pygame.draw.circle(surf, dark, to_screen(0, 0), max(1, size * 0.6))
         pygame.draw.circle(surf, light, to_screen(0, 0), max(1, size * 0.3))
-    elif k == "turret":
+    elif k == "gun":
         box(dark, -0.45, -0.5, 0.45, -0.2)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.36, 0))))
-    elif k == "missile":
-        box(dark, -0.4, -0.5, 0.4, 0.3)
-        poly(light, (-0.15, -0.35), (0.15, -0.35), (0.15, 0.25), (0, 0.5), (-0.15, 0.25))
-        poly((210, 80, 60), (-0.15, 0.2), (0.15, 0.2), (0, 0.5))
-    elif k == "rack":
-        box(c, -0.48, -0.5, 0.48, 0.5)
-        for n in range(4):
-            x, color = -0.35 + n * 0.23, (230, 225, 215) if part.missiles >= n + 1 else dark
-            poly(color, (x - 0.08, -0.35), (x + 0.08, -0.35), (x + 0.08, 0.2), (x, 0.38), (x - 0.08, 0.2))
+    elif k == "bomb":
+        box(dark, -0.45, -0.5, 0.45, 0.35)
+        box(c, -0.3, 0.35, 0.3, 0.5)
+        for n in range(part.type.bombs):
+            color = (240, 190, 90) if part.bombs >= n + 1 else (45, 40, 40)
+            spot = to_screen(-0.3 + 0.2 * (n % 4), -0.28 + 0.36 * (n // 4))
+            pygame.draw.circle(surf, color, spot, max(1, math.dist(to_screen(0, 0), to_screen(0.085, 0))))
     elif k == "ammo":
         box(c, -0.48, -0.5, 0.48, 0.5)
         for n in range(3):
             left = part.ammo / part.type.ammo * 3 > n
             box((240, 215, 120) if left else dark, -0.36 + n * 0.26, -0.3, -0.18 + n * 0.26, 0.3)
-    elif k == "gun":
-        box(c, -0.4, -0.5, 0.4, 0.05)
-        box(light, -0.1, 0.0, 0.1, 0.5)

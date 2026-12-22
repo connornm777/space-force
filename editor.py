@@ -440,7 +440,7 @@ class Editor:
                              lambda: self.set("capture", True), self.capture)
             self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
             y += 36
-            if any(p.kind in ("thruster", "rcs", "side", "ion", "gun", "turret", "laser") for p in parts):
+            if any(p.kind in ("thruster", "rcs", "side", "ion", "gun", "laser") for p in parts):
                 on = all(p.toggle for p in parts)
                 self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
                                  self.flip_toggle, on)

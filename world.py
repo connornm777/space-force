@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import bombs
 import hostiles
-import missiles
 import weapons
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -98,8 +98,8 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
-        self.beams, self.missiles, self.blasts = [], [], []
-        self.targeting, self.pick_radius = None, 5.0    # missile lock in progress; how near the pointer counts
+        self.beams, self.bombs, self.blasts = [], [], []
+        self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
         self.noises = []       # (sound, place, loudness) since the screen last played them
@@ -175,7 +175,7 @@ class World:
         craft = self.player
         if craft is None:
             return
-        fired = []
+        fired, drop = [], False
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -186,25 +186,20 @@ class World:
             elif p.kind == "field":
                 p.on = not p.on
                 self.noise("field-on" if p.on else "field-off", craft.pos)
-            elif p.kind == "missile":
-                self.targeting = self.targeting or missiles.Targeting(key)
+            elif p.kind == "bomb":
+                drop = True
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
             elif p.toggle:
                 p.on = not p.on
+        if drop:
+            bombs.drop(self, craft, key)
         if fired:
             self.separate(craft, fired)
 
-    def release(self, key):
-        """A key came up: this is what fires a missile."""
-        if self.targeting and self.targeting.key == key:
-            targeting, self.targeting = self.targeting, None
-            if self.player:
-                missiles.release(self, targeting)
-
-    def hold(self, keys, turn=None, aim=None, trigger=False):
-        """Keys currently held down, where the mouse points, and whether it is clicked."""
+    def hold(self, keys, turn=None, aim=None, trigger=()):
+        """Keys currently held down, where the mouse points, and the kinds of weapon it is firing."""
         if self.player is None:
             return
         self.player.turn, self.player.aim, self.player.trigger = turn, aim, trigger
@@ -255,7 +250,7 @@ class World:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
                     p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
-                    p.missiles = min(p.type.missiles, p.missiles + p.type.missiles * RESTOCK_RATE * dt)
+                    p.bombs = min(p.type.bombs, p.bombs + p.type.bombs * RESTOCK_RATE * dt)
                     p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
@@ -275,7 +270,7 @@ class World:
         weapons.fire(self, dt)
         weapons.run_fields(self, dt)
         weapons.move_bullets(self, dt)
-        missiles.move(self, dt)
+        bombs.move(self, dt)
         for b in self.blasts:
             b[1] += dt
         self.blasts = [b for b in self.blasts if b[1] < 0.5]

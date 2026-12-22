@@ -27,17 +27,18 @@ python main.py
 | Solid booster | Own fuel, cannot be shut off. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
-| Gun | Breaks up asteroids and ships. Kicks back. Uses ammo. |
-| Turret gun | Slower gun that follows the mouse. Left button or its key. |
-| Missile launcher | Fires homing missiles, one at a time. Holds 1. |
-| Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
-| Ammo store | 300 rounds, shared by every gun on the ship. |
-| Laser | Follows the mouse. Hold the left button or its key. Big asteroids take longer. |
+| Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
+| Bomb bay | Drops one bomb per press, 8 in all. See Bombs below. |
+| Ammo store | 500 rounds, shared by every gun on the ship. |
+| Laser | Follows the mouse, never misses, wears things down slowly. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers the three parts above. The command module slowly recharges it. |
 
 ## Flight
+
+Hold the left mouse button to fire at the mouse. The right button switches it between
+all weapons, guns only and lasers only. Each weapon also has its own key.
 
 `Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
 `Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume. Everything else is whatever you set.
@@ -47,18 +48,19 @@ Land gently on a planet or moon to refuel, recharge, restock and repair.
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
-**Radar.** You can see everything around you, but only radar shows how it is
-moving. A pulse travels out, and when an echo gets back its source is tracked for
-15 seconds: its trajectory is drawn, missiles can lock on to it, and a yellow
-cross shows where to aim a gun to hit it. Turrets aim at the cross by themselves
-while the mouse is on the target. Planets block the view behind them. Black holes
-send nothing back. The dial at bottom right shows recent echoes.
+**Sight and radar.** You see what is inside a circle as wide as the starting view.
+Planets always show. For anything else further out, send a radar pulse. When an echo
+gets back its source is tracked for 15 seconds: you see where it is and its
+trajectory, and a yellow cross shows where to aim to hit it. Guns aim at the cross
+by themselves while the mouse is on the target. After that an outline
+follows the orbit it was last seen on, so a ship that has changed course will not be
+there. Planets block the view behind them. Black holes send nothing back. The
+dial at bottom right shows recent echoes.
 
-**Missiles.** Hold the launcher's key and hover over a tracked target. When the brackets
-turn red it is locked: let go to fire one missile. Letting go without a lock
-fires nothing. If the track runs out in flight, the missile heads for where the
-target should be and has to spot it from close by. The blast also hurts
-your own ship if it is near.
+**Bombs.** A bomb drifts out through your own ship the way its bay points and bursts
+a moment later into particles that hit everything, you included. They wreck
+ordinary parts, but armor takes many bombs and gets a hard shove. The `orion`
+starter ship flies this way: start it in orbit, hold `Down` to stay straight and tap `B`.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar marks them in red. Hits wear parts down until
@@ -76,9 +78,9 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `parts.py` | Part stats, ship designs, part drawing |
 | `craft.py` | Rigid body flight and the weld stress check |
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
-| `radar.py` | Radar pulses, echoes and tracks |
+| `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
 | `weapons.py` | Guns, lasers and force fields |
-| `missiles.py` | Missile lock, homing and explosions |
+| `bombs.py` | Bombs and the particles they burst into |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |

@@ -70,7 +70,7 @@ class Craft:
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
         self.assist = {}       # side thrusters helping the turn: part index to throttle
-        self.aim, self.trigger = None, False   # where lasers point, and the mouse button
+        self.aim, self.trigger = None, ()      # where weapons point, and the kinds the mouse is firing
         self.field_hits = None                 # see weapons.run_fields
         self.landed = False
         self.age = 0.0
@@ -169,16 +169,8 @@ class Craft:
             rounds -= taken
         return True
 
-    def missile_count(self):
-        return sum(int(p.missiles + 1e-6) for p in self.parts)
-
-    def take_missile(self):
-        """Use one missile, from the stores before the launchers. False if there are none."""
-        for p in sorted(self.parts, key=lambda p: -p.type.missiles):
-            if p.missiles > 1 - 1e-6:
-                p.missiles = max(0.0, p.missiles - 1)
-                return True
-        return False
+    def bomb_count(self):
+        return sum(int(p.bombs + 1e-6) for p in self.parts)
 
     def charge(self):
         return sum(p.charge for p in self.batteries)

@@ -1,9 +1,14 @@
-"""Radar: a pulse spreads out from the ship, and each thing it meets sends an echo back.
+"""Radar and sight: what the pilot knows about the things around the ship.
 
-The pilot can see everything, but only radar tells how things are moving. When an
-echo gets home its source is tracked for a while: its trajectory is drawn,
-missiles can lock on to it, and guns are shown where to aim to hit it. Planets
-hide what is behind them. Black holes swallow the pulse and stay silent.
+The pilot sees everything inside a circle around the ship. Beyond it, a pulse
+has to go out and its echo come back. The source is then tracked for a while: it
+is shown where it really is, its trajectory is drawn, and guns are shown where
+to aim. When a track runs out, or something leaves the circle, all that is left
+is a contact: a guess that follows the orbit it was last seen on. Rocks keep to
+their orbits, but a ship that has used its engines since is somewhere else.
+
+Planets are always visible and hide what is behind them from radar. Black holes
+swallow the pulse and stay silent.
 """
 import math
 
@@ -14,6 +19,8 @@ SPEED = 450.0
 RECHARGE = 0.8
 BLIP_LIFE = 5.0
 TRACK_TIME = 15.0          # seconds a thing stays tracked after its echo
+SIGHT = 59.0               # how far the pilot can see; the flight screen fits it to the window
+CONTACT_LIFE, CONTACT_RANGE = 90.0, 3000.0
 SURFACE_STEP = 15.0        # spacing of echoes along a planet's surface
 
 
@@ -35,7 +42,9 @@ class Contact:
     def __init__(self, thing):
         self.token = token(thing)
         self.pos, self.vel, self.radius = thing.pos.copy(), thing.vel.copy(), thing.radius
-        self.age = 0.0
+        self.ship = bool(getattr(thing, "command", None))
+        self.shape = getattr(thing, "shape", None)
+        self.age, self.expires = 0.0, CONTACT_LIFE
 
 
 class Track:
@@ -57,6 +66,8 @@ class Radar:
         self.echoes = []       # [position, size, distance travelled so far, track or None for a planet]
         self.blips = []        # [position, size, age, is it a ship]
         self.tracks = {}       # by id of the token
+        self.contacts = {}     # the same; also holds everything in view
+        self.sight = SIGHT
         self.wait = 0.0
 
     def pick(self, aim, reach):
@@ -71,10 +82,37 @@ class Radar:
         present = {id(token(thing)): thing for thing in world.asteroids + world.crafts}
         for key, t in list(self.tracks.items()):
             t.left -= dt
-            if t.left <= 0 or key not in present:
+            if key not in present:         # the pilot sees it go
+                del self.tracks[key]
+                self.contacts.pop(key, None)
+            elif t.left <= 0:
                 del self.tracks[key]
             else:
                 t.thing = present[key]
+
+    def in_sight(self, world, pos, radius=0.0):
+        if world.player is None:
+            return True
+        here = world.player.pos
+        return math.hypot(pos[0] - here[0], pos[1] - here[1]) < self.sight + radius
+
+    def seen(self, world, thing):
+        """Whether the pilot knows where this really is, by eye or by radar."""
+        return (thing is world.player or id(token(thing)) in self.tracks
+                or self.in_sight(world, thing.pos, thing.radius))
+
+    def remember(self, world, dt):
+        """Move contacts along their predicted orbits, then correct those the pilot can see."""
+        for key, c in list(self.contacts.items()):
+            world.coast(c, dt)
+            c.age += dt
+            body = world.nearest_body(c.pos)
+            if (c.age > c.expires or math.hypot(*(c.pos - body.pos)) < body.radius
+                    or self.in_sight(world, c.pos) or math.hypot(*(c.pos - world.player.pos)) > CONTACT_RANGE):
+                del self.contacts[key]
+        for thing in world.asteroids + world.crafts:
+            if thing is not world.player and self.seen(world, thing):
+                self.contacts[id(token(thing))] = Contact(thing)
 
     def ping(self, world):
         if self.wait > 0 or world.player is None:
@@ -97,13 +135,16 @@ class Radar:
                 if d < RANGE:
                     surface.append((d, p))
         surface.sort(key=lambda s: s[0])
-        self.pulses.append({"origin": origin, "radius": 0.0, "seen": {}, "surface": surface})
+        self.pulses.append({"origin": origin, "radius": 0.0, "age": 0.0, "seen": {}, "surface": surface})
 
     def update(self, world, dt):
         self.wait -= dt
         self.follow(world, dt)
+        if world.player:
+            self.remember(world, dt)
         for pulse in self.pulses:
             pulse["radius"] += SPEED * dt
+            pulse["age"] += dt
             while pulse["surface"] and pulse["surface"][0][0] <= pulse["radius"]:
                 self.echoes.append([pulse["surface"].pop(0)[1], 0.0, 0.0, None])
             targets = [(a, a.radius) for a in world.asteroids]
@@ -115,6 +156,15 @@ class Radar:
                     pulse["seen"][id(thing)] = thing
                     if not any(hides(b, pulse["origin"], thing.pos) for b in world.bodies):
                         self.echoes.append([thing.pos.copy(), size, 0.0, Track(thing)])
+            for c in self.contacts.values():
+                if c.age <= pulse["age"] or id(c) in pulse["seen"]:      # observed since this pulse left
+                    continue
+                # no echo by the time one is due from where this should be: it isn't there
+                dist = math.hypot(*(c.pos - pulse["origin"]))
+                if dist <= pulse["radius"]:
+                    pulse["seen"][id(c)] = c
+                    if not any(hides(b, pulse["origin"], c.pos) for b in world.bodies):
+                        c.expires = min(c.expires, c.age + dist / SPEED + 0.5)
         self.pulses = [p for p in self.pulses if p["radius"] < RANGE]
 
         for blip in self.blips:

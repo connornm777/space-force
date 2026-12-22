@@ -6,6 +6,7 @@ on the left or right. Engines and other steady sounds are loops that never stop
 playing; only their volume changes.
 """
 import math
+import random
 
 import numpy as np
 import pygame
@@ -15,6 +16,7 @@ import parts
 RATE = 44100
 HEARING = 60.0             # distance at which a sound has dropped to half
 REPEAT_GAP = 0.05          # the same effect is not started again sooner than this
+VARIANTS = {"gun": ["gun", "gun 2", "gun 3"]}      # picked at random, so rapid fire sounds less mechanical
 FADE = 8.0                 # how quickly loops follow their target volume
 STEP = 0.1                 # one press of a volume key
 VOLUME_FILE = "volume.txt"
@@ -59,10 +61,16 @@ def join(*waves):
 
 # ------------------------------------------------------------ the sounds
 
+def gun_shot(rng, pitch):
+    """A soft, low thump with a little air behind it, easy on the ear when it repeats quickly."""
+    return (0.45 * fade(tone(0.16, pitch, pitch * 0.45), 0.045) + 0.2 * fade(tone(0.16, pitch * 2.5, pitch), 0.015)
+            + 0.18 * fade(hiss(rng, 0.16, 200, 1800, 0.8), 0.035))
+
+
 def make_effects(rng):
     n = lambda *a: hiss(rng, *a)
     return {
-        "gun": 0.5 * fade(n(0.18, 300, 5000), 0.03) + 0.5 * fade(tone(0.18, 240, 70), 0.05),
+        "gun": gun_shot(rng, 150), "gun 2": gun_shot(rng, 162), "gun 3": gun_shot(rng, 141),
         "empty": 0.3 * fade(n(0.05, 1500, 6000), 0.008),
         "hit": 0.4 * fade(n(0.2, 500, 4000), 0.03) + 0.4 * ring(0.2, (520, 1130, 1870), 0.06),
         "crunch": 0.6 * fade(n(0.6, 100, 2500), 0.12) + 0.3 * ring(0.6, (180, 410, 770), 0.18),
@@ -74,12 +82,10 @@ def make_effects(rng):
         "boom": 0.75 * fade(n(1.6, 40, 1100), 0.4) + 0.3 * fade(tone(1.6, 95, 32), 0.45),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
-        "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
+        "drop": 0.4 * fade(tone(0.3, 300, 120), 0.1) + 0.25 * ring(0.3, (240, 610), 0.06),
         "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
         "echo": 0.25 * fade(tone(0.25, 1400), 0.06),
         "echo-ship": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
-        "lock": 0.25 * fade(tone(0.07, 1200), 0.03),
-        "locked": 0.3 * join(*[fade(tone(0.08, 1700), 0.06)] * 3),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
         "alarm": 0.35 * join(*[fade(tone(0.2, 520, 700), 0.2), fade(tone(0.2, 520, 390), 0.2)] * 2),
         "field-on": 0.4 * fade(tone(0.5, 110, 330), 0.3, 0.05),
@@ -187,7 +193,7 @@ class Sound:
         channel = pygame.mixer.find_channel()
         if channel:
             self.last[name] = self.time
-            channel.play(self.effects[name])
+            channel.play(self.effects[random.choice(VARIANTS.get(name, [name]))])
             channel.set_volume(loud * min(1, 1 - side), loud * min(1, 1 + side))
 
     def play_from(self, ear, notes):
@@ -223,8 +229,6 @@ def flight_loops(world, ear):
                 total[JETS[p.kind]] += near
         if craft.field_hits is not None:
             total["field"] += near * (1 + min(3, len(craft.field_hits)))
-    for m in world.missiles:
-        total["jets"] += 1.5 * nearness(ear, m.pos) * m.burning
     for points, _ in world.beams:
         total["laser"] += nearness(ear, points[0])
     loops = {name: x / (1 + x) for name, x in total.items()}      # many at once never get deafening
