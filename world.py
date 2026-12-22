@@ -175,7 +175,7 @@ class World:
         craft = self.player
         if craft is None:
             return
-        fired, drop = [], False
+        fired, bomb = [], False
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -187,14 +187,14 @@ class World:
                 p.on = not p.on
                 self.noise("field-on" if p.on else "field-off", craft.pos)
             elif p.kind == "bomb":
-                drop = True
+                bomb = True
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
             elif p.toggle:
                 p.on = not p.on
-        if drop:
-            bombs.drop(self, craft, key)
+        if bomb:
+            bombs.light(self, craft, key)
         if fired:
             self.separate(craft, fired)
 

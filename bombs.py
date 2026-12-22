@@ -1,4 +1,5 @@
-"""Bombs: pushed out gently, they burst into a cloud of particles a moment later.
+"""Bombs. Pressing the key lights one, letting go pushes it out gently, and when the
+fuse runs out it bursts into a cloud of particles, whether or not it was let go.
 
 Every particle carries momentum, so a cloud that washes over a ship both damages
 and pushes it. Armor stands up to many bombs, which makes a plate at the back of
@@ -12,47 +13,84 @@ import numpy as np
 from weapons import PART_RADIUS, Bullet, closest
 
 EJECT_SPEED, BOMB_MASS, RELOAD = 6.0, 0.5, 0.5
-FUSE = 1.5                         # seconds from release to explosion
+FUSE = 5.0                         # seconds from lighting to explosion
+SLOW, FAST = 1.5, 14.0             # flashes per second when lit, and at the end
 PARTICLES, PARTICLE_SPEED, PARTICLE_LIFE = 220, 200.0, 0.9
 PARTICLE_MASS, PARTICLE_DAMAGE = 0.036, 0.1
 FLASH = 7.0                        # size of the drawn fireball
 
 
 class Bomb:
-    def __init__(self, pos, vel, owner):
-        self.pos, self.vel, self.age = pos, vel, 0.0
-        self.owner = owner         # the command module of the ship that dropped it
+    """Lit, and burning down. It stays in its bay for as long as the key is held."""
+
+    def __init__(self, craft, bay, key):
+        self.bay, self.key = bay, key      # the part it sits in, and the key holding it there
+        self.owner = craft.command         # the ship it came from, which it can pass through
+        self.age = 0.0
+        self.follow(craft)
+
+    def follow(self, craft):
+        self.pos = craft.world_parts()[craft.parts.index(self.bay)]
+        self.vel = craft.velocity_at(self.pos)
+
+    @property
+    def flashes(self):
+        """How many times it has flashed so far. The rate climbs from SLOW to FAST."""
+        return SLOW * self.age + (FAST - SLOW) * self.age ** 3 / (3 * FUSE ** 2)
 
 
-def drop(world, craft, key):
-    """Release one bomb. Bays that share a key take turns."""
-    bays = [i for i, p in enumerate(craft.parts) if p.kind == "bomb" and key in p.keys]
-    loaded = [i for i in bays if craft.parts[i].bombs > 1 - 1e-6]
-    ready = [i for i in loaded if craft.parts[i].cooldown <= 0]
+def light(world, craft, key, any_bay=False):
+    """Light one bomb. Bays that share a key take turns."""
+    bays = [p for p in craft.parts if p.kind == "bomb" and (any_bay or key in p.keys)]
+    loaded = [p for p in bays if p.bombs > 1 - 1e-6]
+    ready = [p for p in loaded if p.cooldown <= 0]
     if not ready:
         world.events.append("Bomb bay reloading" if loaded else "Out of bombs")
         world.noise("deny", craft.pos)
         return
-    i = min(ready, key=lambda i: (-craft.parts[i].bombs, craft.parts[i].cooldown))
-    part = craft.parts[i]
-    part.bombs, part.cooldown = max(0.0, part.bombs - 1), RELOAD
-    way = craft.rotation() @ np.array(part.facing, float)
-    pos = craft.world_parts()[i]
-    world.bombs.append(Bomb(pos, craft.velocity_at(pos) + way * EJECT_SPEED, craft.command))
-    craft.hit(i, -way * EJECT_SPEED * BOMB_MASS)
-    world.noise("drop", pos)
+    bay = min(ready, key=lambda p: (-p.bombs, p.cooldown))
+    bay.bombs, bay.cooldown = max(0.0, bay.bombs - 1), RELOAD
+    world.bombs.append(Bomb(craft, bay, key))
+    world.noise("tick", craft.pos)
+
+
+def release(world, key=None):
+    """Let go of the bombs held by this key, or of all of them."""
+    for bomb in world.bombs:
+        craft = carrier(world, bomb)
+        if craft and key in (None, bomb.key):
+            way = craft.rotation() @ np.array(bomb.bay.facing, float)
+            bomb.follow(craft)
+            bomb.vel = bomb.vel + way * EJECT_SPEED
+            craft.hit(craft.parts.index(bomb.bay), -way * EJECT_SPEED * BOMB_MASS)
+            bomb.bay = None
+            world.noise("drop", bomb.pos)
+
+
+def carrier(world, bomb):
+    """The ship, or piece of one, still holding the bomb."""
+    return bomb.bay and next((c for c in world.crafts if bomb.bay in c.parts), None)
 
 
 def move(world, dt):
     for bomb in list(world.bombs):
+        flashes = int(bomb.flashes)
         bomb.age += dt
-        before = bomb.pos
-        world.coast(bomb, dt)
-        body = world.nearest_body(bomb.pos)
-        inside = math.hypot(*(bomb.pos - body.pos)) < body.radius
-        if inside and body.hole:
-            world.bombs.remove(bomb)
-        elif inside or bomb.age > FUSE or touches(world, bomb, before, dt):
+        if int(bomb.flashes) > flashes:
+            world.noise("tick", bomb.pos)
+        before, inside = bomb.pos, False
+        craft = carrier(world, bomb)
+        if craft:
+            bomb.follow(craft)
+        else:
+            bomb.bay = None                # its bay is gone, so it floats free
+            world.coast(bomb, dt)
+            body = world.nearest_body(bomb.pos)
+            inside = math.hypot(*(bomb.pos - body.pos)) < body.radius
+            if inside and body.hole:
+                world.bombs.remove(bomb)
+                continue
+        if inside or bomb.age > FUSE or not craft and touches(world, bomb, before, dt):
             world.bombs.remove(bomb)
             explode(world, before if inside else bomb.pos, bomb.vel)
 

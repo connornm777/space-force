@@ -2,11 +2,14 @@
 import json
 import math
 import random
+from types import SimpleNamespace
 
 import numpy as np
+import pygame
 import pytest
 
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
+from flight import Flight
 from parts import Design, Part
 import hostiles
 import bombs
@@ -461,24 +464,62 @@ def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     assert len(d.connected()) == 5
 
 
-def test_bombs_drop_one_at_a_time_and_go_off_by_themselves():
+def bomb_away(w, held=0.0):
+    """Light a bomb, hold it for a while, let go."""
+    w.press("b")
+    run(w, held, turn=0)
+    bombs.release(w, "b")
+
+
+def test_bomb_is_lit_on_press_and_let_go_on_release():
     w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("bomb", -1, 0, 2, keys=["b"]))
     w.press("b")
-    assert len(w.bombs) == 1 and w.player.bomb_count() == 15
-    bomb = w.bombs[0]
-    run(w, bombs.FUSE - 0.1)
-    assert w.bombs == [bomb] and 5 < np.hypot(*(bomb.pos - w.player.pos)) < 15 and not w.bullets
+    run(w, 2)
+    bomb, = w.bombs
+    assert w.player.bomb_count() == 15 and np.hypot(*(bomb.pos - w.player.pos)) < 1.5       # still in its bay
+    bombs.release(w, "x")
+    assert bomb.bay
+    bombs.release(w, "b")
+    run(w, bombs.FUSE - 2.1)
+    assert w.bombs == [bomb] and 12 < np.hypot(*(bomb.pos - w.player.pos)) < 25 and not w.bullets
     run(w, 0.2)
     assert not w.bombs and len(w.bullets) > 100
-    run(w, 1)
-    assert not w.bullets
+
+
+def test_bomb_held_too_long_goes_off_in_the_ship():
+    w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("tank", -1, 0))
+    w.press("b")
+    run(w, bombs.FUSE + 0.5)
+    assert not w.bombs and (w.player is None or len(w.player.parts) < 4)
+
+
+def test_bomb_floats_free_if_its_bay_is_destroyed():
+    w = armed(Part("bomb", 1, 0, 2, keys=["b"]))
+    w.press("b")
+    run(w, 0.5)
+    w.hurt(w.player, 2, 5)
+    run(w, 0.1)
+    assert len(w.bombs) == 1 and w.bombs[0].bay is None
+    bombs.release(w, "b")
+    run(w, bombs.FUSE)
+    assert not w.bombs
+
+
+def test_bomb_flashes_faster_and_faster():
+    w = armed(Part("bomb", 1, 0, 2, keys=["b"]))
+    w.press("b")
+    bomb, count = w.bombs[0], []
+    for bomb.age in range(6):
+        count.append(bomb.flashes)
+    steps = np.diff(count)
+    assert (np.diff(steps) > 0).all() and steps[-1] > 4 * steps[0]
 
 
 def test_bomb_goes_off_when_it_meets_a_rock():
     w = armed(Part("bomb", 1, 0, 1, keys=["b"]))
     rock = Asteroid(w.player.pos + (6, 0), (0, 0), 3)
     w.asteroids = [rock]
-    w.press("b")
+    bomb_away(w)
     run(w, 0.8)
     assert not w.bombs and rock not in w.asteroids
 
@@ -488,15 +529,39 @@ def test_bombs_push_an_armored_ship_but_wreck_a_bare_one():
     w = empty_space(Craft(Design.load("orion").flight_parts(), (0, 0)))
     parts = len(w.player.parts)
     for _ in range(8):
-        w.press("b")
+        bomb_away(w, bombs.FUSE - 1.5)
         run(w, 2, turn=0)
     assert w.player.vel[1] > 30 and len(w.player.parts) == parts
     w = armed(Part("bomb", 1, 0, 2, keys=["b"]), Part("tank", -1, 0))
     for _ in range(8):
         if w.player:
-            w.press("b")
+            bomb_away(w, bombs.FUSE - 1.5)
             run(w, 2, turn=0)
     assert w.player is None or len(w.player.parts) < 4
+
+
+def test_wheel_picks_one_weapon_and_the_mouse_can_hold_a_bomb(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((800, 600))
+    silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
+    f = Flight(lambda: Design.load("orion").flight_parts(), "orbit", None, silent)
+    send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
+    zoom, seen = f.zoom, []
+    for _ in range(4):
+        seen.append(f.chosen_weapon())
+        send(pygame.MOUSEWHEEL, x=0, y=-1)
+    assert seen == ["gun", "laser", "bomb", "gun"] and f.zoom == zoom
+    send(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0))      # lasers now
+    f.update(DT)
+    assert f.world.beams and not f.world.bullets
+    send(pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
+    send(pygame.MOUSEWHEEL, x=0, y=-1)
+    send(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0))
+    f.update(DT)
+    assert len(f.world.bombs) == 1 and f.world.bombs[0].bay and not f.world.beams
+    send(pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
+    assert f.world.bombs[0].bay is None
 
 
 def test_sight_is_a_circle_and_radar_reaches_past_it():

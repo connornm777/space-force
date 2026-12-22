@@ -18,13 +18,16 @@ DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over p
 WARPS = [1, 2, 4, 8]
 PICK_PIXELS = 45    # how close to a tracked target the mouse must be for guns to lead it
 SIGHT_ZOOM = 14.0   # the starting zoom; the pilot can see as far as the corners of this view
-WEAPONS = {"gun": "guns", "laser": "lasers"}     # what the left button can fire
+WEAPONS = {"gun": "guns", "laser": "lasers", "bomb": "bombs"}    # what the left button can fire, one kind at a time
+AIMED = ("gun", "laser")
+MOUSE = "left mouse button"     # stands in for a key when the mouse is holding a bomb
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
-        ("Down", "stop spinning"), ("Left mouse", "fire at the mouse; guns lead tracked targets"),
-        ("Right mouse", "switch between all weapons, guns and lasers"), ("Your own keys", "listed bottom left"),
+        ("Down", "stop spinning"), ("Left mouse", "fire the chosen weapon at the mouse; guns lead tracked targets"),
+        ("Mouse wheel", "choose the weapon; on the map, zoom"), ("- / =", "zoom out / in, or right mouse button + wheel"),
+        ("Bombs", "press to light, let go to drop; 5 seconds until they go off"), ("Your own keys", "listed bottom left"),
         ("R", "radar pulse (default key); shows and tracks what is out of sight"),
-        ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
+        ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
         ("F2, F3 / F4", "mute, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
 
@@ -51,7 +54,7 @@ class Flight:
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
         self.speaker = speaker
         self.stars = make_stars()
-        self.armed = None          # the only kind of weapon the left button fires, or None for all
+        self.armed = None          # the kind of weapon last chosen for the left button
         self.restart()
 
     def restart(self):
@@ -85,21 +88,25 @@ class Flight:
                 if not self.help:
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
-            self.held.discard(pygame.key.name(e.key))
+            name = pygame.key.name(e.key)
+            self.held.discard(name)
+            bombs.release(self.world, name)
         elif e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
             self.trigger = False
+            bombs.release(self.world)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
             self.trigger = True
+            if self.chosen_weapon() == "bomb" and not self.help:
+                bombs.light(self.world, self.world.player, MOUSE, any_bay=True)
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
-        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
-            self.switch_weapon()
+            bombs.release(self.world, MOUSE)
         elif e.type == pygame.MOUSEWHEEL:
-            if self.map:
-                self.map_zoom = max(0.004, min(3.0, self.map_zoom * 1.2 ** e.y))
-            else:
-                self.zoom = max(0.5, min(40.0, self.zoom * 1.15 ** e.y))
+            if self.map or pygame.mouse.get_pressed()[2]:
+                self.zoom_by(1.18 ** e.y)
+            elif e.y:
+                self.switch_weapon(-1 if e.y > 0 else 1)
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
 
@@ -107,25 +114,30 @@ class Flight:
         craft = self.world.player
         return [k for k in WEAPONS if craft and any(p.kind == k for p in craft.parts)]
 
-    def firing_kinds(self):
-        """What the left button fires. A choice that is no longer aboard counts as all."""
+    def chosen_weapon(self):
+        """The one kind of weapon the left button fires, or None on an unarmed ship."""
         aboard = self.weapons_aboard()
-        return [self.armed] if self.armed in aboard else aboard
+        return self.armed if self.armed in aboard else aboard[0] if aboard else None
 
-    def switch_weapon(self):
+    def switch_weapon(self, steps):
         aboard = self.weapons_aboard()
         if len(aboard) > 1:
-            choices = [None, *aboard]
-            now = self.armed if self.armed in choices else None
-            self.armed = choices[(choices.index(now) + 1) % len(choices)]
+            self.armed = aboard[(aboard.index(self.chosen_weapon()) + steps) % len(aboard)]
             self.speaker.play("click")
+
+    def zoom_by(self, factor):
+        if self.map:
+            self.map_zoom = max(0.004, min(3.0, self.map_zoom * factor))
+        else:
+            self.zoom = max(0.5, min(40.0, self.zoom * factor))
 
     def update(self, dt):
         self.messages = [(m, t - dt) for m, t in self.messages if t > dt]
+        keys = pygame.key.get_pressed()
+        self.zoom_by(5 ** (dt * (keys[pygame.K_EQUALS] - keys[pygame.K_MINUS])))
         if self.help:
             self.speaker.update(dt, {"space": 0.6})
             return
-        keys = pygame.key.get_pressed()
         turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
         if turn == 0:
             turn = 0 if keys[pygame.K_DOWN] else None
@@ -135,7 +147,7 @@ class Flight:
         while self.clock >= DT * 0.99:
             self.clock -= DT
             for _ in range(self.warp):
-                self.world.hold(self.held, turn, self.pointer(), self.firing_kinds() if self.trigger else ())
+                self.world.hold(self.held, turn, self.pointer(), [self.chosen_weapon()] if self.trigger else ())
                 self.world.step()
         for event in self.world.events:
             self.messages.append((event, 3.0))
@@ -329,12 +341,14 @@ class Flight:
         surf.blit(shell, (x - size, y - size))
 
     def draw_bomb(self, surf, bomb):
-        """A bomb blinks faster as its fuse runs out."""
-        left = 1 - bomb.age / bombs.FUSE
-        lit = math.sin(20 * bomb.age / (0.3 + left)) > 0
-        r = max(3.0, 0.3 * self.shown_zoom)
-        pygame.draw.circle(surf, (120, 90, 70), self.px(bomb.pos), r)
-        pygame.draw.circle(surf, (255, 90, 60) if lit else (240, 190, 90), self.px(bomb.pos), r * 0.5)
+        """A lit bomb, in its bay or outside, flashes faster and faster."""
+        spot, r = self.px(bomb.pos), max(4.0, 0.34 * self.shown_zoom)
+        if bomb.flashes % 1 < 0.5:
+            pygame.draw.circle(surf, (190, 40, 30), spot, r * 1.7)
+            pygame.draw.circle(surf, (255, 235, 200), spot, r)
+        else:
+            pygame.draw.circle(surf, (120, 90, 70), spot, r)
+            pygame.draw.circle(surf, (200, 60, 45), spot, r * 0.5)
 
     def draw_contacts(self, surf):
         """Outlines of things out of sight, where they should be by now on their last known orbits."""
@@ -440,7 +454,7 @@ class Flight:
             cx, cy = self.px(centre)
             flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
-            if p.kind in WEAPONS:
+            if p.kind in AIMED:
                 aim = up / z
                 if craft.aim is not None:
                     aim = (weapons.gun_aim(self.world, craft, centre) if p.kind == "gun" else craft.aim) - centre
@@ -526,9 +540,15 @@ class Flight:
                 y += 20
             if self.weapons_aboard():
                 text(surf, "Mouse", (16, y), DIM)
-                r = text(surf, " + ".join(WEAPONS[k] for k in self.firing_kinds()), (90, y), WARN if self.trigger else INK)
+                x = 90
+                for k in self.weapons_aboard():
+                    chosen = k == self.chosen_weapon()
+                    r = text(surf, WEAPONS[k], (x, y), WARN if chosen else (100, 108, 125))
+                    if chosen:
+                        pygame.draw.line(surf, WARN, (r.left, r.bottom), (r.right, r.bottom))
+                    x = r.right + 12
                 if len(self.weapons_aboard()) > 1:
-                    text(surf, "right click switches", (r.right + 10, y + 1), DIM, 18)
+                    text(surf, "wheel switches", (x + 4, y + 1), DIM, 18)
                 y += 20
             if craft.landed and np.hypot(*craft.vel) < 1:
                 text(surf, "Landed: refuelling, charging, restocking, repairing", (16, y), WARN)
