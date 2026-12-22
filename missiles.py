@@ -1,8 +1,9 @@
 """Homing missiles. Hold the key, hover over a target until it locks, release to fire one.
 
-A missile steers by the best guess of where its target is: the pilot's radar
-contact while it is far away, and its own seeker once it is close. So a ship that
-changes orbit after its last radar echo can still slip away from a long shot.
+Only things that radar is tracking can be locked. After launch the missile follows
+the track for as long as it lasts, then the orbit its target was last seen on, and
+its own seeker once it is close. So a ship that changes orbit after its track runs
+out can still slip away from a long shot.
 """
 import math
 
@@ -35,23 +36,20 @@ class Targeting:
     """What the pilot is doing while the missile key is held."""
 
     def __init__(self, key):
-        self.key, self.contact, self.time = key, None, 0.0
+        self.key, self.track, self.time = key, None, 0.0
 
     @property
     def locked(self):
-        return self.contact is not None and self.time >= LOCK_TIME
+        return self.track is not None and self.time >= LOCK_TIME
 
     def update(self, world, dt):
         aim = world.player.aim
         if aim is None:
             return
-        def off(c):
-            return max(0.0, math.hypot(*(c.pos - aim)) - c.radius)
-        near = [c for c in world.radar.contacts.values() if (c.ship or c.shape) and off(c) < world.pick_radius]
-        best = min(near, key=lambda c: (not c.ship, off(c)), default=None)     # ships before rocks
-        same = best and self.contact and best.token is self.contact.token
+        best = world.radar.pick(aim, world.pick_radius)
+        same = best and self.track and best.token is self.track.token
         self.time = self.time + dt if same else 0.0
-        self.contact = best
+        self.track = best
 
 
 def release(world, targeting):
@@ -74,19 +72,17 @@ def release(world, targeting):
     aim = craft.rotation() @ np.array(part.facing, float)
     pos = craft.world_parts()[i] + aim * 0.8
     world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED,
-                                  math.atan2(aim[1], aim[0]), targeting.contact.copy()))
+                                  math.atan2(aim[1], aim[0]), Contact(targeting.track.thing)))
 
 
 def update_target(world, m, dt):
     """Follow the target's predicted orbit, corrected by anything that can see it."""
     world.coast(m.target, dt)
     m.target.age += dt
-    known = world.radar.contacts.get(id(m.target.token))
-    if known and known.age < m.target.age:
-        m.target = known.copy()
+    tracked = id(m.target.token) in world.radar.tracks
     for thing in world.asteroids + world.crafts:
         if token(thing) is m.target.token:
-            if math.hypot(*(thing.pos - m.pos)) < SEEKER_RANGE:
+            if tracked or math.hypot(*(thing.pos - m.pos)) < SEEKER_RANGE:
                 m.target = Contact(thing)
             return
     if math.hypot(*(m.target.pos - m.pos)) < SEEKER_RANGE:

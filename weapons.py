@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from craft import perp
+from radar import Contact
 
 GUN_DELAY, TURRET_DELAY, GUN_KICK = 0.2, 0.3, 3.0    # seconds between shots, recoil impulse
 BULLET_SPEED, BULLET_LIFE = 120.0, 7.0
@@ -52,7 +53,7 @@ def fire(world, dt):
             if p.kind == "gun" and p.on:
                 aim, delay = craft.rotation() @ np.array(p.facing, float), GUN_DELAY
             elif p.kind == "turret" and craft.aim is not None and (p.on or craft.trigger):
-                aim, delay = craft.aim - here, TURRET_DELAY
+                aim, delay = turret_aim(world, craft, here) - here, TURRET_DELAY
                 aim = aim / max(math.hypot(*aim), 1e-6)
             else:
                 continue
@@ -67,6 +68,34 @@ def fire(world, dt):
                 share = craft.draw_power(LASER_POWER * dt)
                 if share > 0:
                     shine(world, craft, i, share * dt)
+
+
+def intercept(world, start, vel, thing):
+    """Where to point a gun at `start`, moving at `vel`, so its bullet meets the thing.
+
+    Bullets fly straight and keep the gun's own speed, while the target falls along
+    its orbit. Returns a point to aim at, or None if no bullet lasts long enough.
+    """
+    ghost, step, t = Contact(thing), 0.1, 0.0
+    aim, gap = ghost.pos - start, 0.0
+    before = math.hypot(*aim)                      # how far the bullet still trails the target
+    while t < BULLET_LIFE:
+        world.coast(ghost, step)
+        t += step
+        last, aim = aim, ghost.pos - start - vel * t
+        gap = math.hypot(*aim) - BULLET_SPEED * t
+        if gap <= 0:
+            part = before / max(before - gap, 1e-9)
+            return start + last + (aim - last) * part
+        before = gap
+    return None
+
+
+def turret_aim(world, craft, here):
+    """Turrets shoot at the mouse, or lead the target if it is on something radar is tracking."""
+    track = world.radar.pick(craft.aim, world.pick_radius) if craft is world.player else None
+    lead = intercept(world, here, craft.velocity_at(here), track.thing) if track else None
+    return craft.aim if lead is None else lead
 
 
 def light_path(world, start, ray):

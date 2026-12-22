@@ -425,7 +425,8 @@ def test_missile_needs_a_lock_and_fires_one_at_a_time():
     rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
     assert w.player.missile_count() == 6
-    w.step()
+    w.press("r")
+    run(w, 0.5)
     shoot_missile(w, rock, hold=0.1)
     assert not w.missiles                              # let go too early
     shoot_missile(w, Asteroid(w.player.pos - (0, 25.0), (0, 0), 3))
@@ -440,7 +441,8 @@ def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
     foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
     w.crafts.append(foe)
     w.asteroids = [Asteroid(foe.pos + (4, 0), (0, 0), 2)]
-    w.step()
+    w.press("r")
+    run(w, 0.5)
     shoot_missile(w, w.asteroids[0])
     assert w.missiles[0].target.token is foe.parts[0]
 
@@ -473,7 +475,7 @@ def test_missile_hits_a_dodging_hostile_ship():
     parts = len(foe.parts)
     w.press("r")
     run(w, 1.5)
-    shoot_missile(w, w.radar.contacts[id(foe.command)])
+    shoot_missile(w, foe)
     assert len(w.missiles) == 1
     run(w, 6)
     assert not hostiles.enemies(w) or len(hostiles.enemies(w)[0].parts) < parts
@@ -483,53 +485,72 @@ def test_missile_gives_up_when_its_target_is_gone():
     w = armed(Part("missile", 0, 1, keys=["m"]))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
-    w.step()
+    w.press("r")
+    run(w, 0.5)
     shoot_missile(w, rock)
     w.asteroids = []
     run(w, 1)
     assert w.missiles[0].target is None and not w.missiles[0].burning
 
 
-# ---------------------------------------------------------------- what the pilot knows
+# ---------------------------------------------------------------- radar tracks
 
-def test_only_radar_reveals_distant_things_and_rocks_stay_on_their_predicted_orbit():
-    w = World(Design.load("scout").flight_parts(), "orbit")
-    w.populate = lambda: None
-    w.hostile_wait = math.inf
-    rock = Asteroid(w.player.pos + (0, 200.0), w.player.vel + (3, 0), 4)
-    w.asteroids = [rock]
-    run(w, 1)
-    assert not w.radar.contacts and not w.radar.in_sight(w, rock.pos, rock.radius)
-    w.press("r")
-    run(w, 20)
-    contact = w.radar.contacts[id(rock)]
-    np.testing.assert_allclose(contact.pos, rock.pos, atol=1e-3)
-
-
-def test_contact_misleads_when_a_ship_changes_orbit_until_the_next_pulse(monkeypatch):
-    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    w = armed()
-    foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 200.0))
-    w.crafts.append(foe)
-    w.press("r")
-    run(w, 1.5)
-    foe.vel = np.array([20.0, 0])
-    run(w, 5)
-    key = id(foe.parts[0])
-    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) > 90
-    w.press("r")
-    run(w, 1.5)
-    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) < 0.01
-
-
-def test_contact_is_dropped_when_a_pulse_finds_nothing_there():
+def test_radar_tracks_what_it_reaches_for_a_while():
     w = armed()
     rock = Asteroid(w.player.pos + (0, 200.0), (0, 0), 4)
     w.asteroids = [rock]
+    run(w, 1)
+    assert not w.radar.tracks
     w.press("r")
-    run(w, 1.5)
-    assert w.radar.contacts
-    w.asteroids = []
+    run(w, 1)
+    assert w.radar.tracks[id(rock)].thing is rock
+    run(w, radar.TRACK_TIME)
+    assert not w.radar.tracks
+
+
+def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = armed()
+    w.crafts.append(Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 100.0)))
     w.press("r")
-    run(w, 2)
-    assert not w.radar.contacts
+    run(w, 1)
+    w.hurt(w.crafts[1], 1, 5)
+    run(w, 0.1)
+    track, = w.radar.tracks.values()
+    assert len(track.thing.parts) == 1 and track.ship
+    w.hurt(track.thing, 0, 5)
+    run(w, 0.1)
+    assert not w.radar.tracks
+
+
+def tracked_shot(kind, pulse):
+    """Fire at a rock crossing in orbit, with the mouse on it. Did it hit?"""
+    w = World([Part("command", 0, 0, keys=["r"]), Part(kind, 0, 1, keys=["f"])], "orbit")
+    w.populate = lambda: None
+    w.hostile_wait = math.inf
+    rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 3)
+    w.asteroids = [rock]
+    if pulse:
+        w.press("r")
+    run(w, 1)
+    for n in range(240):
+        w.hold({"f"} if n < 2 else set(), None, rock.pos)
+        w.step()
+    return rock not in w.asteroids
+
+
+def test_turret_leads_only_tracked_targets():
+    assert tracked_shot("turret", pulse=True)
+    assert not tracked_shot("turret", pulse=False)
+
+
+def test_no_missile_lock_without_a_track():
+    w = armed(Part("missile", 0, 1, keys=["m"]))
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    w.asteroids = [rock]
+    shoot_missile(w, rock)
+    assert not w.missiles
+    w.press("r")
+    run(w, 0.5)
+    shoot_missile(w, rock)
+    assert len(w.missiles) == 1
