@@ -15,13 +15,12 @@ from world import DT, World
 
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 WARPS = [1, 2, 4, 8]
-SIGHT_ZOOM = 14.0   # you can directly see what fits on screen at this zoom, which is also the starting one
 LOCK_PIXELS = 45    # how close to a target the mouse must be to lock on
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
-        ("Down", "stop spinning"), ("Left mouse", "fire lasers and turrets at the pointer"),
-        ("Missile key", "hold, hover over a target to lock, release to fire"), ("Your own keys", "listed bottom left"),
-        ("R", "radar pulse (default key); shows what is out of sight"),
+        ("Down", "stop spinning"), ("Left mouse", "fire lasers and turrets; turrets lead tracked targets"),
+        ("Missile key", "hold, hover over a tracked target to lock, release to fire"), ("Your own keys", "listed bottom left"),
+        ("R", "radar pulse (default key); tracks what it reaches for a while"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
         ("Esc", "back to the hangar"), ("F1", "close this help")]
@@ -53,7 +52,7 @@ class Flight:
     def restart(self):
         self.world = World(self.parts_factory(), self.start)
         self.held, self.trigger = set(), False
-        self.zoom, self.map_zoom, self.shown_zoom = SIGHT_ZOOM, 0.12, SIGHT_ZOOM
+        self.zoom, self.map_zoom, self.shown_zoom = 14.0, 0.12, 14.0
         self.map, self.pan = False, np.zeros(2)
         self.warp, self.clock = 1, 0.0
         self.cam = self.world.player.pos.copy()
@@ -108,8 +107,6 @@ class Flight:
         turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
         if turn == 0:
             turn = 0 if keys[pygame.K_DOWN] else None
-        w, h = pygame.display.get_surface().get_size()
-        self.world.radar.sight = w / 2 / SIGHT_ZOOM, h / 2 / SIGHT_ZOOM
         self.world.pick_radius = LOCK_PIXELS / self.shown_zoom
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
@@ -173,11 +170,9 @@ class Flight:
         for b in self.world.bodies:
             self.draw_body(surf, b)
         self.draw_path(surf)
-        world, scan = self.world, self.world.radar
-        seen = lambda pos, radius=0.0: scan.in_sight(world, pos, radius)
-        self.draw_contacts(surf)
+        self.draw_tracks(surf)
         for a in self.world.asteroids:
-            if seen(a.pos, a.radius) and self.visible(a.pos, a.radius * 1.2):
+            if self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
         for f in self.world.fields:
             fade = 1 - f["radius"] / weapons.FIELD_RANGE
@@ -186,8 +181,6 @@ class Flight:
                 if 1 < r < 5000:
                     pygame.draw.circle(surf, tuple(int(c * fade / (k + 1)) for c in (90, 210, 255)), self.px(f["origin"]), r, 2)
         for b in self.world.bullets:
-            if b.hostile and not seen(b.pos):
-                continue
             pygame.draw.circle(surf, (255, 110, 90) if b.hostile else (255, 240, 130), self.px(b.pos),
                                max(1, 0.15 * self.shown_zoom))
         for points, hostile in self.world.beams:
@@ -197,10 +190,10 @@ class Flight:
                 pygame.draw.lines(surf, (255, 170, 160) if hostile else (190, 255, 200), False, line, 1)
                 pygame.draw.circle(surf, INK, line[-1], random.uniform(1, 4))
         for craft in self.world.crafts:
-            if (craft is world.player or seen(craft.pos, craft.radius)) and self.visible(craft.pos, craft.radius + 3):
+            if self.visible(craft.pos, craft.radius + 3):
                 self.draw_craft(surf, craft)
         for x, y, _, _, life in self.world.sparks:
-            if seen(np.array((x, y))) and self.visible((x, y), 1):
+            if self.visible((x, y), 1):
                 pygame.draw.circle(surf, (255, int(120 + 120 * life), 60), self.px((x, y)), max(1, 0.12 * self.shown_zoom))
         for pos, age in self.world.blasts:
             r = missiles.BLAST_RADIUS * min(1, age * 4) * self.shown_zoom
@@ -266,32 +259,30 @@ class Flight:
             pygame.draw.circle(surf, (120, 60, 50), (x, y), max(3 * r, 4), 1)
             text(surf, b.name, (x, y + max(3 * r, 4) + 6), DIM, 18, "midtop")
 
-    def draw_contacts(self, surf):
-        """Outlines where things out of sight should be by now, judging by their last known orbits."""
-        scan = self.world.radar
-        if self.world.player is None:
-            return
-        if self.shown_zoom < SIGHT_ZOOM * 0.8:
-            x, y = self.px(self.world.player.pos)
-            box = pygame.Rect(0, 0, 2 * scan.sight[0] * self.shown_zoom, 2 * scan.sight[1] * self.shown_zoom)
-            box.center = x, y
-            if box.width > 12:
-                pygame.draw.rect(surf, (40, 52, 74), box, 1)
-        for c in scan.contacts.values():
-            if scan.in_sight(self.world, c.pos, c.radius) or not self.visible(c.pos, c.radius):
-                continue
-            fade = 1 - 0.6 * min(1, c.age / radar.CONTACT_LIFE)
-            color = tuple(int(v * fade) for v in ((255, 100, 80) if c.ship else (100, 210, 150)))
-            r = c.radius * self.shown_zoom
-            if c.ship:
-                x, y = self.px(c.pos)
-                k = max(6, r)
-                pygame.draw.polygon(surf, color, [(x, y - k), (x + k, y), (x, y + k), (x - k, y)], 2)
-            elif c.shape and r > 4:
-                pygame.draw.polygon(surf, color, [self.px(c.pos + c.radius * k * np.array([math.cos(t), math.sin(t)]))
-                                                  for t, k in c.shape], 1)
-            else:
-                pygame.draw.circle(surf, color, self.px(c.pos), max(2, r), 1)
+    def draw_tracks(self, surf):
+        """Trajectories of everything radar is tracking, and where to aim guns to hit it."""
+        world, craft = self.world, self.world.player
+        guns = craft and any(p.kind in ("gun", "turret") for p in craft.parts)
+        chosen = craft and craft.aim is not None and world.radar.pick(craft.aim, world.pick_radius)
+        for t in world.radar.tracks.values():
+            if world.time - t.path_time > (0.15 if t.ship else 0.8):
+                t.path, t.path_time = world.predict(t.thing, 60, longest=0.4)[0], world.time
+            fade = min(1.0, 0.25 + t.left / radar.TRACK_TIME)
+            color = tuple(int(v * fade) for v in ((255, 100, 80) if t.ship else (80, 170, 120)))
+            line = [self.px(p) for p in [t.thing.pos, *t.path[1:]]]
+            if len(line) > 1 and max(abs(v) for p in line for v in p) < 60000:
+                pygame.draw.aalines(surf, color, False, line)
+            x, y = self.px(t.thing.pos)
+            if t.ship:
+                k = max(8, t.thing.radius * self.shown_zoom)
+                pygame.draw.polygon(surf, color, [(x, y - k), (x + k, y), (x, y + k), (x - k, y)], 1)
+            if guns and (t.ship or t is chosen):
+                lead = weapons.intercept(world, craft.pos, craft.vel, t.thing)
+                if lead is not None:
+                    a, b = self.px(lead)
+                    pygame.draw.circle(surf, WARN, (a, b), 7, 2 if t is chosen else 1)
+                    pygame.draw.line(surf, WARN, (a - 11, b), (a + 11, b))
+                    pygame.draw.line(surf, WARN, (a, b - 11), (a, b + 11))
 
     def draw_missile(self, surf, m):
         """The missile and the curve it would fall along if it stopped burning now."""
@@ -318,13 +309,13 @@ class Flight:
         if t is None:
             return
         mx, my = pygame.mouse.get_pos()
-        if t.contact is None:
+        if t.track is None:
             pygame.draw.circle(surf, WARN, (mx, my), LOCK_PIXELS, 1)
-            text(surf, "Hover over a target", (mx, my + LOCK_PIXELS + 6), WARN, 18, "midtop")
+            text(surf, "Hover over a tracked target" if self.world.radar.tracks else "Nothing tracked, send a radar pulse", (mx, my + LOCK_PIXELS + 6), WARN, 18, "midtop")
             return
-        x, y = self.px(t.contact.pos)
+        x, y = self.px(t.track.thing.pos)
         progress = min(1.0, t.time / missiles.LOCK_TIME)
-        k = max(12, t.contact.radius * self.shown_zoom * 1.2) + 30 * (1 - progress)
+        k = max(12, t.track.thing.radius * self.shown_zoom * 1.2) + 30 * (1 - progress)
         color = BAD if t.locked else WARN
         for sx in (-1, 1):
             for sy in (-1, 1):
@@ -383,7 +374,7 @@ class Flight:
 
     def draw_asteroid(self, surf, a):
         if a.radius * self.shown_zoom < 2:
-            surf.fill((a.shade,) * 3, (*self.px(a.pos), 2, 2))
+            surf.fill((205, 180, 135), (*self.px(a.pos), 3, 3))     # tan, to stand out from the stars
             return
         pts = [self.px(a.pos + a.radius * k * np.array([math.cos(t + a.angle), math.sin(t + a.angle)]))
                for t, k in a.shape]
@@ -413,7 +404,9 @@ class Flight:
             flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
             if p.kind in ("laser", "turret"):
-                aim = up / z if craft.aim is None else craft.aim - centre
+                aim = up / z
+                if craft.aim is not None:
+                    aim = (weapons.turret_aim(self.world, craft, centre) if p.kind == "turret" else craft.aim) - centre
                 aim = aim / max(math.hypot(*aim), 1e-6) * 0.55 * z
                 pygame.draw.line(surf, INK, (cx, cy), (cx + aim[0], cy - aim[1]), max(2, int(z * 0.14)))
             if p.damage > 0.05:

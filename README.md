@@ -47,19 +47,17 @@ Land gently on a planet or moon to refuel, recharge, restock and repair.
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
-**Sight and radar.** You can only see what fits in the starting view, however far
-you zoom out. Beyond that, things show as outlines once radar has found them,
-drawn where their last known orbit puts them. Rocks will be there. A ship that
-has used its engines since will not, until you pulse again.
+**Radar.** You can see everything around you, but only radar shows how it is
+moving. A pulse travels out, and when an echo gets back its source is tracked for
+15 seconds: its trajectory is drawn, missiles can lock on to it, and a yellow
+cross shows where to aim a gun to hit it. Turrets aim at the cross by themselves
+while the mouse is on the target. Planets block the view behind them. Black holes
+send nothing back. The dial at bottom right shows recent echoes.
 
-The dial at bottom right shows what recent pulses found. A mark
-appears when its echo gets back, so far objects show up later and marks go
-stale. Planets block the view behind them. Black holes send nothing back.
-
-**Missiles.** Hold the launcher's key and hover over a target. When the brackets
+**Missiles.** Hold the launcher's key and hover over a tracked target. When the brackets
 turn red it is locked: let go to fire one missile. Letting go without a lock
-fires nothing. Radar outlines can be locked too, but the missile then flies to
-where the target should be and has to spot it from close by. The blast also hurts
+fires nothing. If the track runs out in flight, the missile heads for where the
+target should be and has to spot it from close by. The blast also hurts
 your own ship if it is near.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
@@ -78,7 +76,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `parts.py` | Part stats, ship designs, part drawing |
 | `craft.py` | Rigid body flight and the weld stress check |
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
-| `radar.py` | Radar, and what the pilot knows about things out of sight |
+| `radar.py` | Radar pulses, echoes and tracks |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `hostiles.py` | Hostile ships and how they fly |
