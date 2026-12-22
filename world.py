@@ -1,18 +1,22 @@
-"""The levels, gravity and black holes, asteroids, bullets, and everything that happens between them."""
+"""The levels, gravity and black holes, asteroids, and everything that happens between them."""
 import math
 import random
 from dataclasses import dataclass
 
 import numpy as np
 
-from craft import GUN_DELAY, GUN_KICK, SEPARATOR_KICK, Craft, cross, perp
+import hostiles
+import weapons
+from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
+from weapons import PART_RADIUS
 
 DT = 1 / 60
-PART_RADIUS = 0.45
-BULLET_SPEED, BULLET_LIFE = 120.0, 3.0
 ASTEROID_RANGE, ASTEROID_MAX = 600.0, 36
 REFUEL_RATE = 0.8          # per tank per second while landed
+GENERATOR = 5.0            # battery charge per second from the command module
+DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
+KILL_SCORE = 100
 
 HOLE_GROWTH = 0.006        # horizon radius gained per unit of mass swallowed
 HOLE_ASTEROIDS, HOLE_SPAWN_DELAY = 45, 0.9
@@ -80,6 +84,7 @@ class Asteroid:
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
         self.mass = 0.6 * math.pi * radius ** 2
+        self.heat = 0.0        # from lasers; it splits at 1
         self.angle, self.spin = random.uniform(0, 6.28), random.uniform(-0.6, 0.6)
         self.shade = random.randint(95, 160)
         n = 11
@@ -91,6 +96,8 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
+        self.beams, self.fields = [], []
+        self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
         self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
@@ -169,6 +176,8 @@ class World:
                 p.on = True
             elif p.kind == "command":
                 self.radar.ping(self)
+            elif p.kind == "field":
+                weapons.start_field(self, craft, p, i)
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
@@ -177,11 +186,11 @@ class World:
         if fired:
             self.separate(craft, fired)
 
-    def hold(self, keys, turn):
-        """Keys currently held down."""
+    def hold(self, keys, turn, aim=None, trigger=False):
+        """Keys currently held down, where the mouse points, and whether it is clicked."""
         if self.player is None:
             return
-        self.player.turn = turn
+        self.player.turn, self.player.aim, self.player.trigger = turn, aim, trigger
         for p in self.player.parts:
             if not p.toggle and p.kind not in ("booster", "separator"):
                 p.on = any(k in keys for k in p.keys)
@@ -213,13 +222,17 @@ class World:
     def step(self):
         dt = DT
         self.time += dt
+        hostiles.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             crushed, broken = craft.step(self, local)
             self.limit_speed(craft)
-            self.fire_guns(craft, dt)
-            if craft.landed and craft is self.player and np.hypot(*craft.vel) < 1:
+            docked = craft.landed and craft is self.player and np.hypot(*craft.vel) < 1
+            if craft.command:
+                craft.recharge((GENERATOR + DOCK_CHARGE * docked) * dt)
+            if docked:
                 for p in craft.parts:
+                    p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
             body = self.nearest_body(craft.pos)
@@ -233,7 +246,9 @@ class World:
                     self.events.append(f"Lost {len(crushed)} part(s)" if len(crushed) else "A weld snapped!")
                 self.break_up(craft, crushed, broken)
         self.move_asteroids(dt)
-        self.move_bullets(dt)
+        weapons.fire(self, dt)
+        weapons.move_bullets(self, dt)
+        weapons.move_fields(self, dt)
         self.collide()
         self.populate()
         self.radar.update(self, dt)
@@ -244,9 +259,11 @@ class World:
         self.sparks = [s for s in self.sparks[-300:] if s[4] > 0]
         if self.player:
             self.crafts = [c for c in self.crafts if c is self.player or
-                           (c.age < 120 and np.hypot(*(c.pos - self.player.pos)) < 3000)][-40:]
-            if self.player not in self.crafts:
-                self.crafts.append(self.player)
+                           ((c.command or c.age < 120) and np.hypot(*(c.pos - self.player.pos)) <
+                            (hostiles.LOSE_AT if c.command else 3000))]
+            if len(self.crafts) > 40:      # drop the oldest wreckage first
+                piloted = [c for c in self.crafts if c.command]
+                self.crafts = piloted + [c for c in self.crafts if not c.command][-30:]
 
     def swallow(self, hole, craft, lost):
         """Parts that crossed the horizon are gone and add to the hole."""
@@ -254,6 +271,15 @@ class World:
         if craft is self.player:
             self.events.append(f"{len(lost)} part(s) crossed the event horizon")
         self.break_up(craft, lost, (), sparks=False)
+
+    def hurt(self, craft, i, amount):
+        """Damage part i. An amount of 1 destroys an ordinary part; tougher ones take more."""
+        part = craft.parts[i]
+        part.damage += amount * 1500 / part.type.crush
+        if part.damage >= 1:
+            if craft is self.player:
+                self.events.append(f"{part.type.name} destroyed")
+            self.break_up(craft, [i], ())
 
     def break_up(self, craft, dead_parts, dead_joints, sparks=True):
         world = craft.world_parts()
@@ -267,9 +293,12 @@ class World:
         if craft is self.player:
             self.player = next((c for c in pieces if c.command), None)
             if self.player:
-                self.player.turn = craft.turn
+                self.player.turn, self.player.aim, self.player.trigger = craft.turn, craft.aim, craft.trigger
             else:
                 self.events.append("Command module lost")
+        elif craft.command and not any(c.command for c in pieces):
+            self.score += KILL_SCORE
+            self.events.append("Hostile ship destroyed")
         return pieces
 
     def burst(self, pos, vel, n):
@@ -278,45 +307,10 @@ class World:
             self.sparks.append([pos[0], pos[1], vel[0] + s * math.cos(a), vel[1] + s * math.sin(a),
                                 random.uniform(0.3, 1.0)])
 
-    def fire_guns(self, craft, dt):
-        for i, p in enumerate(craft.parts):
-            if p.kind != "gun":
-                continue
-            p.cooldown -= dt
-            if p.on and p.cooldown <= 0:
-                p.cooldown = GUN_DELAY
-                aim = craft.rotation() @ np.array(p.facing, float)
-                muzzle = craft.world_parts()[i] + aim * 0.6
-                vel = craft.velocity_at(muzzle) + aim * BULLET_SPEED
-                self.bullets.append([muzzle, vel, BULLET_LIFE])
-                craft.hit(i, -aim * GUN_KICK)
-
-    def move_bullets(self, dt):
-        alive = []
-        for b in self.bullets:
-            pos, vel, life = b
-            new = pos + vel * dt
-            target = self.first_hit(pos, vel, dt)
-            body = self.nearest_body(new)
-            b[0], b[2] = new, life - dt
-            if target:
-                self.shatter(target, vel)
-            elif b[2] > 0 and np.hypot(*(new - body.pos)) > body.radius:
-                alive.append(b)
-        self.bullets = alive
-
-    def first_hit(self, pos, vel, dt):
-        """The asteroid a bullet passes through this step (in the asteroid's own frame)."""
-        for a in self.asteroids:
-            path, rel = (vel - a.vel) * dt, a.pos - pos
-            t = max(0.0, min(1.0, float(rel @ path) / max(float(path @ path), 1e-9)))
-            if np.hypot(*(rel - t * path)) < a.radius:
-                return a
-
-    def shatter(self, a, push):
+    def shatter(self, a, push, scores=True):
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
-        self.score += 10
+        self.score += 10 if scores else 0
         if a.radius > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
             for s in (-1, 1):

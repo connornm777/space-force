@@ -6,6 +6,7 @@ import numpy as np
 import pygame
 
 import radar
+import weapons
 from parts import draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT, World
@@ -13,7 +14,7 @@ from world import DT, World
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 WARPS = [1, 2, 4, 8]
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
-HELP = [("Left / Right", "turn with the command module"), ("Your own keys", "listed bottom left"),
+HELP = [("Left / Right", "turn with the command module"), ("Left mouse", "fire lasers at the pointer"), ("Your own keys", "listed bottom left"),
         ("R", "radar pulse, unless you gave it another key"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
@@ -45,7 +46,7 @@ class Flight:
 
     def restart(self):
         self.world = World(self.parts_factory(), self.start)
-        self.held = set()
+        self.held, self.trigger = set(), False
         self.zoom, self.map_zoom, self.shown_zoom = 14.0, 0.12, 14.0
         self.map, self.pan = False, np.zeros(2)
         self.warp, self.clock = 1, 0.0
@@ -77,6 +78,11 @@ class Flight:
             self.held.discard(pygame.key.name(e.key))
         elif e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
+            self.trigger = False
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
+            self.trigger = True
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+            self.trigger = False
         elif e.type == pygame.MOUSEWHEEL:
             if self.map:
                 self.map_zoom = max(0.004, min(3.0, self.map_zoom * 1.2 ** e.y))
@@ -95,7 +101,7 @@ class Flight:
         while self.clock >= DT * 0.99:
             self.clock -= DT
             for _ in range(self.warp):
-                self.world.hold(self.held, turn)
+                self.world.hold(self.held, turn, self.pointer(), self.trigger)
                 self.world.step()
         for event in self.world.events:
             self.messages.append((event, 3.0))
@@ -115,6 +121,13 @@ class Flight:
     def px(self, p):
         return (self.mid[0] + (p[0] - self.eye[0]) * self.shown_zoom,
                 self.mid[1] - (p[1] - self.eye[1]) * self.shown_zoom)
+
+    def pointer(self):
+        """The point in the world under the mouse, moving with the ship."""
+        x, y = pygame.mouse.get_pos()
+        w, h = pygame.display.get_surface().get_size()
+        eye = (self.world.player.pos if self.world.player else self.cam) + self.pan
+        return eye + np.array([x - w / 2, h / 2 - y]) / self.shown_zoom
 
     def visible(self, p, radius):
         x, y = self.px(p)
@@ -149,8 +162,21 @@ class Flight:
         for a in self.world.asteroids:
             if self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
-        for pos, _, _ in self.world.bullets:
-            pygame.draw.circle(surf, (255, 240, 130), self.px(pos), max(1, 0.15 * self.shown_zoom))
+        for f in self.world.fields:
+            fade = 1 - f["radius"] / weapons.FIELD_RANGE
+            for k in range(3):         # a soft edge
+                r = (f["radius"] - k * 1.5) * self.shown_zoom
+                if 1 < r < 5000:
+                    pygame.draw.circle(surf, tuple(int(c * fade / (k + 1)) for c in (90, 210, 255)), self.px(f["origin"]), r, 2)
+        for b in self.world.bullets:
+            pygame.draw.circle(surf, (255, 110, 90) if b.hostile else (255, 240, 130), self.px(b.pos),
+                               max(1, 0.15 * self.shown_zoom))
+        for start, end, hostile in self.world.beams:
+            a, b = self.px(start), self.px(end)
+            if max(map(abs, a + b)) < 20000:
+                pygame.draw.line(surf, (160, 30, 40) if hostile else (40, 130, 70), a, b, 4)
+                pygame.draw.line(surf, (255, 170, 160) if hostile else (190, 255, 200), a, b, 1)
+                pygame.draw.circle(surf, INK, b, random.uniform(1, 4))
         for craft in self.world.crafts:
             if self.visible(craft.pos, craft.radius + 3):
                 self.draw_craft(surf, craft)
@@ -271,6 +297,8 @@ class Flight:
         b = self.world.nearest_body(a.pos)
         glow = b.clock(math.hypot(*(a.pos - b.pos)))     # light climbing out of a hole reddens and dims
         color = (int(a.shade * glow ** 0.5), int(a.shade * glow ** 1.5), int(a.shade * 0.95 * glow ** 2))
+        heat = min(1.0, a.heat)
+        color = tuple(int(c + (hot - c) * heat) for c, hot in zip(color, (255, 110, 40)))
         pygame.draw.polygon(surf, color, pts)
         pygame.draw.polygon(surf, tuple(int(c * 0.6) for c in color), pts, 2)
 
@@ -280,6 +308,8 @@ class Flight:
             if craft is self.world.player:
                 c, s = math.cos(craft.angle), math.sin(craft.angle)
                 pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 11), (-6, -7), (6, -7))])
+            elif craft.command:
+                pygame.draw.circle(surf, BAD, (x, y), 5)
             else:
                 pygame.draw.circle(surf, DIM, (x, y), 2)
             return
@@ -287,8 +317,16 @@ class Flight:
         for p, centre in zip(craft.parts, craft.world_parts()):
             up = R @ np.array(p.facing, float) * z
             cx, cy = self.px(centre)
-            flame = random.uniform(0.7, 1.2) * (0.6 if p.kind == "rcs" else 1.6) if p.firing else 0
+            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
+            if p.kind == "laser":
+                aim = up / z if craft.aim is None else craft.aim - centre
+                aim = aim / max(math.hypot(*aim), 1e-6) * 0.55 * z
+                pygame.draw.line(surf, INK, (cx, cy), (cx + aim[0], cy - aim[1]), max(2, int(z * 0.14)))
+            if p.damage > 0.05:
+                pygame.draw.circle(surf, (255, 90, 50), (cx, cy), max(1, 0.4 * z * min(1, p.damage)), max(1, int(z * 0.08)))
+            if p.kind == "command" and craft is not self.world.player:
+                pygame.draw.circle(surf, BAD, (cx, cy), 0.75 * z, max(1, int(z * 0.1)))
         spots = craft.world_parts()
         for (a, b), load in zip(craft.joints, craft.stress):
             if load > 0.4:       # show welds that are working hard
@@ -314,12 +352,12 @@ class Flight:
             return size + rel[0], size - rel[1]
         for pulse in scan.pulses:
             pygame.draw.circle(dial, (70, 200, 140), spot(pulse["origin"]), max(1, pulse["radius"] * scale), 1)
-        for pos, extent, age in scan.blips:
+        for pos, extent, age, ship in scan.blips:
             x, y = spot(pos)
             if math.hypot(x - size, y - size) < size - 2:
                 fade = 1 - age / radar.BLIP_LIFE
-                pygame.draw.circle(dial, (int(90 + 90 * fade), 255, int(140 + 60 * fade), int(255 * fade)), (x, y),
-                                   1.5 if extent == 0 else 2 + extent * 0.25)
+                color = (255, 100, 80) if ship else (int(90 + 90 * fade), 255, int(140 + 60 * fade))
+                pygame.draw.circle(dial, (*color, int(255 * fade)), (x, y), 1.5 if extent == 0 else 2 + extent * 0.25)
         craft = self.world.player
         if craft:
             up = craft.rotation() @ np.array([0.0, 1.0])
@@ -346,14 +384,19 @@ class Flight:
             self.bar(surf, "Fuel", fuel, 60, (245, 200, 80) if fuel > 0.2 else BAD)
             peak = craft.stress.max() if len(craft.stress) else 0
             self.bar(surf, "Stress", peak, 80, load_color(peak))
-            if craft.landed and fuel < 0.999 and np.hypot(*craft.vel) < 1:
-                text(surf, "Landed, refuelling", (16, 100), WARN)
+            y = 100
+            if craft.batteries:
+                level = craft.charge() / sum(p.type.charge for p in craft.batteries)
+                self.bar(surf, "Battery", level, y, (120, 230, 150) if level > 0.2 else BAD)
+                y += 20
+            if craft.landed and np.hypot(*craft.vel) < 1:
+                text(surf, "Landed: refuelling, charging, repairing", (16, y), WARN)
             if b.hole:
-                text(surf, f"Horizon radius {b.radius:.1f}", (16, 102), INK)
+                text(surf, f"Horizon radius {b.radius:.1f}", (16, y + 2), INK)
                 rate = b.clock(dist)
-                text(surf, f"Your clock runs at {rate * 100:.0f}%", (16, 122), WARN if rate < 0.8 else INK)
+                text(surf, f"Your clock runs at {rate * 100:.0f}%", (16, y + 22), WARN if rate < 0.8 else INK)
                 if dist < 3 * b.radius:
-                    text(surf, "No stable orbit this close", (16, 142), BAD)
+                    text(surf, "No stable orbit this close", (16, y + 42), BAD)
             groups = {}
             for p in craft.parts:
                 for k in p.keys:
