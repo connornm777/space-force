@@ -6,6 +6,7 @@ import numpy as np
 import pygame
 
 import missiles
+import missions
 import radar
 import sound
 import weapons
@@ -62,7 +63,7 @@ class Flight:
         self.warp, self.clock = 1, 0.0
         self.cam = self.world.player.pos.copy()
         self.messages, self.path, self.path_age = [], ([], None), 99
-        self.help = False
+        self.help = self.recorded = False          # recorded: this flight's mission is saved as done
 
     # ------------------------------------------------------------ input
 
@@ -139,6 +140,10 @@ class Flight:
             for _ in range(self.warp):
                 self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None)
                 self.world.step()
+        run = self.world.mission
+        if run and run.done and not self.recorded:
+            self.recorded = True
+            missions.complete(run.mission)
         for event in self.world.events:
             self.messages.append((event, 3.0))
         self.world.events.clear()
@@ -333,7 +338,7 @@ class Flight:
 
     def draw_missile(self, surf, m):
         """The missile and the curve it would fall along if it stopped burning now."""
-        guided = m.target is not None and m.fuel > 0
+        guided = m.target is not None and m.fuel > 0 and not m.hostile
         points, _ = self.world.predict(m, 60 if guided else 0, longest=0.2)
         dots = [self.px(p) for p in [m.pos, *points]]
         for a, b in zip(dots, dots[1:]):
@@ -347,7 +352,7 @@ class Flight:
         if m.burning:
             f = random.uniform(1.8, 3.0)
             pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
-        pygame.draw.polygon(surf, WARN if guided else INK,
+        pygame.draw.polygon(surf, BAD if m.hostile else WARN if guided else INK,
                             [(x + c, y - s), (x - c - s * 0.4, y + s - c * 0.4), (x - c + s * 0.4, y + s + c * 0.4)])
 
     def draw_targeting(self, surf):
@@ -464,7 +469,7 @@ class Flight:
                 c, s = math.cos(craft.angle), math.sin(craft.angle)
                 pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 11), (-6, -7), (6, -7))])
             elif craft.command:
-                pygame.draw.circle(surf, BAD, (x, y), 5)
+                pygame.draw.circle(surf, BAD, (x, y), max(5, 0.6 * craft.radius * self.shown_zoom))
             else:
                 pygame.draw.circle(surf, DIM, (x, y), 2)
             return
@@ -521,6 +526,31 @@ class Flight:
             pygame.draw.line(dial, INK, (size, size), (size + up[0] * 9, size - up[1] * 9), 2)
             pygame.draw.circle(dial, INK, (size, size), 2)
         surf.blit(dial, (cx - size, cy - size))
+
+    def draw_mission(self, surf, run):
+        """The current goal at top right, an arrow towards it, and the mothership's hull."""
+        w, h = self.size
+        text(surf, run.mission.name, (w - 16, 88), WARN, 22, "topright")
+        craft = self.world.player
+        if run.done:
+            text(surf, "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
+            text(surf, "Esc for the hangar and the next mission, or fly on", (w / 2, h * 0.27 + 38), INK, 24, "center")
+            return
+        text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
+        if self.world.boss:
+            pygame.draw.rect(surf, (40, 46, 62), (w - 236, 134, 220, 10))
+            pygame.draw.rect(surf, BAD, (w - 236, 134, int(220 * self.world.boss.hull(self.world)), 10))
+            text(surf, "Force field up" if self.world.boss.shielded else "Force field down", (w - 16, 150), DIM, 18, "topright")
+        place = run.goal.target(self.world) if run.goal.target and craft else None
+        if place is not None:
+            x, y = self.px(place)
+            if not (0 < x < w and 0 < y < h):
+                rel = place - craft.pos
+                dist = math.hypot(*rel)
+                ux, uy = rel[0] / dist, -rel[1] / dist
+                cx, cy = w / 2 + ux * h * 0.36, h / 2 + uy * h * 0.36
+                pygame.draw.polygon(surf, WARN, [(cx + ux * 16, cy + uy * 16), (cx - uy * 8, cy + ux * 8), (cx + uy * 8, cy - ux * 8)])
+                text(surf, f"{dist:,.0f}", (cx - ux * 22, cy - uy * 22), WARN, 18, "center")
 
     def draw_hud(self, surf):
         w, h = self.size
@@ -589,6 +619,8 @@ class Flight:
         else:
             text(surf, "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
             text(surf, "Backspace to fly again, Esc for the hangar", (w / 2, h / 2 - 20), INK, 26, "center")
+        if self.world.mission:
+            self.draw_mission(surf, self.world.mission)
         for i, (m, _) in enumerate(self.messages):
             text(surf, m, (w / 2, 20 + 24 * i), WARN, 24, "midtop")
         if self.map:

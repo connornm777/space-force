@@ -23,12 +23,14 @@ DRIFT_GAIN = 4.0                    # how much more it cares about aiming true t
 FUSE = 3.5                          # goes off when passing this close to its target
 LIFE = 30.0
 BLAST_RADIUS, BLAST_DAMAGE, BLAST_PUSH = 9.0, 3.0, 40.0
+HOSTILE_BLAST = 0.3                 # hostile missiles do this much of the damage
 
 
 class Missile:
-    def __init__(self, pos, vel, angle, target):
+    def __init__(self, pos, vel, angle, target, hostile=False):
         self.pos, self.vel, self.angle = pos, vel, angle
         self.target = target        # a Contact of its own, or None once it has lost it
+        self.hostile = hostile
         self.fuel, self.age = BURN_TIME, 0.0
         self.burning, self.health = False, HEALTH
 
@@ -76,20 +78,25 @@ def release(world, targeting):
         world.noise("deny", craft.pos)
         return
     i = min(ready, key=lambda i: craft.parts[i].cooldown)      # take turns between launchers
+    craft.parts[i].cooldown = RELOAD
+    launch(world, craft, i, Contact(targeting.track.thing))
+
+
+def launch(world, craft, i, target, hostile=False):
+    """Send a missile out of launcher i."""
     part = craft.parts[i]
-    part.cooldown = RELOAD
     aim = craft.rotation() @ np.array(part.facing, float)
     pos = craft.world_parts()[i] + aim * 0.8
     world.noise("missile", pos)
     world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED,
-                                  math.atan2(aim[1], aim[0]), Contact(targeting.track.thing)))
+                                  math.atan2(aim[1], aim[0]), target, hostile))
 
 
 def update_target(world, m, dt):
     """Follow the target's predicted orbit, corrected by anything that can see it."""
     world.coast(m.target, dt)
     m.target.age += dt
-    tracked = id(m.target.token) in world.radar.tracks
+    tracked = m.hostile or id(m.target.token) in world.radar.tracks      # hostiles always know where you are
     for thing in world.asteroids + world.crafts:
         if token(thing) is m.target.token:
             if tracked or math.hypot(*(thing.pos - m.pos)) < SEEKER_RANGE:
@@ -138,7 +145,7 @@ def move(world, dt):
             world.missiles.remove(m)
         elif inside or m.age > LIFE or m.health <= 0 or struck(world, m, before, dt) or fused(m, before, dt):
             world.missiles.remove(m)
-            blast(world, m.pos, m.vel)
+            blast(world, m.pos, m.vel, HOSTILE_BLAST if m.hostile else 1.0)
 
 
 def fused(m, before, dt):
@@ -164,7 +171,7 @@ def struck(world, m, before, dt):
             m.pos = before + path * t[hits].min()
             return True
     for craft in world.crafts:
-        if not may_hit(craft, world, False) or math.hypot(*(craft.pos - before)) > craft.radius + 20:
+        if not may_hit(craft, world, m.hostile) or math.hypot(*(craft.pos - before)) > craft.radius + 20:
             continue
         near, t = closest(craft.world_parts() - before, path - craft.vel * dt)
         hits = near < PART_RADIUS + 0.4
@@ -174,7 +181,7 @@ def struck(world, m, before, dt):
     return False
 
 
-def blast(world, pos, vel):
+def blast(world, pos, vel, power=1.0):
     """An explosion hurts and pushes everything close by, including the ship that fired it."""
     world.blasts.append([pos, 0.0])
     world.noise("boom", pos)
@@ -193,7 +200,7 @@ def blast(world, pos, vel):
             if dist < BLAST_RADIUS:
                 force = 1 - dist / BLAST_RADIUS
                 craft.hit(i, away / max(dist, 0.1) * BLAST_PUSH * force / len(craft.parts))
-                wounded.append((craft.parts[i], BLAST_DAMAGE * force))
+                wounded.append((craft.parts[i], BLAST_DAMAGE * power * force))
     for part, amount in wounded:       # ships may come apart as we go
         for craft in world.crafts:
             if part in craft.parts:

@@ -145,7 +145,8 @@ def shine(world, craft, i, dt):
         if other is not craft and may_hit(other, world, hostile):
             targets += [((other, j), centre, 0.5) for j, centre in enumerate(other.world_parts())]
 
-    targets += [(m, m.pos, MISSILE_SIZE) for m in world.missiles if m.age > MISSILE_SAFE]
+    targets += [(m, m.pos, MISSILE_SIZE) for m in world.missiles
+                if m.age > MISSILE_SAFE and not (hostile and m.hostile)]
 
     # where each stretch of the beam enters each target
     begin, along = points[:-1], np.diff(points, axis=0)
@@ -195,7 +196,7 @@ def move_bullets(world, dt):
         if m.age > MISSILE_SAFE:
             near, _ = closest(m.pos - pos, (vel - m.vel) * dt)
             for k in np.flatnonzero(near < MISSILE_SIZE):
-                if k not in spent:
+                if k not in spent and not (world.bullets[k].hostile and m.hostile):
                     spent.add(k)
                     m.health -= BULLET_DAMAGE
     for craft in list(world.crafts):

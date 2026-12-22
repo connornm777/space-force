@@ -1,0 +1,162 @@
+"""Missions: a starting point and a list of goals to reach one after the other."""
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import hostiles
+import parts
+from craft import perp
+from mothership import Mothership
+
+DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
+STAND_TIME = 1.5                     # seconds a ship has to rest on the ground to have landed
+
+
+@dataclass(eq=False)
+class Goal:
+    text: object                     # function of the world: what to do, with progress
+    reached: object                  # function of the world
+    target: object = None            # function of the world: a place to point the pilot to, or None
+
+
+@dataclass(eq=False)
+class Mission:
+    key: str
+    name: str
+    brief: str
+    start: str                       # "pad", "orbit" or "hole", as in free flight
+    goals: list
+    setup: object = None             # function of the world, to change the starting point
+    update: object = None            # function of the world, called every step
+    ships: list = field(default_factory=list)
+
+
+class Run:
+    """A mission being flown."""
+
+    def __init__(self, mission, world):
+        self.mission, self.stage, self.wait = mission, 0, 0.0
+        self.rested = 0.0            # seconds spent standing on the ground
+        world.hostile_wait = math.inf
+        if mission.setup:
+            mission.setup(world)
+
+    @property
+    def done(self):
+        return self.stage >= len(self.mission.goals)
+
+    @property
+    def goal(self):
+        return None if self.done else self.mission.goals[self.stage]
+
+    def update(self, world, dt):
+        self.wait -= dt
+        craft = world.player
+        resting = craft and craft.landed and math.hypot(*craft.vel) < 1
+        self.rested = self.rested + dt if resting else 0.0
+        if self.mission.update:
+            self.mission.update(world)
+        if craft and not self.done and self.goal.reached(world):
+            self.stage += 1
+            world.noise("success" if self.done else "goal", craft.pos)
+            if not self.done:
+                world.events.append("Goal reached")
+
+
+# ------------------------------------------------------------ building blocks
+
+def body(world, name):
+    return next(b for b in world.bodies if b.name == name)
+
+
+def distance(world, b):
+    return math.hypot(*(world.player.pos - b.pos)) if world.player else math.inf
+
+
+def landed_on(name):
+    return lambda w: w.mission.rested > STAND_TIME and w.nearest_body(w.player.pos).name == name
+
+
+def orbit(name, radius, angle=math.pi / 2):
+    """Start in a circular orbit around a body."""
+    def setup(world):
+        b, out = body(world, name), np.array([math.cos(angle), math.sin(angle)])
+        world.player.pos = b.pos + out * radius
+        world.player.vel = -perp(out) * b.orbit_speed(radius)
+    return setup
+
+
+def land(name, text):
+    return Goal(lambda w: text, landed_on(name), lambda w: body(w, name).pos)
+
+
+# ------------------------------------------------------------ the missions
+
+def send_ambush(world):
+    """One raider first, then two ships at once."""
+    if world.player is None or world.kills >= 3 or hostiles.enemies(world):
+        world.mission.wait = 5.0
+    elif world.mission.wait <= 0:
+        wave = ["raider"] if world.kills == 0 else ["raider", "gunboat"][:3 - world.kills]
+        for name in wave:
+            hostiles.spawn(world, name)
+
+
+def meet_mothership(world):
+    orbit("Rust", 1500, 0.9)(world)
+    world.boss = Mothership(world, body(world, "Rust"), 1500, 0.9 - 0.33)
+
+
+def boss_place(world):
+    craft = world.boss.craft(world)
+    return craft and craft.pos
+
+
+MISSIONS = [
+    Mission("pebble", "Touchdown", "You are in orbit around Pebble, a small moon. Slow down, drop, and land "
+            "gently on your tail.", "orbit",
+            [land("Pebble", "Land on Pebble")], orbit("Pebble", 400), ships=["scout"]),
+    Mission("belt", "Rock breaker", "Clear a path through the asteroid belt around Home. Watch your ammo.", "orbit",
+            [Goal(lambda w: f"Break asteroids: {min(w.broken, 25)} of 25", lambda w: w.broken >= 25)],
+            orbit("Home", 1450), ships=["scout", "corsair"]),
+    Mission("jump", "The long jump", "Lift off from Home, fly to Pebble and land there. The dashed line shows where "
+            "you are heading, and the map helps.", "pad",
+            [Goal(lambda w: "Lift off and climb 200 above Home",
+                  lambda w: distance(w, w.home) > w.home.radius + 200),
+             land("Pebble", "Land on Pebble")], ships=["two-stage", "heavy-lifter"]),
+    Mission("ambush", "Ambush", "Hostile ships know you are here. Find them with radar and destroy all three.", "orbit",
+            [Goal(lambda w: f"Destroy hostile ships: {min(w.kills, 3)} of 3", lambda w: w.kills >= 3)],
+            orbit("Home", 1450), send_ambush, ships=["corsair"]),
+    Mission("hole", "Event horizon", "Dive close to a black hole and come back out. It grows with everything "
+            "that falls in, so do not wait around.", "hole",
+            [Goal(lambda w: f"Get within 300 of the black hole's centre ({distance(w, w.bodies[0]):.0f} now)",
+                  lambda w: distance(w, w.bodies[0]) < 300, lambda w: w.bodies[0].pos),
+             Goal(lambda w: f"Escape to a distance of 650 ({distance(w, w.bodies[0]):.0f} now)",
+                  lambda w: distance(w, w.bodies[0]) > 650)], ships=["scout", "two-stage"]),
+    Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
+            "field generators at its edges, then break through to the command module.", "orbit",
+            [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],
+            meet_mothership, ships=["corsair"]),
+]
+
+
+def number(mission):
+    return MISSIONS.index(mission) + 1
+
+
+def after(mission):
+    """The next mission, or the same one if it is the last."""
+    return MISSIONS[min(number(mission), len(MISSIONS) - 1)]
+
+
+def completed():
+    try:
+        return set((parts.SAVE_DIR / DONE_FILE).read_text().split())
+    except OSError:
+        return set()
+
+
+def complete(mission):
+    parts.SAVE_DIR.mkdir(exist_ok=True)
+    (parts.SAVE_DIR / DONE_FILE).write_text("\n".join(sorted(completed() | {mission.key})) + "\n")

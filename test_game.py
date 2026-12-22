@@ -13,6 +13,7 @@ from flight import Flight
 from parts import Design, Part
 import hostiles
 import missiles
+import missions
 import radar
 import sound
 import weapons
@@ -701,7 +702,7 @@ def test_every_noise_the_world_makes_has_a_sound():
     import re
     from pathlib import Path
     made = set(sound.make_effects(np.random.default_rng(1)))
-    for file in ("world", "weapons", "missiles", "hostiles", "radar"):
+    for file in ("world", "weapons", "missiles", "missions", "mothership", "hostiles", "radar"):
         for call in re.findall(r"noise\((.*)", (Path(sound.__file__).parent / f"{file}.py").read_text()):
             if not call.startswith("self"):
                 assert set(re.findall(r'"([a-z-]+)"', call)) <= made, call
@@ -728,3 +729,129 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
     b = sound.Sound()
     assert b.muted and b.volume == pytest.approx(before - sound.STEP)
     assert "volume" not in Design.names()
+
+
+# ---------------------------------------------------------------- missions
+
+def mission(key, ship="scout"):
+    w = World(Design.load(ship).flight_parts(), next(m for m in missions.MISSIONS if m.key == key))
+    w.populate = lambda: None
+    return w
+
+
+def fly_down(w, seconds):
+    """A simple autopilot: stop the sideways speed, fall, then brake for a soft landing."""
+    for _ in range(int(seconds / DT)):
+        c = w.player
+        b = w.nearest_body(c.pos)
+        up = c.pos - b.pos
+        height = math.hypot(*up)
+        up = up / height
+        climb = float(c.vel @ up)
+        sideways = c.vel - climb * up
+        if math.hypot(*sideways) > 1 and height > b.radius + 60:
+            push, burn = -sideways, True
+        else:
+            push, burn = up * 10 - sideways, climb < -max(1.0, min(12.0, 0.2 * (height - b.radius - 4)))
+        off = (math.atan2(push[1], push[0]) - math.pi / 2 - c.angle + math.pi) % (2 * math.pi) - math.pi
+        w.hold({"w"} if burn and abs(off) < 0.2 and not c.landed else set(), max(-0.9, min(0.9, 1.5 * off)))
+        w.step()
+        if w.mission.done:
+            return
+
+
+def test_first_mission_is_landing_on_pebble():
+    w = mission("pebble")
+    parts = len(w.player.parts)
+    assert missions.MISSIONS[0].key == "pebble" and w.nearest_body(w.player.pos).name == "Pebble"
+    run(w, 5)
+    assert not w.mission.done
+    fly_down(w, 180)
+    assert w.mission.done and len(w.player.parts) == parts
+
+
+def test_landing_elsewhere_or_crashing_does_not_count():
+    w = mission("jump", "two-stage")
+    run(w, 4)
+    assert w.player.landed and w.mission.stage == 0        # still on the pad at Home
+    w.player.pos = w.player.pos + (0, 300.0)
+    w.step()
+    assert w.mission.stage == 1 and not w.mission.done
+
+
+def test_black_hole_dive_can_be_done():
+    """Slow down to dive, then burn forwards on the way out, with no more speed than the scout's fuel gives."""
+    w = World(Design.load("scout").flight_parts(), next(m for m in missions.MISSIONS if m.key == "hole"))
+    w.player.vel = w.player.vel * 0.8
+    burnt = 0.0
+    for _ in range(int(90 / DT)):
+        w.step()
+        if w.mission.done:
+            break
+        if w.mission.stage == 1:
+            w.player.vel = w.player.vel * (1 + 14 * DT / np.hypot(*w.player.vel))
+            burnt += 14 * DT
+    assert w.mission.done and burnt < 200
+
+
+def test_ambush_sends_three_ships_in_all(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = mission("ambush")
+    seen = set()
+    for _ in range(int(40 / DT)):
+        w.step()
+        for foe in hostiles.enemies(w):
+            if w.time % 6 < DT:
+                w.hurt(foe, foe.parts.index(foe.command), 9)
+            seen.add(id(foe.command))
+    assert w.mission.done and w.kills == 3 == len(seen)
+
+
+def test_mothership_fights_holds_its_orbit_and_dies_with_its_core():
+    random.seed(1)
+    w = mission("mothership", "corsair")
+    boss = w.boss.craft(w)
+    height = np.hypot(*(boss.pos - w.boss.body.pos))
+    launched = False
+    for _ in range(int(20 / DT)):
+        w.step()
+        launched |= any(m.hostile for m in w.missiles)
+    boss = w.boss.craft(w)
+    assert launched and np.hypot(*(boss.pos - w.boss.body.pos)) == pytest.approx(height, rel=0.02)
+    assert boss.field_hits is not None and w.boss.hull(w) == 1
+    w.hurt(boss, boss.parts.index(w.boss.core), 99)
+    run(w, 1)
+    assert len(w.crafts) > 2                                 # breaking up
+    run(w, 3)
+    assert w.mission.done and w.boss.hull(w) == 0 and w.score >= 1000
+
+
+def test_hostile_missile_homes_on_the_player_and_can_be_shot():
+    for shoot in (False, True):
+        w = armed(Part("gun", 0, 1, keys=["f"]), Part("tank", 1, 0))
+        foe = Craft([Part("command", 0, 0), Part("missile", 0, 1)], w.player.pos + (250.0, 0))
+        w.crafts.append(foe)
+        w.hostile_wait = math.inf
+        missiles.launch(w, foe, 1, radar.Contact(w.player), hostile=True)
+        m = w.missiles[0]
+        hurt = False
+        for _ in range(600):
+            gap = m.pos - w.player.pos
+            lead = (m.vel - w.player.vel) * np.hypot(*gap) / weapons.BULLET_SPEED
+            w.hold(set(), None, m.pos + lead, "f" if shoot and np.hypot(*gap) < 120 else None)
+            w.step()
+            hurt |= w.player is None or len(w.player.parts) < 4 or any(p.damage for p in w.player.parts)
+            if m not in w.missiles or w.player is None:
+                break
+        assert m not in w.missiles and hurt == (not shoot)
+
+
+def test_completed_missions_are_remembered_and_lead_to_the_next(tmp_path, monkeypatch):
+    monkeypatch.setattr("parts.SAVE_DIR", tmp_path)
+    assert missions.completed() == set()
+    first = missions.MISSIONS[0]
+    missions.complete(first)
+    missions.complete(first)
+    assert missions.completed() == {"pebble"}
+    assert missions.after(first) is missions.MISSIONS[1] and missions.after(missions.MISSIONS[-1]) is missions.MISSIONS[-1]
+    assert "missions" not in Design.names()

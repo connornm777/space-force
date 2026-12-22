@@ -70,6 +70,15 @@ missiles that get close, so distract them or send several. The blast also hurts 
 from a planet, two at most. Radar marks them in red. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
+**Missions.** Open the list above the launch button. There are six, from landing on
+Pebble to destroying the mothership, in any order. The goal is at top right, and an
+arrow points to it. Finished missions are kept in `saves/`.
+
+**The mothership.** It fires guns and lasers, launches homing missiles you can shoot
+down, and sends out raiders. Its force field turns away shots that are not aimed at its
+middle, but not lasers or missiles, and goes down once both generators at its edges are gone. Everything it
+fires can be shot off. It dies with the command module at its centre.
+
 **Black hole level.** Choose it above the launch button. Falling asteroids make
 the hole heavier and its horizon wider, so shooting them down slows its growth.
 Close in there are no stable orbits, long ships are pulled apart, starlight
@@ -87,5 +96,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `missiles.py` | Missile lock, homing and explosions |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
+| `missions.py` | The missions and their goals |
+| `mothership.py` | The mothership boss |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |
