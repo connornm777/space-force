@@ -11,13 +11,12 @@ import math
 
 import numpy as np
 
-from parts import EXHAUST_SPEED
+from parts import EXHAUST_SPEED, ION_POWER
 
 GYRO_TORQUE, GYRO_SPEED = 90.0, 2.0   # the gyro will not spin the ship faster than this
 MAX_TENSION, MAX_COMPRESSION, MAX_SHEAR, MAX_BEND = 800.0, 1200.0, 450.0, 320.0
 CONTACT_TIME = 0.05        # seconds over which a collision is spread
 SEPARATOR_KICK = 12.0      # impulse
-GUN_KICK, GUN_DELAY = 1.0, 0.2
 GROUND_OMEGA = 8.0        # stiffness of ground contact
 GROUND_FRICTION = 0.8
 
@@ -68,6 +67,7 @@ class Craft:
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
         self.turn = 0          # pilot input: +1 left, -1 right
+        self.aim, self.trigger = None, False   # where lasers point, and the mouse button
         self.landed = False
         self.age = 0.0
         self.xy = np.array([(p.x, p.y) for p in parts], float)
@@ -111,6 +111,8 @@ class Craft:
             if p.kind == "tank":
                 self.tanks.setdefault(self.fuel_group[i], []).append(p)
 
+        self.batteries = [p for p in self.parts if p.type.charge]
+
         m = len(self.joints)
         self.stress = np.zeros(m)
         if not m:
@@ -147,6 +149,28 @@ class Craft:
     def velocity_at(self, points):
         return self.vel + self.spin * perp(points - self.pos)
 
+    # ------------------------------------------------------------ battery power
+
+    def charge(self):
+        return sum(p.charge for p in self.batteries)
+
+    def draw_power(self, amount):
+        """Use battery charge. Returns the share of the request that was available."""
+        have = self.charge()
+        if amount <= 0 or have <= 1e-6:
+            return float(have > 1e-6)
+        share = min(1.0, amount / have)
+        for p in self.batteries:
+            p.charge -= p.charge * share
+        return min(1.0, have / amount)
+
+    def recharge(self, amount):
+        room = sum(p.type.charge - p.charge for p in self.batteries)
+        if room > 0:
+            share = min(1.0, amount / room)
+            for p in self.batteries:
+                p.charge += (p.type.charge - p.charge) * share
+
     # ------------------------------------------------------------ forces
 
     def engine_forces(self, dt):
@@ -155,6 +179,11 @@ class Craft:
         for i, p in enumerate(self.parts):
             p.firing = False
             if not (p.on and p.type.thrust) or self.blocked[i]:
+                continue
+            if p.kind == "ion":
+                share = self.draw_power(ION_POWER * dt)
+                p.firing = share > 0
+                F[i] = np.array(p.facing) * p.type.thrust * share
                 continue
             need, share = p.type.thrust / EXHAUST_SPEED * dt, 1.0
             tanks = [p] if p.kind == "booster" else self.tanks.get(self.fuel_group[i], [])

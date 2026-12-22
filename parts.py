@@ -5,6 +5,7 @@ the part points: 0 up, 1 right, 2 down, 3 left. Touching parts are welded.
 """
 import copy
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,8 +14,11 @@ import pygame
 DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
 EXHAUST_SPEED = 400.0          # thrust = exhaust speed * fuel burned per second
 
+ION_POWER = 8.0                # battery charge an ion thruster uses per second
+
 ROOT = Path(__file__).parent
 DESIGN_DIR = ROOT / "designs"  # designs that ship with the game
+ENEMY_DIR = DESIGN_DIR / "enemies"
 SAVE_DIR = ROOT / "saves"      # the player's own designs
 
 
@@ -26,6 +30,8 @@ class PartType:
     mass: float            # without fuel
     fuel: float = 0.0
     thrust: float = 0.0
+    charge: float = 0.0    # battery capacity
+    needs_power: bool = False
     strength: float = 1.0  # how strong its welds are
     crush: float = 1500.0  # direct hit force that destroys it
     key: str = ""          # key given to a newly placed part
@@ -42,14 +48,22 @@ PART_TYPES = {
                     (90, 160, 200), 0.3, thrust=30),
     "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
                         (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
+    "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel.",
+                    (100, 120, 190), 0.6, thrust=45, needs_power=True, key="i"),
+    "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
+                        (70, 150, 95), 0.8, charge=100),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
                           (70, 74, 84), 0.3, strength=0.6, key="x"),
     "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
-    "gun": PartType("Gun", "Breaks up asteroids. Kicks back a little.",
+    "gun": PartType("Gun", "Breaks up asteroids. Kicks back when it fires.",
                     (150, 90, 170), 0.6, key="f"),
+    "laser": PartType("Laser", "Follows the mouse. Hold the left button or its key. Big asteroids take longer to split.",
+                      (185, 70, 80), 0.7, needs_power=True, key="l"),
+    "field": PartType("Force field", "Sends out a pulse that gently pushes everything away, bullets too.",
+                      (70, 170, 180), 1.0, needs_power=True, key="g"),
 }
 
 
@@ -63,6 +77,8 @@ class Part:
     toggle: bool = False   # press on / press off, instead of hold
     # flight state
     fuel: float = -1.0
+    charge: float = -1.0
+    damage: float = 0.0    # destroyed at 1
     on: bool = False
     firing: bool = False
     used: bool = False
@@ -71,6 +87,8 @@ class Part:
     def __post_init__(self):
         if self.fuel < 0:
             self.fuel = self.type.fuel
+        if self.charge < 0:
+            self.charge = self.type.charge
 
     @property
     def type(self):
@@ -143,8 +161,8 @@ class Design:
         (SAVE_DIR / f"{self.name}.json").write_text(text)
 
     @classmethod
-    def load(cls, name):
-        path = SAVE_DIR / f"{name}.json"
+    def load(cls, name, folder=None):
+        path = (folder or SAVE_DIR) / f"{name}.json"
         if not path.exists():
             path = DESIGN_DIR / f"{name}.json"
         return cls(name, [Part(**row) for row in json.loads(path.read_text())])
@@ -172,9 +190,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
     c, dark, light = part.type.color, _shade(part.type.color, 0.6), _shade(part.type.color, 1.25)
     k = part.kind
     if flame > 0:
-        w = 0.17 if k == "rcs" else 0.32
-        poly((255, 150, 40), (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
-        poly((255, 240, 170), (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
+        w = 0.17 if k in ("rcs", "ion") else 0.32
+        outer, inner = ((70, 120, 255), (190, 225, 255)) if k == "ion" else ((255, 150, 40), (255, 240, 170))
+        poly(outer, (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
+        poly(inner, (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
     if k == "command":
         poly(c, (-0.5, -0.5), (0.5, -0.5), (0.42, 0.1), (0.16, 0.5), (-0.16, 0.5), (-0.42, 0.1))
         poly((60, 150, 220), (-0.22, 0.0), (0.22, 0.0), (0.1, 0.33), (-0.1, 0.33))
@@ -208,6 +227,25 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(c, -0.5, -0.5, 0.5, 0.5)
         box(dark, -0.36, -0.36, 0.36, 0.36)
         box(light, -0.24, -0.24, 0.24, 0.24)
+    elif k == "ion":
+        box(dark, -0.35, 0.05, 0.35, 0.5)
+        poly(c, (-0.3, 0.05), (0.3, 0.05), (0.3, -0.5), (-0.3, -0.5))
+        for y in (-0.38, -0.2, -0.02):
+            box((120, 190, 255), -0.3, y, 0.3, y + 0.07)
+    elif k == "battery":
+        box(c, -0.42, -0.5, 0.42, 0.42)
+        box(light, -0.16, 0.42, 0.16, 0.5)
+        box(dark, -0.28, -0.38, 0.28, 0.3)
+        box((130, 240, 150), -0.28, -0.38, 0.28, -0.38 + 0.68 * part.charge / part.type.charge)
+    elif k == "laser":
+        box(dark, -0.45, -0.5, 0.45, -0.1)
+        pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
+    elif k == "field":
+        box(dark, -0.45, -0.5, 0.45, 0.5)
+        size = math.dist(to_screen(0, 0), to_screen(0.4, 0))
+        pygame.draw.circle(surf, c, to_screen(0, 0), max(2, size))
+        pygame.draw.circle(surf, dark, to_screen(0, 0), max(1, size * 0.6))
+        pygame.draw.circle(surf, light, to_screen(0, 0), max(1, size * 0.3))
     elif k == "gun":
         box(c, -0.4, -0.5, 0.4, 0.05)
         box(light, -0.1, 0.0, 0.1, 0.5)

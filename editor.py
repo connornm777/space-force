@@ -31,6 +31,7 @@ class Editor:
         self.capture = self.typing = False  # waiting for a key to bind / a name
         self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
         self.cell, self.view = 36.0, [0.0, -3.0]
+        self.scroll = 0                    # first ship shown in the list
         self.note = ""
         self.open("scout")
 
@@ -167,7 +168,10 @@ class Editor:
                 elif self.drag == "erase" and cell in self.design.parts:
                     self.erase(*cell)
         elif e.type == pygame.MOUSEWHEEL:
-            self.cell = max(14, min(70, self.cell * 1.1 ** e.y))
+            if pygame.mouse.get_pos()[0] < LEFT:
+                self.scroll = max(0, min(len(self.names) - 1, self.scroll - e.y))
+            else:
+                self.cell = max(14, min(70, self.cell * 1.1 ** e.y))
 
     def key_down(self, e):
         name = pygame.key.name(e.key)
@@ -318,12 +322,12 @@ class Editor:
         for kind, t in PART_TYPES.items():
             if kind == "command":
                 continue
-            y += 36
-            r = self.buttons.add(surf, (12, y, LEFT - 24, 32), f"       {t.name}",
+            y += 31
+            r = self.buttons.add(surf, (12, y, LEFT - 24, 28), f"       {t.name}",
                                  lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
                                  self.tool == kind, align="left")
             draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 24, self.rot if self.tool == kind else 0))
-        y += 42
+        y += 38
         half = (LEFT - 30) // 2
         self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
         self.buttons.add(surf, (18 + half, y, half, 30), "Mirror (M)", lambda: self.set("mirror", not self.mirror), self.mirror)
@@ -336,7 +340,7 @@ class Editor:
         y += 26
         self.buttons.add(surf, (12, y, half, 28), "New", self.new)
         self.buttons.add(surf, (18 + half, y, half, 28), "Save", self.save)
-        for name in self.names:
+        for name in self.names[self.scroll:]:
             y += 32
             if y > h - 32:
                 break
@@ -365,7 +369,9 @@ class Editor:
             text(surf, label, (x, y), DIM)
             text(surf, value, (x + wide, y), color, 20, "topright")
             y += 21
+        starved = any(p.type.needs_power for p in c.parts) and not c.batteries
         problems = [
+            (starved, "Needs a battery for its powered parts", WARN),
             (self.loose, f"{self.loose} loose part(s) will be left behind", BAD),
             (idle, f"{idle} part(s) have no key", WARN),
             (ratio <= 1 and self.start == "pad", "Too heavy to lift off, start in orbit", WARN),
@@ -425,7 +431,7 @@ class Editor:
                              lambda: self.set("capture", True), self.capture)
             self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
             y += 36
-            if any(p.kind in ("thruster", "rcs", "gun") for p in parts):
+            if any(p.kind in ("thruster", "rcs", "ion", "gun", "laser") for p in parts):
                 on = all(p.toggle for p in parts)
                 self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
                                  self.flip_toggle, on)

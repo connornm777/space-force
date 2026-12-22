@@ -25,8 +25,8 @@ def hides(body, a, b):
 class Radar:
     def __init__(self):
         self.pulses = []       # dicts: origin, radius, seen, surface
-        self.echoes = []       # [position, size, distance travelled so far]
-        self.blips = []        # [position, size, age]
+        self.echoes = []       # [position, size, distance travelled so far, is it a ship]
+        self.blips = []        # [position, size, age, is it a ship]
         self.wait = 0.0
 
     def ping(self, world):
@@ -49,23 +49,23 @@ class Radar:
                 if d < RANGE:
                     surface.append((d, p))
         surface.sort(key=lambda s: s[0])
-        self.pulses.append({"origin": origin, "radius": 0.0, "seen": set(), "surface": surface})
+        self.pulses.append({"origin": origin, "radius": 0.0, "seen": {}, "surface": surface})
 
     def update(self, world, dt):
         self.wait -= dt
         for pulse in self.pulses:
             pulse["radius"] += SPEED * dt
             while pulse["surface"] and pulse["surface"][0][0] <= pulse["radius"]:
-                self.echoes.append([pulse["surface"].pop(0)[1], 0.0, 0.0])
+                self.echoes.append([pulse["surface"].pop(0)[1], 0.0, 0.0, False])
             targets = [(a, a.radius) for a in world.asteroids]
             targets += [(c, c.radius) for c in world.crafts if c is not world.player]
             for thing, size in targets:
                 if id(thing) in pulse["seen"]:
                     continue
                 if math.hypot(*(thing.pos - pulse["origin"])) - size <= pulse["radius"]:
-                    pulse["seen"].add(id(thing))
+                    pulse["seen"][id(thing)] = thing
                     if not any(hides(b, pulse["origin"], thing.pos) for b in world.bodies):
-                        self.echoes.append([thing.pos.copy(), size, 0.0])
+                        self.echoes.append([thing.pos.copy(), size, 0.0, bool(getattr(thing, "command", None))])
         self.pulses = [p for p in self.pulses if p["radius"] < RANGE]
 
         for blip in self.blips:
@@ -77,7 +77,7 @@ class Radar:
         for echo in self.echoes:
             echo[2] += SPEED * dt
             if echo[2] >= math.hypot(*(echo[0] - world.player.pos)):
-                self.blips.append([echo[0], echo[1], 0.0])
+                self.blips.append([echo[0], echo[1], 0.0, echo[3]])
             else:
                 travelling.append(echo)
         self.echoes = travelling

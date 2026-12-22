@@ -1,11 +1,13 @@
 """Physics checks. Run with: python -m pytest"""
 import math
+import random
 
 import numpy as np
 import pytest
 
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from parts import Design, Part
+import hostiles
 import radar
 from world import DT, HOLE_GROWTH, Asteroid, World
 
@@ -20,6 +22,7 @@ def empty_space(craft):
     """A world with no gravity and nothing in it but this craft."""
     w = World(Design().flight_parts())
     w.gravity = lambda points: np.zeros_like(points)
+    w.hostile_wait = math.inf
     w.populate = lambda: None
     craft.pos = np.array([26000.0, 5000.0])
     w.crafts, w.player = [craft], craft
@@ -124,6 +127,7 @@ def test_turning_with_gyro_is_safe_and_stops():
 def test_orbit_start_stays_in_orbit():
     w = World(Design.load("scout").flight_parts(), "orbit")
     w.populate = lambda: None
+    w.hostile_wait = math.inf
     start = altitude(w)
     run(w, 60)
     assert altitude(w) == pytest.approx(start, rel=0.02)
@@ -143,6 +147,7 @@ def quiet_hole_level(name="scout"):
     w = World(Design.load(name).flight_parts(), "hole")
     w.populate = lambda: None
     w.asteroids = []
+    w.hostile_wait = math.inf
     return w, w.bodies[0]
 
 
@@ -220,3 +225,103 @@ def test_orbit_start_in_hole_level_is_safe():
     run(w, 90)
     assert len(w.player.parts) == n
     assert np.hypot(*w.player.pos) == pytest.approx(700, rel=0.03)
+
+
+# ---------------------------------------------------------------- weapons, power, hostiles
+
+def armed(*extra):
+    """A lone ship in empty space with a battery and the given parts around it."""
+    return empty_space(Craft([Part("command", 0, 0), Part("battery", 0, -1), *extra], (0, 0)))
+
+
+def seconds_to_split(radius):
+    w = armed(Part("laser", 0, 1, keys=["l"]), *[Part("battery", x, -1) for x in (1, 2, -1, -2)])
+    rock = Asteroid(w.player.pos + (60, 0), (0, 0), radius)
+    w.asteroids = [rock]
+    for n in range(1200):
+        w.hold({"l"}, 0, rock.pos)
+        w.step()
+        if rock not in w.asteroids:
+            return n * DT
+
+
+def test_laser_hits_where_it_points_and_big_rocks_take_longer():
+    small, big = seconds_to_split(2), seconds_to_split(6)
+    assert 0.1 < small < 0.5 and big > 5 * small
+
+
+def test_laser_fires_on_click_and_needs_charge():
+    w = armed(Part("laser", 0, 1))
+    w.hold(set(), 0, w.player.pos + (50, 0), trigger=True)
+    w.step()
+    assert len(w.beams) == 1 and w.player.charge() < 100
+    w.player.batteries[0].charge = 0
+    w.player.recharge = lambda amount: None
+    w.step()
+    assert not w.beams
+
+
+def test_ion_thruster_uses_charge_not_fuel():
+    w = armed(Part("ion", 0, -2, keys=["i"]))
+    run(w, 5, {"i"})
+    assert w.player.vel[1] > 10 and w.player.charge() < 90
+
+
+def test_gun_recoil_and_range():
+    w = armed(Part("gun", 0, 1, keys=["f"]))
+    run(w, 0.1, {"f"})
+    assert w.player.vel[1] < -0.3
+    shot = w.bullets[0]
+    start = shot.pos.copy()
+    run(w, 6)
+    assert shot in w.bullets and np.hypot(*(shot.pos - start)) > 700
+
+
+def test_force_field_pushes_everything_once_and_light_things_more():
+    w = armed(Part("field", 0, 1, keys=["g"]))
+    light = Asteroid(w.player.pos + (40, 0), (0, 0), 2)
+    heavy = Asteroid(w.player.pos - (40, 0), (0, 0), 7)
+    w.asteroids = [light, heavy]
+    w.press("g")
+    run(w, 1)
+    assert light.vel[0] > -heavy.vel[0] > 0.3
+    assert w.player.charge() < 85 and np.hypot(*w.player.vel) == 0
+    w.player.batteries[0].charge = 0
+    w.press("g")
+    assert not w.fields
+
+
+def test_three_hits_destroy_a_part_but_armor_lasts():
+    w = armed(Part("tank", 1, 0), Part("armor", -1, 0))
+    for _ in range(3):
+        w.hurt(w.player, [p.kind for p in w.player.parts].index("armor"), 0.34)
+        w.hurt(w.player, [p.kind for p in w.player.parts].index("tank"), 0.34)
+    kinds = [p.kind for p in w.player.parts]
+    assert "tank" not in kinds and "armor" in kinds
+
+
+@pytest.mark.parametrize("name", ["raider", "gunboat"])
+def test_hostile_closes_in_and_does_damage(name):
+    np.random.seed(1)
+    random.seed(1)
+    w = empty_space(Craft(Design.load("scout").flight_parts(), (0, 0)))
+    foe = hostiles.spawn(w, name)
+    n = len(w.player.parts)
+    closest = 1e9
+    for _ in range(60 * 60):
+        w.step()
+        if w.player is None or len(w.player.parts) < n:
+            break
+        closest = min(closest, np.hypot(*(foe.pos - w.player.pos)))
+    assert closest < 200
+    assert w.player is None or len(w.player.parts) < n
+
+
+def test_hostile_can_be_shot_down(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)   # hold it still
+    w = armed(Part("gun", 0, 1, keys=["f"]))
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 40))
+    w.crafts.append(foe)
+    before = w.score
+    run(w, 4, {"f"})
+    assert w.score >= before + 100 and not hostiles.enemies(w)
