@@ -16,10 +16,12 @@ LASER_DAMAGE = 0.6                         # ordinary parts destroyed per second
 MELT_TIME = 0.12                           # seconds to split a rock, times its radius squared
 HOSTILE_LASER = 0.24                       # hostile lasers are this much weaker
 
-FIELD_RANGE, FIELD_SPEED = 160.0, 220.0
-FIELD_COST, FIELD_RECHARGE = 25.0, 0.8
-FIELD_PUSH, FIELD_MAX_KICK = 160.0, 7.0    # impulse at the centre, and the most it changes a speed
-FIELD_BULLET_KICK = 30.0
+FIELD_DEPTH = 14.0                         # thickness of the force field, starting at the ship's edge
+FIELD_POWER = 8.0                          # battery use per second
+# A bullet has to climb this much of its own energy to get in. One aimed at the middle manages it,
+# slowed down; one that would pass further out than about a third of the ship's radius is turned away.
+FIELD_BULLET_SHARE = 0.88
+FIELD_FORCE = 800.0                        # push on asteroids and ships
 
 
 class Bullet:
@@ -205,31 +207,36 @@ def move_bullets(world, dt):
     world.bullets = alive
 
 
-def start_field(world, craft, part, i):
-    """Send out a pushing pulse if there is enough charge."""
-    if part.cooldown > 0:
-        return
-    if craft.charge() < FIELD_COST:
-        world.events.append("Not enough battery for the force field")
-        return
-    craft.draw_power(FIELD_COST)
-    part.cooldown = FIELD_RECHARGE
-    world.fields.append({"origin": craft.world_parts()[i], "radius": 0.0, "seen": {id(p): p for p in craft.parts}})
+def run_fields(world, dt):
+    """Force fields: a soft shell around the ship that pushes incoming things outwards."""
+    for craft in world.crafts:
+        craft.field_hits = None                    # None while off, else directions being pushed
+        generator = next((p for p in craft.parts if p.kind == "field" and p.on), None)
+        if generator is None:
+            continue
+        if craft.draw_power(FIELD_POWER * dt) < 1:
+            for p in craft.parts:
+                p.on = p.on and p.kind != "field"
+            if craft is world.player:
+                world.events.append("Force field is out of power")
+            continue
+        craft.field_hits = []
+        for b in world.bullets:
+            if may_hit(craft, world, b.hostile):   # a ship's own shots pass freely
+                push_out(craft, b, 0.0, FIELD_BULLET_SHARE * BULLET_SPEED ** 2 / 2 / FIELD_DEPTH, dt)
+        for thing in world.asteroids + world.crafts:
+            if thing is not craft:
+                kick = push_out(craft, thing, thing.radius, FIELD_FORCE / thing.mass, dt)
+                craft.vel = craft.vel - kick * thing.mass / craft.mass
 
 
-def move_fields(world, dt):
-    """Each thing is pushed once, as the edge of the pulse passes it."""
-    for f in world.fields:
-        f["radius"] += FIELD_SPEED * dt
-        for thing in world.asteroids + world.crafts + world.bullets:
-            # ships are remembered by a part, because breaking up makes new Craft objects
-            token = thing.parts[0] if hasattr(thing, "parts") else thing
-            rel = thing.pos - f["origin"]
-            dist = math.hypot(*rel)
-            if dist > f["radius"] or id(token) in f["seen"]:
-                continue
-            f["seen"][id(token)] = token
-            fade = max(0.0, 1 - dist / FIELD_RANGE)
-            kick = FIELD_BULLET_KICK if isinstance(thing, Bullet) else min(FIELD_MAX_KICK, FIELD_PUSH / thing.mass)
-            thing.vel = thing.vel + rel / max(dist, 1e-6) * kick * fade
-    world.fields = [f for f in world.fields if f["radius"] < FIELD_RANGE]
+def push_out(craft, thing, size, acceleration, dt):
+    """Push a thing outwards if its near side is inside the shell. Returns its change of velocity."""
+    rel = thing.pos - craft.pos
+    dist = max(math.hypot(*rel), 1e-6)
+    if not craft.radius < dist - size < craft.radius + FIELD_DEPTH:
+        return np.zeros(2)
+    kick = rel / dist * acceleration * dt
+    thing.vel = thing.vel + kick
+    craft.field_hits.append(math.atan2(rel[1], rel[0]))
+    return kick

@@ -98,7 +98,7 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
-        self.beams, self.fields, self.missiles, self.blasts = [], [], [], []
+        self.beams, self.missiles, self.blasts = [], [], []
         self.targeting, self.pick_radius = None, 5.0    # missile lock in progress; how near the pointer counts
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -180,7 +180,7 @@ class World:
             elif p.kind == "command":
                 self.radar.ping(self)
             elif p.kind == "field":
-                weapons.start_field(self, craft, p, i)
+                p.on = not p.on
             elif p.kind == "missile":
                 self.targeting = self.targeting or missiles.Targeting(key)
             elif p.kind == "separator":
@@ -204,7 +204,7 @@ class World:
             return
         self.player.turn, self.player.aim, self.player.trigger = turn, aim, trigger
         for p in self.player.parts:
-            if not p.toggle and p.kind not in ("booster", "separator"):
+            if not p.toggle and p.kind not in ("booster", "separator", "field"):
                 p.on = any(k in keys for k in p.keys)
 
     def separate(self, craft, fired):
@@ -262,8 +262,8 @@ class World:
                 self.break_up(craft, crushed, broken)
         self.move_asteroids(dt)
         weapons.fire(self, dt)
+        weapons.run_fields(self, dt)
         weapons.move_bullets(self, dt)
-        weapons.move_fields(self, dt)
         missiles.move(self, dt)
         for b in self.blasts:
             b[1] += dt

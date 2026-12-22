@@ -77,7 +77,8 @@ PART_TYPES = {
                      (125, 115, 75), 0.8, ammo=300),
     "laser": PartType("Laser", "Follows the mouse. Hold the left button or its key. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="l"),
-    "field": PartType("Force field", "Sends out a pulse that gently pushes everything away, bullets too.",
+    "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
+                      "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
 }
 

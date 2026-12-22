@@ -34,7 +34,7 @@ python main.py
 | Ammo store | 300 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse. Hold the left button or its key. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
-| Force field | A pulse that gently pushes everything away, bullets too. |
+| Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers the three parts above. The command module slowly recharges it. |
 
 ## Flight

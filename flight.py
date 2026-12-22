@@ -174,12 +174,9 @@ class Flight:
         for a in self.world.asteroids:
             if self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
-        for f in self.world.fields:
-            fade = 1 - f["radius"] / weapons.FIELD_RANGE
-            for k in range(3):         # a soft edge
-                r = (f["radius"] - k * 1.5) * self.shown_zoom
-                if 1 < r < 5000:
-                    pygame.draw.circle(surf, tuple(int(c * fade / (k + 1)) for c in (90, 210, 255)), self.px(f["origin"]), r, 2)
+        for craft in self.world.crafts:
+            if craft.field_hits is not None and self.visible(craft.pos, craft.radius + weapons.FIELD_DEPTH):
+                self.draw_field(surf, craft)
         for b in self.world.bullets:
             pygame.draw.circle(surf, (255, 110, 90) if b.hostile else (255, 240, 130), self.px(b.pos),
                                max(1, 0.15 * self.shown_zoom))
@@ -283,6 +280,23 @@ class Flight:
                     pygame.draw.circle(surf, WARN, (a, b), 7, 2 if t is chosen else 1)
                     pygame.draw.line(surf, WARN, (a - 11, b), (a + 11, b))
                     pygame.draw.line(surf, WARN, (a, b - 11), (a, b + 11))
+
+    def draw_field(self, surf, craft):
+        """A faint shell that lights up on the side where it is pushing something."""
+        inner, z = craft.radius, self.shown_zoom
+        size = int((inner + weapons.FIELD_DEPTH) * z) + 2
+        if size > 2000:
+            return
+        shell = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
+        for k in range(8, 0, -1):          # denser towards the outside
+            pygame.draw.circle(shell, (80, 190, 255, 5 + 5 * k), (size, size), (inner + weapons.FIELD_DEPTH * k / 8) * z)
+        pygame.draw.circle(shell, (0, 0, 0, 0), (size, size), inner * z)
+        pygame.draw.circle(shell, (120, 210, 255, 130), (size, size), (inner + weapons.FIELD_DEPTH) * z, 1)
+        for a in craft.field_hits:
+            edge = [(size + math.cos(a + d / 10) * size * 0.97, size - math.sin(a + d / 10) * size * 0.97) for d in range(-4, 5)]
+            pygame.draw.lines(shell, (200, 240, 255, 230), False, edge, max(2, int(z * 0.3)))
+        x, y = self.px(craft.pos)
+        surf.blit(shell, (x - size, y - size))
 
     def draw_missile(self, surf, m):
         """The missile and the curve it would fall along if it stopped burning now."""
@@ -499,7 +513,7 @@ class Flight:
             for p in craft.parts:
                 for k in p.keys:
                     if not p.used:
-                        groups.setdefault(k, set()).add(p.action)
+                        groups.setdefault(k, set()).add(p.action + (" (on)" if p.kind == "field" and p.on else ""))
             y = h - 14 - 20 * len(groups)
             for k, kinds in sorted(groups.items()):
                 text(surf, k.upper(), (16, y), WARN if k in self.held else INK)
