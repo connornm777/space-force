@@ -3,6 +3,7 @@ import copy
 
 import pygame
 
+import missions
 from editor import Editor
 from flight import Flight
 from sound import Sound
@@ -25,6 +26,10 @@ class Game:
         self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker)
 
     def land(self):
+        """Back to the hangar. A finished mission makes way for the next one."""
+        run = self.screen.world.mission
+        if run and run.done:
+            self.editor.start = missions.after(run.mission)
         self.screen = self.editor
 
     def frame(self, events, dt):

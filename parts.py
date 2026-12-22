@@ -100,6 +100,7 @@ class Part:
     ammo: float = -1.0
     missiles: float = -1.0
     damage: float = 0.0    # destroyed at 1
+    tough: float = 1.0     # divides the damage it takes
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
     firing: bool = False
@@ -224,7 +225,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
     def box(color, x0, y0, x1, y1):
         poly(color, (x0, y0), (x1, y0), (x1, y1), (x0, y1))
 
-    c, dark, light = part.type.color, _shade(part.type.color, 0.6), _shade(part.type.color, 1.25)
+    c = part.type.color
+    if part.tough > 1:             # the mothership's plating: dark, with a red cast
+        c = tuple(int(0.4 * v + 0.6 * red) for v, red in zip(c, (120, 14, 24)))
+    dark, light = _shade(c, 0.6), _shade(c, 1.25)
     k = part.kind
     if flame > 0:
         w = 0.17 if k in ("rcs", "side", "ion") else 0.32

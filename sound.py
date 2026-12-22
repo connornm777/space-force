@@ -62,15 +62,19 @@ def join(*waves):
 # ------------------------------------------------------------ the sounds
 
 def gun_shot(rng, pitch):
-    """A soft, low thump with a little air behind it, easy on the ear when it repeats quickly."""
-    return (0.45 * fade(tone(0.16, pitch, pitch * 0.45), 0.045) + 0.2 * fade(tone(0.16, pitch * 2.5, pitch), 0.015)
-            + 0.18 * fade(hiss(rng, 0.16, 200, 1800, 0.8), 0.035))
+    """A heavy, distorted slam: a hard crack, a growl of clashing low notes, and a dark tail."""
+    n = 0.5
+    growl = (0.6 * fade(tone(n, pitch), 0.09) + 0.6 * fade(tone(n, pitch * 1.414), 0.07) + 0.7 * fade(tone(n, pitch * 2.9), 0.05)
+             + 1.6 * fade(hiss(rng, n, 150, 1100, 0.5), 0.05))
+    crack = fade(hiss(rng, n, 1200, 6500), 0.008, 0.001)
+    tail = fade(hiss(rng, n, 100, 450, 0.6), 0.16, 0.02)
+    return 0.5 * np.tanh(5 * growl) * np.exp(-clock(n) / 0.12) + 0.35 * crack + 0.2 * tail
 
 
 def make_effects(rng):
     n = lambda *a: hiss(rng, *a)
     return {
-        "gun": gun_shot(rng, 150), "gun 2": gun_shot(rng, 162), "gun 3": gun_shot(rng, 141),
+        "gun": gun_shot(rng, 92), "gun 2": gun_shot(rng, 98), "gun 3": gun_shot(rng, 87),
         "empty": 0.3 * fade(n(0.05, 1500, 6000), 0.008),
         "hit": 0.4 * fade(n(0.2, 500, 4000), 0.03) + 0.4 * ring(0.2, (520, 1130, 1870), 0.06),
         "crunch": 0.6 * fade(n(0.6, 100, 2500), 0.12) + 0.3 * ring(0.6, (180, 410, 770), 0.18),
@@ -90,6 +94,9 @@ def make_effects(rng):
         "echo-ship": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
         "alarm": 0.35 * join(*[fade(tone(0.2, 520, 700), 0.2), fade(tone(0.2, 520, 390), 0.2)] * 2),
+        "incoming": 0.35 * join(*[fade(tone(0.09, 880), 0.08), fade(tone(0.09, 622), 0.08)] * 3),
+        "goal": 0.3 * join(fade(tone(0.15, 440), 0.12), fade(tone(0.35, 660), 0.2)),
+        "success": 0.3 * join(*[fade(tone(0.16, p), 0.14) for p in (392, 494, 587)], fade(tone(0.9, 784), 0.4)),
         "field-on": 0.4 * fade(tone(0.5, 110, 330), 0.3, 0.05),
         "field-off": 0.4 * fade(tone(0.5, 330, 90), 0.2, 0.02),
         "click": 0.2 * fade(tone(0.04, 900), 0.012),
@@ -112,6 +119,7 @@ def make_loops(rng):
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
+        "dread": 0.22 * (sine(55) + 0.8 * sine(58.25) + 0.5 * sine(116.5) + 0.35 * sine(155.5)) * (0.75 + 0.25 * slow(3)),
         "space": make_ambience(rng),
     }
 
@@ -239,6 +247,9 @@ def flight_loops(world, ear):
     loops["space"] = 0.6
     if world.player and len(world.player.stress):
         loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
+    boss = world.boss and world.boss.craft(world)
+    if boss:
+        loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)
     body = world.nearest_body(ear)
     if body.hole:
         loops["hole"] = min(1.0, 3 * body.radius / max(math.hypot(*(ear - body.pos)), 1.0))

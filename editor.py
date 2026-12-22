@@ -4,6 +4,7 @@ import math
 
 import pygame
 
+import missions
 from craft import full_thrust_stress
 from parts import DIRS, PART_TYPES, Design, Part, draw_part
 from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
@@ -28,7 +29,8 @@ class Editor:
         self.buttons = Buttons()
         self.tool, self.rot = None, 0
         self.mirror, self.show_stress = True, True
-        self.start = "pad"
+        self.start = "pad"                 # or "orbit", "hole", or a Mission
+        self.choosing = False              # the mission list is open
         self.capture = self.typing = False  # waiting for a key to bind / a name
         self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
         self.cell, self.view = 36.0, [0.0, -3.0]
@@ -180,7 +182,9 @@ class Editor:
 
     def key_down(self, e):
         name = pygame.key.name(e.key)
-        if self.typing:
+        if self.choosing and e.key == pygame.K_ESCAPE:
+            self.choosing = False
+        elif self.typing:
             if e.key in (pygame.K_RETURN, pygame.K_ESCAPE):
                 self.typing = False
                 self.design.name = self.design.name.strip() or "ship"
@@ -218,6 +222,9 @@ class Editor:
         if e.button == 1 and self.buttons.click(e.pos):
             self.speaker.play("click")
             return
+        if self.choosing:
+            self.choosing = False
+            return
         if not self.grid_area().collidepoint(e.pos):
             return
         cell = self.to_cell(e.pos)
@@ -245,6 +252,9 @@ class Editor:
         self.speaker.play("launch")
         self.launch(self.design.flight_parts(), self.start)
 
+    def choose(self, start):
+        self.start, self.choosing = start, False
+
     def set(self, name, value):
         setattr(self, name, value)
 
@@ -254,11 +264,14 @@ class Editor:
         self.speaker.update(dt, {"space": 0.4})
 
     def draw(self, surf):
+        self.completed = missions.completed()
         surf.fill((12, 15, 24))
         self.buttons.clear()
         self.draw_grid(surf)
         self.draw_left(surf)
         self.draw_right(surf)
+        if self.choosing:
+            self.draw_missions(surf)
 
     def draw_grid(self, surf):
         area = self.grid_area()
@@ -383,7 +396,7 @@ class Editor:
             (starved, "Needs a battery for its powered parts", WARN),
             (self.loose, f"{self.loose} loose part(s) will be left behind", BAD),
             (idle, f"{idle} part(s) have no key", WARN),
-            (ratio <= 1 and self.start == "pad", "Too heavy to lift off, start in orbit", WARN),
+            (ratio <= 1 and "pad" in (self.start, getattr(self.start, "start", "")), "Too heavy to lift off, start in orbit", WARN),
             (peak > 1, "Red welds will snap at full thrust", BAD),
         ]
         for wrong, message, color in problems:
@@ -402,7 +415,7 @@ class Editor:
         text(surf, "click a row to select its parts", (x + wide, y + 4), DIM, 16, "topright")
         y += 26
         for key, parts in self.design.key_groups().items():
-            if y > h - 160:
+            if y > h - 200:
                 break
             kinds = {}
             for p in parts:
@@ -414,12 +427,34 @@ class Editor:
                              bool(self.selected) and set(map(id, parts)) == set(map(id, self.selected)), align="left")
             y += 30
 
-        text(surf, "Level: " + ("Black hole" if self.start == "hole" else "Solar system"), (x, h - 122), DIM)
+        mission = None if isinstance(self.start, str) else self.start
+        text(surf, f"Mission {missions.number(mission)}: {mission.name}" if mission else
+             "Free flight: " + ("black hole" if self.start == "hole" else "solar system"), (x, h - 158), INK)
+        done = sum(m.key in self.completed for m in missions.MISSIONS)
+        self.buttons.add(surf, (x, h - 98, wide, 30), f"Missions ({done} of {len(missions.MISSIONS)} done)",
+                         lambda: self.set("choosing", not self.choosing), bool(mission))
         third = (wide - 12) // 3
         for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"))):
-            self.buttons.add(surf, (x + i * (third + 6), h - 98, third, 30), label,
-                             lambda start=start: self.set("start", start), self.start == start)
+            self.buttons.add(surf, (x + i * (third + 6), h - 134, third, 30), label,
+                             lambda start=start: self.choose(start), self.start == start)
         self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
+
+    def draw_missions(self, surf):
+        """The mission list, over the grid."""
+        area, row = self.grid_area(), 88
+        box = pygame.Rect(0, 0, min(640, area.width - 20), 64 + row * len(missions.MISSIONS))
+        box.center = area.center
+        pygame.draw.rect(surf, PANEL, box, border_radius=8)
+        pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
+        text(surf, "Missions", (box.x + 20, box.y + 16), INK, 28)
+        for i, m in enumerate(missions.MISSIONS):
+            y = box.y + 52 + row * i
+            self.buttons.add(surf, (box.x + 20, y, box.width - 40, 30), f"{i + 1}.  {m.name}",
+                             lambda m=m: self.choose(m), self.start is m, align="left")
+            if m.key in self.completed:
+                text(surf, "done", (box.right - 34, y + 15), (110, 225, 140), 20, "midright")
+            below = wrapped(surf, m.brief, (box.x + 30, y + 36), box.width - 60)
+            text(surf, "Good ships: " + ", ".join(m.ships), (box.x + 30, below), WARN, 16)
 
     def draw_selection(self, surf, x, y, wide):
         sel = self.selected

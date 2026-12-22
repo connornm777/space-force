@@ -7,6 +7,7 @@ import numpy as np
 
 import hostiles
 import missiles
+import missions
 import weapons
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -95,6 +96,9 @@ class Asteroid:
 
 class World:
     def __init__(self, parts, start="pad"):
+        """`start` is "pad", "orbit", "hole" or a Mission."""
+        mission = None if isinstance(start, str) else start
+        start = mission.start if mission else start
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
@@ -103,6 +107,8 @@ class World:
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
+        self.kills, self.broken = 0, 0     # hostile ships and asteroids destroyed
+        self.boss = None
         self.noises = []       # (sound, place, loudness) since the screen last played them
         self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
@@ -118,6 +124,7 @@ class World:
         if start == "hole":
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
+        self.mission = missions.Run(mission, self) if mission else None
 
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
@@ -244,6 +251,10 @@ class World:
         dt = DT
         self.time += dt
         hostiles.update(self, dt)
+        if self.boss:
+            self.boss.update(self, dt)
+        if self.mission:
+            self.mission.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
@@ -291,7 +302,8 @@ class World:
             s[4] -= dt
         self.sparks = [s for s in self.sparks[-300:] if s[4] > 0]
         if self.player:
-            self.crafts = [c for c in self.crafts if c is self.player or
+            boss = self.boss and self.boss.craft(self)
+            self.crafts = [c for c in self.crafts if c in (self.player, boss) or
                            ((c.command or c.age < 120) and np.hypot(*(c.pos - self.player.pos)) <
                             (hostiles.LOSE_AT if c.command else 3000))]
             if len(self.crafts) > 40:      # drop the oldest wreckage first
@@ -309,7 +321,7 @@ class World:
     def hurt(self, craft, i, amount):
         """Damage part i. An amount of 1 destroys an ordinary part; tougher ones take more."""
         part = craft.parts[i]
-        part.damage += amount * 1500 / part.type.crush
+        part.damage += amount * 1500 / part.type.crush / part.tough
         if part.damage >= 1:
             if craft is self.player:
                 self.events.append(f"{part.type.name} destroyed")
@@ -335,8 +347,10 @@ class World:
             else:
                 self.events.append("Command module lost")
         elif craft.command and not any(c.command for c in pieces):
+            self.kills += 1
             self.score += KILL_SCORE
-            self.events.append("Hostile ship destroyed")
+            if not (self.boss and self.boss.core in craft.parts):
+                self.events.append("Hostile ship destroyed")
         return pieces
 
     def burst(self, pos, vel, n):
@@ -350,6 +364,7 @@ class World:
         self.burst(a.pos, a.vel, 10)
         self.noise("rock-big" if a.radius > 3 else "rock-small", a.pos)
         self.score += 10 if scores else 0
+        self.broken += scores
         if a.radius > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
             for s in (-1, 1):

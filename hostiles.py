@@ -22,16 +22,18 @@ def enemies(world):
     return [c for c in world.crafts if c is not world.player and c.command]
 
 
-def spawn(world, name=None):
-    """Bring in a hostile ship, matching the player's speed. Returns it, or None if there is no room."""
+def spawn(world, name=None, pos=None, vel=None):
+    """Bring in a hostile ship, matching the player's speed unless told otherwise.
+    Returns it, or None if there is no room."""
     target = world.player
-    a = random.uniform(0, 2 * math.pi)
-    pos = target.pos + APPEAR_AT * np.array([math.cos(a), math.sin(a)])
+    if pos is None:
+        a = random.uniform(0, 2 * math.pi)
+        pos = target.pos + APPEAR_AT * np.array([math.cos(a), math.sin(a)])
     body = world.nearest_body(pos)
     if math.hypot(*(pos - body.pos)) < body.radius * (4 if body.hole else 1) + 120:
         return None
     parts = Design.load(name or random.choice(["raider", "raider", "gunboat"]), ENEMY_DIR).flight_parts()
-    craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel)
+    craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel if vel is None else vel)
     world.crafts.append(craft)
     world.events.append("Hostile ship approaching")
     world.noise("alarm", target.pos)
@@ -51,7 +53,8 @@ def update(world, dt):
         if spawn(world):
             world.hostile_wait = WAIT
     for c in enemies(world):
-        steer(world, c, target)
+        if not (world.boss and c.command is world.boss.core):      # it looks after itself
+            steer(world, c, target)
 
 
 def idle(c):
@@ -99,7 +102,12 @@ def steer(world, c, target):
             c.aim = c.pos + dist * np.array([math.cos(shot), math.sin(shot)])
         elif p.kind == "laser":
             p.on = attack and dist < LASER_REACH
-    threat = min(world.missiles, key=lambda m: math.hypot(*(m.pos - c.pos)), default=None)
+    defend(world, c)
+
+
+def defend(world, c):
+    """Shoot at a missile that has come close."""
+    threat = min((m for m in world.missiles if not m.hostile), key=lambda m: math.hypot(*(m.pos - c.pos)), default=None)
     gap = threat.pos - c.pos if threat else np.zeros(2)
     for p in c.parts if threat else ():
         reach, error = DEFEND.get(p.kind, (0, 0))
