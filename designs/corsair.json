@@ -13,8 +13,8 @@
   {"kind": "battery", "x": 1, "y": -3, "rot": 0, "keys": [], "toggle": false},
   {"kind": "ion", "x": -1, "y": -4, "rot": 0, "keys": ["i"], "toggle": false},
   {"kind": "ion", "x": 1, "y": -4, "rot": 0, "keys": ["i"], "toggle": false},
-  {"kind": "rcs", "x": 2, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
-  {"kind": "rcs", "x": 2, "y": -3, "rot": 3, "keys": ["a", "e"], "toggle": false},
-  {"kind": "rcs", "x": -2, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
-  {"kind": "rcs", "x": -2, "y": -3, "rot": 1, "keys": ["d", "q"], "toggle": false}
+  {"kind": "side", "x": 2, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
+  {"kind": "side", "x": 2, "y": -3, "rot": 3, "keys": ["a", "e"], "toggle": false},
+  {"kind": "side", "x": -2, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
+  {"kind": "side", "x": -2, "y": -3, "rot": 1, "keys": ["d", "q"], "toggle": false}
 ]

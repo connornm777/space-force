@@ -9,10 +9,11 @@ from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from parts import Design, Part
 import hostiles
 import radar
+import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
 
-def run(world, seconds, keys=(), turn=0):
+def run(world, seconds, keys=(), turn=None):
     for _ in range(int(seconds / DT)):
         world.hold(set(keys), turn)
         world.step()
@@ -116,12 +117,49 @@ def test_landing(speed, survives):
     assert (w.player is not None and len(w.player.parts) == n) == survives
 
 
-def test_turning_with_gyro_is_safe_and_stops():
-    w = empty_space(Craft(Design.load("scout").flight_parts(), (0, 0)))
-    run(w, 3, turn=1)
-    assert 1.5 < w.player.spin < 2.5
-    run(w, 1)
-    assert abs(w.player.spin) < 0.01 and len(w.crafts) == 1
+def total_spin(c):
+    return c.spin * c.inertia + c.command.wheel
+
+
+def test_spin_carries_on_when_you_let_go_and_down_stops_it():
+    w = empty_space(Craft([Part("command", 0, 0), Part("armor", 0, 1), Part("armor", 0, -1)], (0, 0)))
+    c = w.player
+    run(w, 0.5, turn=1)
+    spin = c.spin
+    assert spin > 0.5 and total_spin(c) == pytest.approx(0, abs=1e-6)     # the wheel took the other half
+    run(w, 5, turn=None)
+    assert c.spin == pytest.approx(spin)
+    run(w, 3, turn=0)
+    assert c.spin == pytest.approx(0, abs=1e-6) and c.command.wheel == pytest.approx(0, abs=1e-6)
+
+
+def test_wheel_fills_up_so_big_ships_need_thrusters():
+    big = [Part("command", 0, 0)] + [Part("armor", 0, y) for y in range(-9, 0)]
+    w = empty_space(Craft(big, (0, 0)))
+    run(w, 10, turn=1)
+    assert abs(w.player.command.wheel) == pytest.approx(150)
+    slow = w.player.spin
+    w = empty_space(Craft(big + [Part("tank", 0, 1), Part("side", 1, 1, 3), Part("side", -1, -9, 1)], (0, 0)))
+    run(w, 10, turn=1)
+    assert w.player.spin > 2 * slow
+
+
+def test_side_thrusters_use_a_quarter_of_the_fuel():
+    used = {}
+    for kind in ("rcs", "side"):
+        c = Craft([Part("command", 0, 0), Part("tank", 0, -1), Part(kind, 1, 0, 3, on=True)], (0, 0))
+        push = np.abs(c.engine_forces(0.5)).sum()
+        used[kind] = (4 - c.parts[1].fuel) / push
+    assert used["side"] == pytest.approx(used["rcs"] / 4)
+
+
+def test_breaking_up_conserves_angular_momentum():
+    c = Craft(Design.load("two-stage").flight_parts(), (10, 20), 0.7, (3, -4), 0.5)
+    pieces = c.pieces((), range(0, len(c.joints), 3))
+    def about_origin(p):
+        return p.spin * p.inertia + p.mass * (p.pos[0] * p.vel[1] - p.pos[1] * p.vel[0])
+    assert len(pieces) > 1
+    assert sum(map(about_origin, pieces)) == pytest.approx(about_origin(c))
 
 
 def test_orbit_start_stays_in_orbit():
@@ -325,3 +363,26 @@ def test_hostile_can_be_shot_down(monkeypatch):
     before = w.score
     run(w, 4, {"f"})
     assert w.score >= before + 100 and not hostiles.enemies(w)
+
+
+def test_laser_bends_like_light_near_a_hole_and_is_straight_elsewhere():
+    w, hole = quiet_hole_level()
+    # passing at a distance, light turns by about 2 * horizon / distance; add the next term too
+    hole.surface_gravity *= hole.radius / 3
+    hole.radius = 3.0
+    path = weapons.light_path(w, np.array([-600.0, 90.0]), np.array([1.0, 0.0]))
+    a, b = path[1] - path[0], path[-1] - path[-2]
+    turned = math.atan2(a[1], a[0]) - math.atan2(b[1], b[0])
+    x = 3 / 90
+    assert turned == pytest.approx(2 * x + (15 * math.pi / 16) * x ** 2, rel=0.05)
+
+    solar = World(Design().flight_parts())
+    assert len(weapons.light_path(solar, solar.home.pos + (0, 900.0), np.array([1.0, 0.0]))) == 2
+
+
+def test_laser_aimed_too_close_falls_in():
+    w, hole = quiet_hole_level("corsair")
+    w.hold({"l"}, None, hole.pos + (2.0 * hole.radius, 0))     # a straight line would miss
+    w.step()
+    end = w.beams[0][0][-1]
+    assert np.hypot(*(end - hole.pos)) == pytest.approx(hole.radius, rel=0.02)

@@ -186,7 +186,7 @@ class World:
         if fired:
             self.separate(craft, fired)
 
-    def hold(self, keys, turn, aim=None, trigger=False):
+    def hold(self, keys, turn=None, aim=None, trigger=False):
         """Keys currently held down, where the mouse points, and whether it is clicked."""
         if self.player is None:
             return
@@ -233,6 +233,7 @@ class World:
             if docked:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
+                    p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
             body = self.nearest_body(craft.pos)

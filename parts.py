@@ -32,13 +32,14 @@ class PartType:
     thrust: float = 0.0
     charge: float = 0.0    # battery capacity
     needs_power: bool = False
+    exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
     crush: float = 1500.0  # direct hit force that destroys it
     key: str = ""          # key given to a newly placed part
 
 
 PART_TYPES = {
-    "command": PartType("Command module", "The pilot. Lose it and you lose. Turns the ship with Left/Right and carries the radar.",
+    "command": PartType("Command module", "The pilot. Lose it and you lose. Its reaction wheel turns the ship, and it carries the radar.",
                         (225, 228, 235), 2.0, crush=2500, key="r"),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
@@ -46,6 +47,9 @@ PART_TYPES = {
                          (130, 140, 155), 1.5, thrust=260, key="w"),
     "rcs": PartType("Small thruster", "Light engine for turning and docking-style nudges.",
                     (90, 160, 200), 0.3, thrust=30),
+    "side": PartType("Side thruster", "For turning. Helps Left/Right by itself, and burns a quarter of the fuel "
+                     "for the same push. Works best far from the middle.",
+                     (110, 190, 160), 0.3, thrust=20, exhaust=4 * EXHAUST_SPEED),
     "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
                         (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
     "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel.",
@@ -79,6 +83,7 @@ class Part:
     fuel: float = -1.0
     charge: float = -1.0
     damage: float = 0.0    # destroyed at 1
+    wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
     on: bool = False
     firing: bool = False
     used: bool = False
@@ -190,7 +195,7 @@ def draw_part(surf, part, to_screen, flame=0.0):
     c, dark, light = part.type.color, _shade(part.type.color, 0.6), _shade(part.type.color, 1.25)
     k = part.kind
     if flame > 0:
-        w = 0.17 if k in ("rcs", "ion") else 0.32
+        w = 0.17 if k in ("rcs", "side", "ion") else 0.32
         outer, inner = ((70, 120, 255), (190, 225, 255)) if k == "ion" else ((255, 150, 40), (255, 240, 170))
         poly(outer, (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
         poly(inner, (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
@@ -210,6 +215,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "rcs":
         box(dark, -0.3, 0.2, 0.3, 0.5)
         poly(c, (-0.12, 0.2), (0.12, 0.2), (0.24, -0.5), (-0.24, -0.5))
+    elif k == "side":
+        box(dark, -0.45, 0.25, 0.45, 0.5)
+        for x in (-0.24, 0.24):
+            poly(c, (x - 0.08, 0.25), (x + 0.08, 0.25), (x + 0.18, -0.3), (x - 0.18, -0.3))
     elif k == "booster":
         box(c, -0.4, -0.25, 0.4, 0.5)
         box((240, 240, 240), -0.4, 0.15, 0.4, 0.3)

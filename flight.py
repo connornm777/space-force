@@ -7,6 +7,7 @@ import pygame
 
 import radar
 import weapons
+from craft import WHEEL_LIMIT
 from parts import draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT, World
@@ -14,7 +15,8 @@ from world import DT, World
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 WARPS = [1, 2, 4, 8]
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
-HELP = [("Left / Right", "turn with the command module"), ("Left mouse", "fire lasers at the pointer"), ("Your own keys", "listed bottom left"),
+HELP = [("Left / Right", "turn; the ship keeps spinning when you let go"),
+        ("Down", "stop spinning"), ("Left mouse", "fire lasers at the pointer"), ("Your own keys", "listed bottom left"),
         ("R", "radar pulse, unless you gave it another key"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
@@ -97,6 +99,8 @@ class Flight:
             return
         keys = pygame.key.get_pressed()
         turn = int(keys[pygame.K_LEFT]) - int(keys[pygame.K_RIGHT])
+        if turn == 0:
+            turn = 0 if keys[pygame.K_DOWN] else None
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
@@ -171,12 +175,12 @@ class Flight:
         for b in self.world.bullets:
             pygame.draw.circle(surf, (255, 110, 90) if b.hostile else (255, 240, 130), self.px(b.pos),
                                max(1, 0.15 * self.shown_zoom))
-        for start, end, hostile in self.world.beams:
-            a, b = self.px(start), self.px(end)
-            if max(map(abs, a + b)) < 20000:
-                pygame.draw.line(surf, (160, 30, 40) if hostile else (40, 130, 70), a, b, 4)
-                pygame.draw.line(surf, (255, 170, 160) if hostile else (190, 255, 200), a, b, 1)
-                pygame.draw.circle(surf, INK, b, random.uniform(1, 4))
+        for points, hostile in self.world.beams:
+            line = [self.px(p) for p in points]
+            if max(abs(v) for p in line for v in p) < 60000:
+                pygame.draw.lines(surf, (160, 30, 40) if hostile else (40, 130, 70), False, line, 4)
+                pygame.draw.lines(surf, (255, 170, 160) if hostile else (190, 255, 200), False, line, 1)
+                pygame.draw.circle(surf, INK, line[-1], random.uniform(1, 4))
         for craft in self.world.crafts:
             if self.visible(craft.pos, craft.radius + 3):
                 self.draw_craft(surf, craft)
@@ -317,7 +321,7 @@ class Flight:
         for p, centre in zip(craft.parts, craft.world_parts()):
             up = R @ np.array(p.facing, float) * z
             cx, cy = self.px(centre)
-            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
+            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) if p.firing else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
             if p.kind == "laser":
                 aim = up / z if craft.aim is None else craft.aim - centre
@@ -384,7 +388,10 @@ class Flight:
             self.bar(surf, "Fuel", fuel, 60, (245, 200, 80) if fuel > 0.2 else BAD)
             peak = craft.stress.max() if len(craft.stress) else 0
             self.bar(surf, "Stress", peak, 80, load_color(peak))
-            y = 100
+            stored = abs(craft.command.wheel) / WHEEL_LIMIT
+            self.bar(surf, "Wheel", stored, 100, BAD if stored > 0.95 else (150, 170, 230))
+            text(surf, f"Spin {math.degrees(craft.spin):+.0f}/s", (250, 98), DIM)
+            y = 120
             if craft.batteries:
                 level = craft.charge() / sum(p.type.charge for p in craft.batteries)
                 self.bar(surf, "Battery", level, y, (120, 230, 150) if level > 0.2 else BAD)
