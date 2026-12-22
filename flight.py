@@ -5,6 +5,7 @@ import random
 import numpy as np
 import pygame
 
+import radar
 from parts import draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT, World
@@ -13,22 +14,26 @@ DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over p
 WARPS = [1, 2, 4, 8]
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Left / Right", "turn with the command module"), ("Your own keys", "listed bottom left"),
+        ("R", "radar pulse, unless you gave it another key"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
         ("Esc", "back to the hangar"), ("F1", "close this help")]
 
 
 def make_stars():
-    """Three repeating tiles, drawn at different scroll speeds for depth."""
+    """Three repeating tiles, drawn at different scroll speeds for depth.
+    Star positions are kept too, so a black hole can bend them one by one."""
     layers = []
     for count, drift, bright in ((220, 0.02, 90), (120, 0.06, 150), (50, 0.15, 230)):
         tile = pygame.Surface((1024, 1024))
+        stars = []
         for _ in range(count):
             v = int(bright * random.uniform(0.6, 1.0))
-            pygame.draw.circle(tile, (v, v, min(255, v + 15)), (random.randrange(1024), random.randrange(1024)),
-                               1 if bright < 200 else random.choice((1, 1, 2)))
+            color, spot = (v, v, min(255, v + 15)), (random.randrange(1024), random.randrange(1024))
+            pygame.draw.circle(tile, color, spot, 1 if bright < 200 else random.choice((1, 1, 2)))
+            stars.append((*spot, color))
         tile.set_colorkey((0, 0, 0))
-        layers.append((tile.convert(), drift))
+        layers.append((tile.convert(), drift, stars))
     return layers
 
 
@@ -121,11 +126,23 @@ class Flight:
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
         surf.fill((4, 5, 12))
-        for tile, drift in self.stars:
+        hole = next((b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
+                     and self.visible(b.pos, b.radius * 12)), None)
+        for tile, drift, stars in self.stars:
             ox, oy = int(-self.eye[0] * drift * 4) % 1024 - 1024, int(self.eye[1] * drift * 4) % 1024 - 1024
-            for x in range(ox, self.size[0], 1024):
-                for y in range(oy, self.size[1], 1024):
-                    surf.blit(tile, (x, y))
+            corners = [(x, y) for x in range(ox, self.size[0], 1024) for y in range(oy, self.size[1], 1024)]
+            if hole:
+                self.draw_bent_stars(surf, hole, stars, corners)
+            else:
+                for corner in corners:
+                    surf.blit(tile, corner)
+        if hole:
+            self.draw_bent_grid(surf, hole)
+        for pulse in self.world.radar.pulses:
+            fade = 1 - pulse["radius"] / radar.RANGE
+            if pulse["radius"] * self.shown_zoom < 5000:
+                pygame.draw.circle(surf, (int(20 + 40 * fade), int(40 + 120 * fade), int(40 + 80 * fade)),
+                                   self.px(pulse["origin"]), max(1, pulse["radius"] * self.shown_zoom), 1)
         for b in self.world.bodies:
             self.draw_body(surf, b)
         self.draw_path(surf)
@@ -142,7 +159,64 @@ class Flight:
                 pygame.draw.circle(surf, (255, int(120 + 120 * life), 60), self.px((x, y)), max(1, 0.12 * self.shown_zoom))
         self.draw_hud(surf)
 
+    # Light passing a black hole is bent, so something really at distance d from its
+    # centre (on screen) is seen at (d + sqrt(d*d + 4*E*E)) / 2, where E is the Einstein
+    # radius, with a second faint image on the far side.
+
+    def bend(self, hole, points):
+        """Where the main and the second image of each screen point appear, and how stretched."""
+        centre = np.array(self.px(hole.pos))
+        e = 2 * hole.radius * self.shown_zoom
+        rel = points - centre
+        d = np.maximum(np.sqrt((rel ** 2).sum(-1, keepdims=True)), 1e-3)
+        out, root = rel / d, np.sqrt(d * d + 4 * e * e)
+        near, far = (d + root) / 2, (root - d) / 2
+        return centre + out * near, centre - out * far, near / d, out
+
+    def draw_bent_stars(self, surf, hole, stars, corners):
+        spots = np.array([(cx + x, cy + y) for cx, cy in corners for x, y, _ in stars], float)
+        colors = [c for _ in corners for _, _, c in stars]
+        main, second, stretch, out = self.bend(hole, spots)
+        arc = np.stack([-out[:, 1], out[:, 0]], -1) * np.minimum(stretch, 25)
+        w, h = self.size
+        for (x, y), (ax, ay), c in zip(main.tolist(), arc.tolist(), colors):
+            if -30 < x < w + 30 and -30 < y < h + 30:
+                pygame.draw.line(surf, c, (x - ax, y - ay), (x + ax, y + ay))
+        edge = np.sqrt(((second - self.px(hole.pos)) ** 2).sum(-1)) > hole.radius * self.shown_zoom
+        for (x, y), c in zip(second[edge].tolist(), [c for c, k in zip(colors, edge) if k]):
+            if 0 <= x < w and 0 <= y < h:
+                surf.set_at((int(x), int(y)), tuple(v // 2 for v in c))
+
+    def draw_bent_grid(self, surf, hole):
+        """A flat grid behind the hole, seen through the bent space around it."""
+        gap = 50.0
+        while gap * self.shown_zoom < 45:
+            gap *= 2
+        half = np.array(self.size) / 2 / self.shown_zoom + gap
+        lo, hi = self.eye - half - hole.pos, self.eye + half - hole.pos
+        for axis in (0, 1):
+            along = np.linspace(lo[1 - axis], hi[1 - axis], 160)
+            for k in range(math.floor(lo[axis] / gap), math.ceil(hi[axis] / gap) + 1):
+                line = np.empty((160, 2))
+                line[:, axis], line[:, 1 - axis] = (k + 0.5) * gap, along
+                screen = (line + hole.pos - self.eye) * (self.shown_zoom, -self.shown_zoom) + self.mid
+                pygame.draw.aalines(surf, (30, 38, 66), False, self.bend(hole, screen)[0].tolist())
+
+    def draw_hole(self, surf, b):
+        x, y = self.px(b.pos)
+        r = b.radius * self.shown_zoom
+        if self.visible(b.pos, b.radius * 2.1) and r < 6000:
+            for k, color in ((1.14, (70, 34, 14)), (1.09, (150, 80, 30)), (1.04, (255, 205, 140))):
+                pygame.draw.circle(surf, color, (x, y), max(r * k, r + 1))
+            pygame.draw.circle(surf, (0, 0, 0), (x, y), max(r, 2))
+        if self.shown_zoom < 0.6:
+            pygame.draw.circle(surf, (120, 60, 50), (x, y), max(3 * r, 4), 1)
+            text(surf, b.name, (x, y + max(3 * r, 4) + 6), DIM, 18, "midtop")
+
     def draw_body(self, surf, b):
+        if b.hole:
+            self.draw_hole(surf, b)
+            return
         x, y = self.px(b.pos)
         r = b.radius * self.shown_zoom
         if b.belt and self.shown_zoom < 0.6:
@@ -157,9 +231,7 @@ class Flight:
                     for k in (1.5, 1.3, 1.12):
                         pygame.draw.circle(surf, tuple(int(c * (0.62 - 0.36 * k)) for c in b.color), (x, y), r * k)
                 pygame.draw.circle(surf, b.color, (x, y), max(r, 3))
-                if b.name == "Maw":
-                    pygame.draw.circle(surf, (255, 170, 80), (x, y), max(r * 1.08, 5), max(2, int(r * 0.08)))
-                elif not b.deadly:
+                if not b.deadly:
                     pygame.draw.circle(surf, tuple(int(c * 0.82) for c in b.color), (x, y), max(r * 0.985 - 2, 2))
         if self.shown_zoom < 0.6:
             text(surf, b.name, (x, y + max(r, 4) + 6), DIM, 18, "midtop")
@@ -196,8 +268,11 @@ class Flight:
             return
         pts = [self.px(a.pos + a.radius * k * np.array([math.cos(t + a.angle), math.sin(t + a.angle)]))
                for t, k in a.shape]
-        pygame.draw.polygon(surf, (a.shade, a.shade, int(a.shade * 0.95)), pts)
-        pygame.draw.polygon(surf, (int(a.shade * 0.6),) * 3, pts, 2)
+        b = self.world.nearest_body(a.pos)
+        glow = b.clock(math.hypot(*(a.pos - b.pos)))     # light climbing out of a hole reddens and dims
+        color = (int(a.shade * glow ** 0.5), int(a.shade * glow ** 1.5), int(a.shade * 0.95 * glow ** 2))
+        pygame.draw.polygon(surf, color, pts)
+        pygame.draw.polygon(surf, tuple(int(c * 0.6) for c in color), pts, 2)
 
     def draw_craft(self, surf, craft):
         if self.shown_zoom < ICON_ZOOM:
@@ -226,9 +301,36 @@ class Flight:
         pygame.draw.rect(surf, (40, 46, 62), (90, y + 1, 150, 12))
         pygame.draw.rect(surf, color, (90, y + 1, int(150 * max(0, min(1, value))), 12))
 
+    def draw_radar(self, surf):
+        size = 105
+        cx, cy = self.size[0] - size - 16, self.size[1] - size - 16
+        scale, scan = size / radar.RANGE, self.world.radar
+        dial = pygame.Surface((2 * size + 1, 2 * size + 1), pygame.SRCALPHA)
+        pygame.draw.circle(dial, (6, 22, 18, 225), (size, size), size)
+        for ring in (1 / 3, 2 / 3, 1):
+            pygame.draw.circle(dial, (30, 80, 62), (size, size), int(size * ring), 1)
+        def spot(p):
+            rel = (p - self.cam) * scale
+            return size + rel[0], size - rel[1]
+        for pulse in scan.pulses:
+            pygame.draw.circle(dial, (70, 200, 140), spot(pulse["origin"]), max(1, pulse["radius"] * scale), 1)
+        for pos, extent, age in scan.blips:
+            x, y = spot(pos)
+            if math.hypot(x - size, y - size) < size - 2:
+                fade = 1 - age / radar.BLIP_LIFE
+                pygame.draw.circle(dial, (int(90 + 90 * fade), 255, int(140 + 60 * fade), int(255 * fade)), (x, y),
+                                   1.5 if extent == 0 else 2 + extent * 0.25)
+        craft = self.world.player
+        if craft:
+            up = craft.rotation() @ np.array([0.0, 1.0])
+            pygame.draw.line(dial, INK, (size, size), (size + up[0] * 9, size - up[1] * 9), 2)
+            pygame.draw.circle(dial, INK, (size, size), 2)
+        surf.blit(dial, (cx - size, cy - size))
+
     def draw_hud(self, surf):
         w, h = self.size
         craft = self.world.player
+        self.draw_radar(surf)
         text(surf, f"Score {self.world.score}", (w - 16, 14), INK, 26, "topright")
         text(surf, f"Time x{self.warp}", (w - 16, 40), WARN if self.warp > 1 else DIM, 20, "topright")
         text(surf, "F1 help", (w - 16, 60), DIM, 18, "topright")
@@ -237,7 +339,7 @@ class Flight:
             rel = craft.pos - b.pos
             dist = np.hypot(*rel)
             low = craft.radius if not craft.landed else dist - b.radius
-            text(surf, f"{b.name}: {max(0, dist - b.radius - low):,.0f} above ground", (16, 14), INK, 22)
+            text(surf, f"{b.name}: {max(0, dist - b.radius - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
             text(surf, f"Speed {np.hypot(*craft.vel):.0f}   Climb {craft.vel @ rel / dist:+.0f}", (16, 36), INK, 20)
             tanks = [p for p in craft.parts if p.kind == "tank"]
             fuel = sum(p.fuel for p in tanks) / max(1e-9, sum(p.type.fuel for p in tanks))
@@ -246,11 +348,17 @@ class Flight:
             self.bar(surf, "Stress", peak, 80, load_color(peak))
             if craft.landed and fuel < 0.999 and np.hypot(*craft.vel) < 1:
                 text(surf, "Landed, refuelling", (16, 100), WARN)
+            if b.hole:
+                text(surf, f"Horizon radius {b.radius:.1f}", (16, 102), INK)
+                rate = b.clock(dist)
+                text(surf, f"Your clock runs at {rate * 100:.0f}%", (16, 122), WARN if rate < 0.8 else INK)
+                if dist < 3 * b.radius:
+                    text(surf, "No stable orbit this close", (16, 142), BAD)
             groups = {}
             for p in craft.parts:
                 for k in p.keys:
                     if not p.used:
-                        groups.setdefault(k, set()).add(p.type.name.lower())
+                        groups.setdefault(k, set()).add(p.action)
             y = h - 14 - 20 * len(groups)
             for k, kinds in sorted(groups.items()):
                 text(surf, k.upper(), (16, y), WARN if k in self.held else INK)

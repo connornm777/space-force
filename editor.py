@@ -103,7 +103,7 @@ class Editor:
         self.changed()
 
     def bindable(self):
-        return [p for p in self.selected if p.type.thrust or p.kind in ("separator", "gun")]
+        return [p for p in self.selected if p.usable]
 
     def bind(self, key):
         """Give the key to the selected parts, or take it away if they all have it."""
@@ -356,7 +356,7 @@ class Editor:
         ratio = lift / (c.mass * HOME_GRAVITY)
         peak = self.loads.max() if len(self.loads) else 0
         idle = sum(1 for p in self.design.parts.values()
-                   if not p.keys and (p.type.thrust or p.kind in ("separator", "gun")))
+                   if not p.keys and p.usable)
         rows = [("Mass", f"{c.mass:.1f}", INK),
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
                 ("Peak engine stress", f"{peak * 100:.0f}%", load_color(peak))]
@@ -387,21 +387,23 @@ class Editor:
         text(surf, "click a row to select its parts", (x + wide, y + 4), DIM, 16, "topright")
         y += 26
         for key, parts in self.design.key_groups().items():
-            if y > h - 140:
+            if y > h - 160:
                 break
             kinds = {}
             for p in parts:
-                kinds[p.type.name] = kinds.get(p.type.name, 0) + 1
-            label = f"{key.upper()}:  " + ", ".join(f"{n}x {k.lower()}" for k, n in kinds.items())
+                kinds[p.action] = kinds.get(p.action, 0) + 1
+            label = f"{key.upper()}:  " + ", ".join(f"{n}x {k}" for k, n in kinds.items())
             if len(label) > 36:
                 label = label[:34] + "..."
             self.buttons.add(surf, (x, y, wide, 26), label, lambda parts=parts: self.set("selected", list(parts)),
                              bool(self.selected) and set(map(id, parts)) == set(map(id, self.selected)), align="left")
             y += 30
 
-        half = (wide - 6) // 2
-        self.buttons.add(surf, (x, h - 98, half, 30), "Launch pad", lambda: self.set("start", "pad"), self.start == "pad")
-        self.buttons.add(surf, (x + half + 6, h - 98, half, 30), "Orbit", lambda: self.set("start", "orbit"), self.start == "orbit")
+        text(surf, "Level: " + ("Black hole" if self.start == "hole" else "Solar system"), (x, h - 122), DIM)
+        third = (wide - 12) // 3
+        for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"))):
+            self.buttons.add(surf, (x + i * (third + 6), h - 98, third, 30), label,
+                             lambda start=start: self.set("start", start), self.start == start)
         self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
 
     def draw_selection(self, surf, x, y, wide):

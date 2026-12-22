@@ -20,7 +20,7 @@ python main.py
 
 | Part | What it does |
 | --- | --- |
-| Command module | Required. Turns the ship. Lose it and the flight is over. |
+| Command module | Required. Turns the ship and sends radar pulses (`R` by default). Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
 | Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
 | Solid booster | Own fuel, cannot be shut off. |
@@ -34,12 +34,22 @@ python main.py
 `Backspace` restart, `Esc` hangar, `F1` help. Everything else is whatever you set.
 Land gently on a planet or moon to refuel.
 
+**Radar.** The dial at bottom right only shows what a pulse has found. A mark
+appears when its echo gets back, so far objects show up later and marks go
+stale. Planets block the view behind them. Black holes send nothing back.
+
+**Black hole level.** Choose it above the launch button. Falling asteroids make
+the hole heavier and its horizon wider, so shooting them down slows its growth.
+Close in there are no stable orbits, long ships are pulled apart, starlight
+bends, and your clock slows, so distant things appear to speed up.
+
 ## Code
 
 | File | Contents |
 | --- | --- |
 | `parts.py` | Part stats, ship designs, part drawing |
 | `craft.py` | Rigid body flight and the weld stress check |
-| `world.py` | Planets, gravity, asteroids, collisions, staging |
+| `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
+| `radar.py` | Radar pulses and echoes |
 | `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |

@@ -6,7 +6,8 @@ import pytest
 
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from parts import Design, Part
-from world import DT, World
+import radar
+from world import DT, HOLE_GROWTH, Asteroid, World
 
 
 def run(world, seconds, keys=(), turn=0):
@@ -136,3 +137,86 @@ def test_designs_round_trip(tmp_path, monkeypatch):
     again = Design.load("copy")
     assert {c: (p.kind, p.rot, p.keys) for c, p in d.parts.items()} == \
            {c: (p.kind, p.rot, p.keys) for c, p in again.parts.items()}
+
+
+def quiet_hole_level(name="scout"):
+    w = World(Design.load(name).flight_parts(), "hole")
+    w.populate = lambda: None
+    w.asteroids = []
+    return w, w.bodies[0]
+
+
+def test_radar_echo_takes_the_round_trip():
+    w = empty_space(Craft(Design().flight_parts(), (0, 0)))
+    w.asteroids = [Asteroid(w.player.pos + (400, 0), (0, 0), 4)]
+    w.press("r")
+    there_and_back = 2 * 400 / radar.SPEED
+    run(w, there_and_back - 0.1)
+    assert not w.radar.blips
+    run(w, 0.2)
+    assert len(w.radar.blips) == 1
+    np.testing.assert_allclose(w.radar.blips[0][0], w.asteroids[0].pos)
+
+
+def test_planets_echo_and_hide_things_but_black_holes_are_silent():
+    w = World(Design.load("scout").flight_parts(), "orbit")
+    w.populate = lambda: None
+    w.asteroids = []
+    w.press("r")
+    run(w, 3)
+    assert len(w.radar.blips) > 10
+    assert radar.hides(w.home, w.home.pos + (0, 850), w.home.pos - (0, 850))
+
+    w, hole = quiet_hole_level()
+    w.player.pos = hole.pos + (0, 400.0)
+    w.press("r")
+    run(w, 2.5)
+    assert not w.radar.blips and not w.radar.echoes
+
+
+def test_hole_grows_with_what_it_eats():
+    w, hole = quiet_hole_level()
+    before, light = hole.radius, hole.light_speed
+    rock = Asteroid(hole.pos + (hole.radius + 40, 0), (0, 0), 6)
+    w.asteroids = [rock]
+    run(w, 5)
+    assert not w.asteroids
+    assert hole.radius == pytest.approx(before + rock.mass * HOLE_GROWTH)
+    assert hole.light_speed == pytest.approx(light)      # mass and radius grew together
+
+
+def test_orbits_are_stable_far_out_and_not_inside_three_radii():
+    for factor, falls in ((11, False), (2.6, True)):
+        w, hole = quiet_hole_level()
+        r = factor * hole.radius
+        rock = Asteroid(hole.pos + (r, 0), (0, 0.99 * hole.orbit_speed(r)), 3)
+        w.asteroids = [rock]
+        run(w, 60)
+        assert (rock not in w.asteroids) == falls
+
+
+def test_time_runs_faster_far_away_as_seen_from_near_the_hole():
+    w, hole = quiet_hole_level()
+    w.player.pos = hole.pos + (0, 1.5 * hole.radius)
+    assert w.clock_ratio(w.player.pos) == pytest.approx(1)
+    assert w.clock_ratio(hole.pos + (3000.0, 0)) > 1.6
+
+
+def test_ship_falling_in_is_torn_up_and_lost():
+    w, hole = quiet_hole_level("two-stage")
+    start = hole.radius
+    w.player.pos = hole.pos + (0, 300.0)
+    w.player.vel = np.zeros(2)
+    most = 0
+    for _ in range(600):
+        w.step()
+        most = max(most, len(w.crafts))
+    assert w.player is None and hole.radius > start and most > 1
+
+
+def test_orbit_start_in_hole_level_is_safe():
+    w, hole = quiet_hole_level()
+    n = len(w.player.parts)
+    run(w, 90)
+    assert len(w.player.parts) == n
+    assert np.hypot(*w.player.pos) == pytest.approx(700, rel=0.03)

@@ -241,7 +241,7 @@ class Craft:
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False
         body = world.nearest_body(self.pos)
-        if body and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
+        if not body.deadly and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
             ground, twist = self.ground_forces(body, R)
             F += ground @ R
             T += twist

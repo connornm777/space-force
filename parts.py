@@ -32,8 +32,8 @@ class PartType:
 
 
 PART_TYPES = {
-    "command": PartType("Command module", "The pilot. Lose it and you lose. Turns the ship with Left/Right.",
-                        (225, 228, 235), 2.0, crush=2500),
+    "command": PartType("Command module", "The pilot. Lose it and you lose. Turns the ship with Left/Right and carries the radar.",
+                        (225, 228, 235), 2.0, crush=2500, key="r"),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
     "thruster": PartType("Thruster", "Main engine. Blocked while a part sits behind its nozzle.",
@@ -77,6 +77,15 @@ class Part:
         return PART_TYPES[self.kind]
 
     @property
+    def usable(self):
+        """Whether a key does anything for this part."""
+        return bool(self.type.key or self.type.thrust)
+
+    @property
+    def action(self):
+        return "radar pulse" if self.kind == "command" else self.type.name.lower()
+
+    @property
     def facing(self):
         return DIRS[self.rot]
 
@@ -87,7 +96,10 @@ class Design:
     def __init__(self, name="new ship", parts=None):
         self.name = name
         self.parts = {(p.x, p.y): p for p in (parts or [])}
-        self.parts[0, 0] = Part("command", 0, 0)
+        command = self.parts.get((0, 0))
+        if command is None or command.kind != "command":
+            command = self.parts[0, 0] = Part("command", 0, 0)
+        command.keys = command.keys or [PART_TYPES["command"].key]
 
     def place(self, kind, x, y, rot=0):
         if (x, y) in self.parts:

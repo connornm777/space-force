@@ -1,4 +1,4 @@
-"""The solar system, asteroids, bullets, and everything that happens between them."""
+"""The levels, gravity and black holes, asteroids, bullets, and everything that happens between them."""
 import math
 import random
 from dataclasses import dataclass
@@ -6,12 +6,17 @@ from dataclasses import dataclass
 import numpy as np
 
 from craft import GUN_DELAY, GUN_KICK, SEPARATOR_KICK, Craft, cross, perp
+from radar import Radar
 
 DT = 1 / 60
 PART_RADIUS = 0.45
 BULLET_SPEED, BULLET_LIFE = 120.0, 3.0
 ASTEROID_RANGE, ASTEROID_MAX = 600.0, 36
 REFUEL_RATE = 0.8          # per tank per second while landed
+
+HOLE_GROWTH = 0.006        # horizon radius gained per unit of mass swallowed
+HOLE_ASTEROIDS, HOLE_SPAWN_DELAY = 45, 0.9
+MIN_CLOCK, MAX_CLOCK_RATIO = 0.1, 5.0
 
 
 @dataclass
@@ -24,13 +29,41 @@ class Body:
     color: tuple
     deadly: bool = False
     belt: tuple = None         # (inner, outer) radius of an asteroid belt
+    hole: bool = False         # a black hole; radius is then its event horizon
 
     @property
     def mu(self):
         return self.surface_gravity * self.radius ** 2
 
+    # A black hole uses the Paczynski-Wiita formula: ordinary gravity far away, but
+    # no stable orbit within 3 horizon radii and no way back from the horizon.
 
-def make_bodies():
+    def pull(self, r):
+        """Acceleration towards the body at distance r."""
+        gap = np.maximum(r - self.radius, 0.05 * self.radius) if self.hole else np.maximum(r, 1.0)
+        return self.mu / gap ** 2
+
+    def orbit_speed(self, r):
+        return math.sqrt(self.pull(r) * r)
+
+    @property
+    def light_speed(self):
+        return math.sqrt(2 * self.mu / self.radius) if self.hole else math.inf
+
+    def clock(self, r):
+        """How fast time passes at distance r compared with far away."""
+        return max(MIN_CLOCK, math.sqrt(max(0.0, 1 - self.radius / r))) if self.hole else 1.0
+
+    def feed(self, mass):
+        """Swallow mass. The horizon grows in step with it, as a real one does."""
+        grown = self.radius + mass * HOLE_GROWTH
+        self.surface_gravity *= self.radius / grown
+        self.radius = grown
+
+
+def make_bodies(start):
+    if start == "hole":
+        return [Body("Black hole", np.zeros(2), 60, 750, math.inf, (0, 0, 0), deadly=True, hole=True)]
     b = lambda name, x, y, *rest, **kw: Body(name, np.array([x, y], float), *rest, **kw)
     bodies = [
         b("Sun", 0, 0, 2500, 15, math.inf, (255, 215, 120), deadly=True, belt=(17000, 21000)),
@@ -38,7 +71,7 @@ def make_bodies():
         b("Pebble", 28600, 1500, 180, 2, 700, (150, 150, 155)),
         b("Rust", -9000, 14000, 450, 4, 4000, (190, 95, 60)),
         b("Goliath", -22000, -24000, 1600, 10, 12000, (200, 165, 120), belt=(2500, 4500)),
-        b("Maw", 38000, 30000, 120, 2100, 10000, (0, 0, 0), deadly=True),
+        b("Maw", 38000, 30000, 120, 2100, 10000, (0, 0, 0), deadly=True, hole=True),
     ]
     return sorted(bodies, key=lambda body: body.reach)
 
@@ -55,19 +88,24 @@ class Asteroid:
 
 class World:
     def __init__(self, parts, start="pad"):
-        self.bodies = make_bodies()
-        self.home = next(b for b in self.bodies if b.name == "Home")
+        self.bodies = make_bodies(start)
+        self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.score, self.time, self.events = 0, 0.0, []
+        self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
         if start == "pad":
             low = craft.r[:, 1].min() - 0.5
             craft.pos = self.home.pos + (0, self.home.radius - low)
         else:
-            r = self.home.radius + 250
-            craft.pos = self.home.pos + (0, r)
-            craft.vel = np.array([math.sqrt(self.home.mu / r), 0.0])
+            body = self.home or self.bodies[0]
+            r = 700 if body.hole else body.radius + 250
+            craft.pos = body.pos + (0, r)
+            craft.vel = np.array([body.orbit_speed(r), 0.0])
         self.player, self.crafts = craft, [craft]
+        if start == "hole":
+            for _ in range(HOLE_ASTEROIDS // 2):
+                self.spawn_around_hole(self.bodies[0])
 
     # ------------------------------------------------------------ gravity
 
@@ -81,8 +119,22 @@ class World:
         """Acceleration at each point; all points must be close together."""
         b = self.nearest_body(points[0])
         rel = points - b.pos
-        r2 = np.maximum((rel ** 2).sum(-1, keepdims=True), 1.0)
-        return -b.mu * rel / (r2 * np.sqrt(r2))
+        r = np.maximum(np.sqrt((rel ** 2).sum(-1, keepdims=True)), 1e-6)
+        return -b.pull(r) * rel / r
+
+    def clock_ratio(self, pos):
+        """Time passing at pos for each second on the pilot's own clock."""
+        b = self.nearest_body(pos)
+        if not b.hole or self.player is None:
+            return 1.0
+        here = b.clock(math.hypot(*(self.player.pos - b.pos)))
+        return min(MAX_CLOCK_RATIO, b.clock(math.hypot(*(pos - b.pos))) / here)
+
+    def limit_speed(self, thing):
+        """Nothing near a black hole outruns light."""
+        top, speed = self.nearest_body(thing.pos).light_speed, math.hypot(*thing.vel)
+        if speed > top:
+            thing.vel = thing.vel * top / speed
 
     def predict(self, craft, steps=205):
         """Points along the unpowered path ahead, and the body it hits, if any."""
@@ -95,8 +147,8 @@ class World:
             r = math.hypot(dx, dy)
             if r < b.radius:
                 return points, b
-            dt = min(20.0, max(0.05, 0.03 * r / max(math.hypot(vx, vy), math.sqrt(b.mu / r))))
-            g = -b.mu / r ** 3
+            dt = min(20.0, max(0.05, 0.03 * r / max(math.hypot(vx, vy), b.orbit_speed(r))))
+            g = -b.pull(r) / r
             vx, vy = vx + g * dx * dt, vy + g * dy * dt
             x, y = x + vx * dt, y + vy * dt
             points.append((x, y))
@@ -115,6 +167,8 @@ class World:
                 continue
             if p.kind == "booster":
                 p.on = True
+            elif p.kind == "command":
+                self.radar.ping(self)
             elif p.kind == "separator":
                 if not p.used:
                     fired.append(i)
@@ -160,7 +214,9 @@ class World:
         dt = DT
         self.time += dt
         for craft in list(self.crafts):
-            crushed, broken = craft.step(self, dt)
+            local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
+            crushed, broken = craft.step(self, local)
+            self.limit_speed(craft)
             self.fire_guns(craft, dt)
             if craft.landed and craft is self.player and np.hypot(*craft.vel) < 1:
                 for p in craft.parts:
@@ -169,6 +225,9 @@ class World:
             body = self.nearest_body(craft.pos)
             if body.deadly and np.hypot(*(craft.pos - body.pos)) < body.radius + craft.radius:
                 crushed = np.flatnonzero(np.hypot(*(craft.world_parts() - body.pos).T) < body.radius)
+                if body.hole and len(crushed):
+                    self.swallow(body, craft, crushed)
+                    continue
             if len(crushed) or len(broken):
                 if craft is self.player:
                     self.events.append(f"Lost {len(crushed)} part(s)" if len(crushed) else "A weld snapped!")
@@ -177,6 +236,7 @@ class World:
         self.move_bullets(dt)
         self.collide()
         self.populate()
+        self.radar.update(self, dt)
         for s in self.sparks:
             s[0] += s[2] * dt
             s[1] += s[3] * dt
@@ -188,9 +248,16 @@ class World:
             if self.player not in self.crafts:
                 self.crafts.append(self.player)
 
-    def break_up(self, craft, dead_parts, dead_joints):
+    def swallow(self, hole, craft, lost):
+        """Parts that crossed the horizon are gone and add to the hole."""
+        hole.feed(craft.mass_i[lost].sum())
+        if craft is self.player:
+            self.events.append(f"{len(lost)} part(s) crossed the event horizon")
+        self.break_up(craft, lost, (), sparks=False)
+
+    def break_up(self, craft, dead_parts, dead_joints, sparks=True):
         world = craft.world_parts()
-        for i in dead_parts:
+        for i in dead_parts if sparks else ():
             self.burst(world[i], craft.vel, 14)
         for k in dead_joints:
             self.burst(world[list(craft.joints[k])].mean(0), craft.vel, 4)
@@ -202,7 +269,7 @@ class World:
             if self.player:
                 self.player.turn = craft.turn
             else:
-                self.events.append("Command module destroyed")
+                self.events.append("Command module lost")
         return pieces
 
     def burst(self, pos, vel, n):
@@ -257,13 +324,40 @@ class World:
                                                a.vel + side * s * random.uniform(2, 6), a.radius * 0.62))
 
     def move_asteroids(self, dt):
-        for a in self.asteroids:
-            a.vel += self.gravity(a.pos[None])[0] * dt
-            a.pos += a.vel * dt
-            a.angle += a.spin * dt
+        for a in list(self.asteroids):
+            local = dt * self.clock_ratio(a.pos)
+            a.vel += self.gravity(a.pos[None])[0] * local
+            self.limit_speed(a)
+            a.pos += a.vel * local
+            a.angle += a.spin * local
+            b = self.nearest_body(a.pos)
+            if b.hole and math.hypot(*(a.pos - b.pos)) < b.radius:
+                self.asteroids.remove(a)
+                b.feed(a.mass)
+
+    def spawn_around_hole(self, hole):
+        """Drop an asteroid in from outside. Most are too slow to stay in orbit."""
+        a = random.uniform(0, 2 * math.pi)
+        r = max(900, 9 * hole.radius) + random.uniform(0, 500)
+        out = np.array([math.cos(a), math.sin(a)])
+        if self.player and math.hypot(*(hole.pos + out * r - self.player.pos)) < 200:
+            return
+        speed = hole.orbit_speed(r) * random.uniform(0.1, 0.75)
+        self.asteroids.append(Asteroid(hole.pos + out * r, -perp(out) * speed, random.uniform(1.5, 7)))
 
     def populate(self):
         """Keep asteroids around the player: thick in belts, thin in open space."""
+        main = self.bodies[0]
+        if self.home is None:      # the black hole level: rocks rain in around the hole
+            self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - main.pos)) < 60 * main.radius]
+            self.spawn_wait -= DT
+            if self.spawn_wait <= 0:
+                self.spawn_wait = HOLE_SPAWN_DELAY
+                if len(self.asteroids) >= HOLE_ASTEROIDS:   # make room out of the pilot's sight
+                    here = self.player.pos if self.player else main.pos
+                    self.asteroids.remove(max(self.asteroids, key=lambda a: math.hypot(*(a.pos - here))))
+                self.spawn_around_hole(main)
+            return
         if self.player is None:
             return
         here = self.player.pos
@@ -286,7 +380,7 @@ class World:
         r = np.hypot(*rel)
         if r < body.radius + 150:
             return
-        orbit = -perp(rel / r) * math.sqrt(body.mu / r)   # clockwise, like the orbit start
+        orbit = -perp(rel / r) * body.orbit_speed(r)   # clockwise, like the orbit start
         self.asteroids.append(Asteroid(pos, orbit + np.random.uniform(-4, 4, 2), random.uniform(1.2, 7)))
 
     # ------------------------------------------------------------ collisions
