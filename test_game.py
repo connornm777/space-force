@@ -435,7 +435,7 @@ def test_laser_bends_like_light_near_a_hole_and_is_straight_elsewhere():
 
 def test_laser_aimed_too_close_falls_in():
     w, hole = quiet_hole_level("corsair")
-    w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "l")     # a straight line would miss
+    w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "t")     # a straight line would miss
     w.step()
     end = w.beams[0][0][-1]
     assert np.hypot(*(end - hole.pos)) == pytest.approx(hole.radius, rel=0.02)
@@ -481,20 +481,20 @@ def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     (tmp_path / "old.json").write_text(json.dumps(rows))
     d = Design.load("old")
     assert [(p.kind, p.keys) for p in d.parts.values()] == \
-           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["m"]), ("gun", ["f"])]
+           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["v"]), ("gun", ["f"])]
     assert len(d.connected()) == 5
 
 
 def shoot_missile(w, thing, hold=0.6):
     """Hold the click on something, then let go."""
     for _ in range(int(hold / DT)):
-        w.hold(set(), None, thing.pos, "m")
+        w.hold(set(), None, thing.pos, "v")
         w.step()
     w.hold(set(), None, thing.pos)
 
 
 def test_missile_needs_a_lock_and_fires_one_at_a_time():
-    w = armed(Part("missile", 1, 0, keys=["m"]), Part("missile", -1, 0, keys=["m"]), Part("rack", 0, 1))
+    w = armed(Part("missile", 1, 0, keys=["v"]), Part("missile", -1, 0, keys=["v"]), Part("rack", 0, 1))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
     assert w.player.missile_count() == 6
@@ -510,7 +510,7 @@ def test_missile_needs_a_lock_and_fires_one_at_a_time():
 
 def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    w = armed(Part("missile", 0, 1, keys=["m"]))
+    w = armed(Part("missile", 0, 1, keys=["v"]))
     foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
     w.crafts.append(foe)
     w.asteroids = [Asteroid(foe.pos + (4, 0), (0, 0), 2)]
@@ -537,7 +537,7 @@ def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
 
 
 def test_missile_gives_up_when_its_target_is_gone():
-    w = armed(Part("missile", 0, 1, keys=["m"]))
+    w = armed(Part("missile", 0, 1, keys=["v"]))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
     w.press("r")
@@ -549,7 +549,7 @@ def test_missile_gives_up_when_its_target_is_gone():
 
 
 def test_no_missile_lock_without_a_track():
-    w = armed(Part("missile", 0, 1, keys=["m"]))
+    w = armed(Part("missile", 0, 1, keys=["v"]))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
     w.asteroids = [rock]
     shoot_missile(w, rock)
@@ -593,7 +593,7 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     w.populate = lambda: None
     send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
     click = lambda down: send(pygame.MOUSEBUTTONDOWN if down else pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
-    send(pygame.KEYDOWN, key=pygame.K_l)
+    send(pygame.KEYDOWN, key=pygame.K_t)
     f.update(DT)
     assert not w.beams and not w.bullets             # choosing does not fire
     click(True)
@@ -602,7 +602,7 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     send(pygame.KEYDOWN, key=pygame.K_f)
     f.update(DT)
     assert w.bullets and not w.beams
-    send(pygame.KEYDOWN, key=pygame.K_m)
+    send(pygame.KEYDOWN, key=pygame.K_v)
     f.update(DT)
     assert w.targeting
     click(False)
@@ -1000,7 +1000,7 @@ def test_flight_keys_can_be_changed_and_swap():
     c.change("forward", "s")
     again = Controls()
     assert again.action("s") == "forward" and again.action("w") == "back" and again.action("up") == "forward"
-    assert again.action("z") is None and "controls" not in Design.names()
+    assert again.action("b") is None and "controls" not in Design.names()
 
 
 @pytest.mark.parametrize("name", SHIPS)
@@ -1013,3 +1013,51 @@ def test_hover_can_land_every_starter_ship_on_pebble_from_orbit(name):
         if w.mission.done:
             break
     assert w.mission.done and len(w.player.parts) == n
+
+
+def test_new_ion_thrusters_are_flown_by_the_computer_and_spare_the_battery():
+    d = Design("new")
+    for kind, x, y in (("battery", 0, -1), ("ion", 0, -2), ("laser", 0, 1)):
+        d.place(kind, x, y, 0)
+    assert d.parts[0, -2].automatic
+    w = empty_space(Craft(d.flight_parts(), (0, 0)))
+    pilot(w, 1, "forward")
+    assert w.player.vel[1] > 3
+    pilot(w, 60, "forward")
+    assert 20 < w.player.charge() < 40
+
+
+def test_small_pushes_use_ion_thrusters_before_fuel():
+    c = in_space("corsair").player
+    ions = [i for i, p in enumerate(c.parts) if p.kind == "ion"]
+    used, _ = c.share_out([i for i, p in enumerate(c.parts) if p.automatic],
+                          (0.0, 60.0), 0.0, 0.0, 0.0)
+    assert set(ions) == set(used)
+
+
+def test_old_right_hand_keys_move_left():
+    def load(*rows):
+        rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": keys} for x, (k, keys) in enumerate(rows)]
+        (parts.SAVE_DIR / "old.json").write_text(json.dumps(rows))
+        return [p.keys for p in Design.load("old").parts.values()]
+    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [["r"], ["t"], ["v"], []]
+    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [["r"], ["t"], ["v"], ["p"]]
+    ship = Design.load("old")
+    ship.parts[2, 0].keys = ["l"]                # chosen on purpose, so it stays
+    ship.save()
+    assert Design.load("old").parts[2, 0].keys == ["l"]
+
+
+def test_every_usual_key_is_under_the_left_hand():
+    left = set("12345qwertasdfgzxcvb") | {"space"}
+    assert {t.key for t in parts.PART_TYPES.values() if t.key} | set(Controls().keys.values()) <= left
+    for name in SHIPS:
+        assert {k for p in Design.load(name).parts.values() for k in p.keys} <= left
+
+
+def test_usual_key_taken_by_another_action_is_left_out():
+    c = Controls()
+    c.change("steady", "z")
+    text = (parts.SAVE_DIR / "controls.txt").read_text()
+    (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("slower")))
+    assert Controls().keys["slower"] == "" and Controls().action("z") == "steady"

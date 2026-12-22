@@ -28,7 +28,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Missiles", "hold the click on a tracked target to lock, let go to launch"), ("Your part keys", "listed bottom left"),
         ("R", "radar pulse (default key); shows and tracks what is out of sight"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
-        ("Page Up / Down", "speed up or slow down time"), ("Backspace", "restart this flight"),
+        ("F5", "restart this flight"),
         ("F2, F3 / F4", "mute, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
 
 
@@ -75,20 +75,23 @@ class Flight:
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 self.leave()
-            elif e.key == pygame.K_BACKSPACE:
+            elif e.key in (pygame.K_F5, pygame.K_BACKSPACE):
                 self.restart()
             elif e.key == pygame.K_TAB:
                 self.map, self.pan = not self.map, np.zeros(2)
             elif e.key == pygame.K_F1:
                 self.help = not self.help
             elif e.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
-                i = WARPS.index(self.warp) + (1 if e.key == pygame.K_PAGEUP else -1)
-                self.warp = WARPS[max(0, min(len(WARPS) - 1, i))]
+                self.change_warp(1 if e.key == pygame.K_PAGEUP else -1)
             else:
                 name = pygame.key.name(e.key)
                 self.held.add(name)
                 if not self.help:
-                    self.fly_key(self.controls.action(name))
+                    action = self.controls.action(name)
+                    if action not in ("slower", "faster"):
+                        self.fly_key(action)
+                    elif not self.part_uses(name):
+                        self.change_warp(1 if action == "faster" else -1)
                     self.choose_weapons(name)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
@@ -108,6 +111,12 @@ class Flight:
                 self.zoom = max(0.5, min(40.0, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
+
+    def change_warp(self, step):
+        self.warp = WARPS[max(0, min(len(WARPS) - 1, WARPS.index(self.warp) + step))]
+
+    def part_uses(self, key):
+        return self.world.player is not None and any(key in p.keys for p in self.world.player.parts)
 
     def fly_key(self, action):
         """A flight key went down. Pushing and turning act for as long as it is held, see update."""
@@ -578,7 +587,7 @@ class Flight:
             pygame.draw.rect(surf, ACCENT if on else (52, 60, 82), box, 1, border_radius=5)
             text(surf, label, box.center, INK if on else DIM, 18, "center")
             x += 112
-        text(surf, "   ".join(f"{keys[name].upper()} {name}" for name in controls.ACTIONS if name not in controls.MANEUVERS),
+        text(surf, "   ".join(f"{keys[name].upper()} {name}" for name in controls.PUSH_AND_TURN),
              (w / 2, h - 46), DIM, 18, "midbottom")
 
     def draw_hud(self, surf):
@@ -586,7 +595,7 @@ class Flight:
         craft = self.world.player
         self.draw_radar(surf)
         text(surf, f"Score {self.world.score}", (w - 16, 14), INK, 26, "topright")
-        text(surf, f"Time x{self.warp}", (w - 16, 40), WARN if self.warp > 1 else DIM, 20, "topright")
+        text(surf, f"{self.controls.keys['slower'].upper()} / {self.controls.keys['faster'].upper()}  Time x{self.warp}", (w - 16, 40), WARN if self.warp > 1 else DIM, 20, "topright")
         text(surf, "F1 help", (w - 16, 60), DIM, 18, "topright")
         if craft:
             self.draw_flight_keys(surf)
@@ -648,7 +657,7 @@ class Flight:
                 y += 20
         else:
             text(surf, "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
-            text(surf, "Backspace to fly again, Esc for the hangar", (w / 2, h / 2 - 20), INK, 26, "center")
+            text(surf, "F5 to fly again, Esc for the hangar", (w / 2, h / 2 - 20), INK, 26, "center")
         if self.world.mission:
             self.draw_mission(surf, self.world.mission)
         for i, (m, _) in enumerate(self.messages):

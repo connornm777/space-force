@@ -24,10 +24,26 @@ SAVE_DIR = ROOT / "saves"      # the player's own designs
 ENGINES = ("thruster", "rcs", "side", "ion")      # the flight computer can run these
 OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now they fly the whole ship
 
+# Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
+# that get the new keys, unless the ship already uses them for something else.
+LAYOUT = 2                         # saved with every part; older designs have none
+OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}
+LEFT_KEYS = "tvbgfxrcz"
+
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
 
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles"}    # fired with the mouse
+
+
+def left_hand_keys(rows):
+    """The new key for each kind of weapon in an old design, avoiding keys it already uses."""
+    used, moved = {k for row in rows for k in row["keys"]}, {}
+    for kind in {row["kind"]: 0 for row in rows if row["kind"] in ("laser", "missile")}:
+        usual = PART_TYPES[kind].key
+        moved[kind] = next((k for k in usual + LEFT_KEYS if k not in used), usual)
+        used.add(moved[kind])
+    return moved
 
 
 @dataclass(frozen=True)
@@ -62,7 +78,8 @@ PART_TYPES = {
                      (110, 190, 160), 0.3, thrust=20, exhaust=4 * EXHAUST_SPEED),
     "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
                         (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
-    "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel.",
+    "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel. The flight computer "
+                    "saves a quarter of the battery for weapons and force fields.",
                     (100, 120, 190), 0.6, thrust=45, needs_power=True),
     "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
                         (70, 150, 95), 0.8, charge=100),
@@ -76,13 +93,13 @@ PART_TYPES = {
                     (170, 110, 150), 0.9, ammo=60, key="f"),
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar is tracking until it "
                         "locks, then let go to launch one. Holds 1.",
-                        (165, 160, 110), 1.0, missiles=1, key="m"),
+                        (165, 160, 110), 1.0, missiles=1, key="v"),
     "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
                      (140, 110, 90), 1.0, missiles=4),
     "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
                      (125, 115, 75), 0.8, ammo=500),
     "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
-                      (185, 70, 80), 0.7, needs_power=True, key="l"),
+                      (185, 70, 80), 0.7, needs_power=True, key="t"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
@@ -200,8 +217,8 @@ class Design:
 
     def save(self):
         SAVE_DIR.mkdir(exist_ok=True)
-        rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle}
-                | ({"manual": bool(p.keys)} if p.kind in ENGINES else {}) for p in self.parts.values()]
+        rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle,
+                 "layout": LAYOUT} | ({"manual": bool(p.keys)} if p.kind in ENGINES else {}) for p in self.parts.values()]
         text = "[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n"
         (SAVE_DIR / f"{self.name}.json").write_text(text)
 
@@ -210,13 +227,18 @@ class Design:
         path = (folder or SAVE_DIR) / f"{name}.json"
         if not path.exists():
             path = DESIGN_DIR / f"{name}.json"
-        parts = []
-        for row in json.loads(path.read_text()):
+        parts, rows = [], json.loads(path.read_text())
+        moved = left_hand_keys(rows)
+        for row in rows:
             if row["kind"] in REPLACED:
                 row["kind"] = REPLACED[row["kind"]]
                 row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key else []
             if "manual" not in row and row["kind"] in ENGINES:       # from before the flight computer
                 row["keys"] = [k for k in row["keys"] if k not in OLD_ENGINE_KEYS]
+            if row.pop("layout", 1) < LAYOUT and OLD_KEYS.get(row["kind"]) in row["keys"]:
+                old = OLD_KEYS[row["kind"]]
+                row["keys"] = [moved.get(row["kind"], k) if k == old else k for k in row["keys"]
+                               if k != old or row["kind"] != "ion"]           # ion thrusters go automatic
             row.pop("manual", None)
             parts.append(Part(**row))
         return cls(name, parts)

@@ -89,6 +89,9 @@ def within_limits(curve, slope, least, limit):
     return x
 
 
+ION_RESERVE = 0.25     # share of the battery the flight computer leaves for weapons and force fields
+
+
 class Craft:
     def __init__(self, parts, pos, angle=0.0, vel=(0, 0), spin=0.0, joints=None):
         """`pos` and `vel` are those of the centre of mass."""
@@ -99,6 +102,7 @@ class Craft:
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
         self.push = None       # force wanted from the automatic engines, in ship directions; None leaves them off
+        self.ions_rest = False # the battery is too low to spend on thrust
         self.assist = {}       # what they are doing: part index to throttle
         self.aim = None                        # where weapons point
         self.field_hits = None                 # see weapons.run_fields
@@ -268,10 +272,17 @@ class Craft:
             return 0.0
         return change
 
+    def save_battery(self):
+        """Stop automatic ion thrusters on a low battery, sooner if weapons or a force field need it."""
+        room = sum(p.type.charge for p in self.batteries)
+        spare = any(p.type.needs_power and p.kind != "ion" for p in self.parts)
+        lowest = ION_RESERVE if spare else 0.02
+        self.ions_rest = self.charge() < (lowest + (0.1 if self.ions_rest else 0.0)) * room
+
     def supplied(self, i):
         """Whether an engine has something to burn."""
         if self.parts[i].kind == "ion":
-            return self.charge() > 1
+            return self.charge() > 1 and not self.ions_rest
         return any(t.fuel > 1e-6 for t in self.tanks.get(self.fuel_group[i], ()))
 
     def steer_engines(self, dt):
@@ -280,6 +291,7 @@ class Craft:
         self.assist = {}
         if self.command is None:
             return 0.0
+        self.save_battery()
         low = high = 0.0
         held = self.command.wheel
         if self.turn is not None or self.push is not None and any(self.push):     # also evens out lopsided engines
@@ -321,7 +333,8 @@ class Craft:
         curve = columns.T @ columns + np.diag([1e-4] * len(engines) + [1e-3])
         slope = columns.T @ goal
         for k, i in enumerate(engines):                      # do not burn fuel for next to nothing
-            slope[k] -= 0.02 * self.parts[i].type.thrust * EXHAUST_SPEED / self.parts[i].type.exhaust / most
+            if self.parts[i].kind != "ion":
+                slope[k] -= 0.02 * self.parts[i].type.thrust * EXHAUST_SPEED / self.parts[i].type.exhaust / most
         slope[-1] += 1e-3 * relief / WHEEL_TORQUE
         least = np.array([0.0] * len(engines) + [low / WHEEL_TORQUE])
         limit = np.array([1.0] * len(engines) + [high / WHEEL_TORQUE])
