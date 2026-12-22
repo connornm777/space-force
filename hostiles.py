@@ -60,7 +60,7 @@ def idle(c):
 
 def steer(world, c, target):
     for p in c.parts:              # they never run dry, which keeps them simple
-        p.fuel, p.charge = p.type.fuel, p.type.charge
+        p.fuel, p.charge, p.ammo = p.type.fuel, p.type.charge, p.type.ammo
     rel = target.pos - c.pos
     dist = max(math.hypot(*rel), 1e-6)
     way = rel / dist

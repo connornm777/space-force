@@ -115,6 +115,7 @@ class Craft:
                 self.tanks.setdefault(self.fuel_group[i], []).append(p)
 
         self.batteries = [p for p in self.parts if p.type.charge]
+        self.magazines = [p for p in self.parts if p.type.ammo]
 
         m = len(self.joints)
         self.stress = np.zeros(m)
@@ -152,7 +153,20 @@ class Craft:
     def velocity_at(self, points):
         return self.vel + self.spin * perp(points - self.pos)
 
-    # ------------------------------------------------------------ battery power
+    # ------------------------------------------------------------ stores: ammunition and battery power
+
+    def ammo(self):
+        return sum(p.ammo for p in self.magazines)
+
+    def use_ammo(self, rounds):
+        """Take rounds from the fullest stores first. False, taking none, if there are too few."""
+        if self.ammo() < rounds:
+            return False
+        for p in sorted(self.magazines, key=lambda p: -p.ammo):
+            taken = min(p.ammo, rounds)
+            p.ammo -= taken
+            rounds -= taken
+        return True
 
     def charge(self):
         return sum(p.charge for p in self.batteries)
