@@ -54,7 +54,7 @@ def update(world, dt):
 
 
 def idle(c):
-    c.turn, c.trigger = None, False
+    c.turn, c.trigger = None, ()
     for p in c.parts:
         p.on = False
 
@@ -88,11 +88,13 @@ def steer(world, c, target):
     def off(angle):
         return (angle - nose + math.pi) % (2 * math.pi) - math.pi
     c.turn = max(-1.0, min(1.0, off(want) * 1.5))
-    c.aim, c.trigger = target.pos + target.radius * 0.5 * np.array([math.sin(world.time * 2), math.cos(world.time * 3)]), False
+    sweep = target.radius * 0.5 * np.array([math.sin(world.time * 2), math.cos(world.time * 3)])
+    c.aim, c.trigger = target.pos + sweep, ()
     for p in c.parts:
         if p.kind in ("thruster", "ion"):
             p.on = moving and abs(off(want)) < 0.35
         elif p.kind == "gun":
-            p.on = attack and abs(off(shot)) < 0.12
+            p.on = attack
+            c.aim = c.pos + dist * np.array([math.cos(shot), math.sin(shot)])
         elif p.kind == "laser":
             p.on = attack and dist < LASER_REACH

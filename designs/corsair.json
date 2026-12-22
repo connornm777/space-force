@@ -18,10 +18,6 @@
   {"kind": "side", "x": -2, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
   {"kind": "side", "x": -2, "y": -3, "rot": 1, "keys": ["d", "q"], "toggle": false},
   {"kind": "ammo", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "missile", "x": 2, "y": -1, "rot": 0, "keys": ["m"], "toggle": false},
-  {"kind": "missile", "x": -2, "y": -1, "rot": 0, "keys": ["m"], "toggle": false},
-  {"kind": "turret", "x": 1, "y": -2, "rot": 0, "keys": ["t"], "toggle": false},
-  {"kind": "turret", "x": -1, "y": -2, "rot": 0, "keys": ["t"], "toggle": false},
-  {"kind": "rack", "x": 2, "y": -2, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "rack", "x": -2, "y": -2, "rot": 0, "keys": [], "toggle": false}
+  {"kind": "strut", "x": 1, "y": -2, "rot": 0, "keys": [], "toggle": false},
+  {"kind": "strut", "x": -1, "y": -2, "rot": 0, "keys": [], "toggle": false}
 ]
