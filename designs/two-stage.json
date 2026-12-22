@@ -10,8 +10,8 @@
   {"kind": "tank", "x": 0, "y": -6, "rot": 0, "keys": [], "toggle": false},
   {"kind": "tank", "x": 0, "y": -7, "rot": 0, "keys": [], "toggle": false},
   {"kind": "thruster", "x": 0, "y": -8, "rot": 0, "keys": ["w"], "toggle": false},
-  {"kind": "rcs", "x": 1, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
-  {"kind": "rcs", "x": 1, "y": -2, "rot": 3, "keys": ["a", "e"], "toggle": false},
-  {"kind": "rcs", "x": -1, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
-  {"kind": "rcs", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false}
+  {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
+  {"kind": "side", "x": 1, "y": -2, "rot": 3, "keys": ["a", "e"], "toggle": false},
+  {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
+  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false}
 ]

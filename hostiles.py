@@ -7,14 +7,14 @@ import numpy as np
 
 from craft import Craft
 from parts import ENEMY_DIR, Design
-from weapons import BULLET_SPEED, LASER_RANGE
+from weapons import BULLET_SPEED
 
 FIRST_WAIT, WAIT = 25.0, 40.0      # seconds until the first one, then between them
 MOST = 2
 APPEAR_AT = 480.0
 LOSE_AT = 1600.0                   # give up when the player gets this far away
 CLOSE, FAR = 55.0, 110.0           # distance they like to keep
-GUN_REACH = 260.0
+GUN_REACH, LASER_REACH = 260.0, 155.0
 
 
 def enemies(world):
@@ -53,7 +53,7 @@ def update(world, dt):
 
 
 def idle(c):
-    c.turn, c.trigger = 0, False
+    c.turn, c.trigger = None, False
     for p in c.parts:
         p.on = False
 
@@ -94,4 +94,4 @@ def steer(world, c, target):
         elif p.kind == "gun":
             p.on = attack and abs(off(shot)) < 0.12
         elif p.kind == "laser":
-            p.on = attack and dist < LASER_RANGE * 0.6
+            p.on = attack and dist < LASER_REACH

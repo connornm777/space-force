@@ -360,7 +360,7 @@ class Editor:
         ratio = lift / (c.mass * HOME_GRAVITY)
         peak = self.loads.max() if len(self.loads) else 0
         idle = sum(1 for p in self.design.parts.values()
-                   if not p.keys and p.usable)
+                   if not p.keys and p.usable and p.kind != "side")
         rows = [("Mass", f"{c.mass:.1f}", INK),
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
                 ("Peak engine stress", f"{peak * 100:.0f}%", load_color(peak))]
@@ -431,7 +431,7 @@ class Editor:
                              lambda: self.set("capture", True), self.capture)
             self.buttons.add(surf, (x + half + 6, y, half, 30), "Clear keys", self.clear_keys)
             y += 36
-            if any(p.kind in ("thruster", "rcs", "ion", "gun", "laser") for p in parts):
+            if any(p.kind in ("thruster", "rcs", "side", "ion", "gun", "laser") for p in parts):
                 on = all(p.toggle for p in parts)
                 self.buttons.add(surf, (x, y, wide, 28), "Mode: tap on / tap off" if on else "Mode: hold to fire",
                                  self.flip_toggle, on)

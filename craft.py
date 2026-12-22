@@ -11,9 +11,10 @@ import math
 
 import numpy as np
 
-from parts import EXHAUST_SPEED, ION_POWER
+from parts import ION_POWER
 
-GYRO_TORQUE, GYRO_SPEED = 90.0, 2.0   # the gyro will not spin the ship faster than this
+WHEEL_TORQUE, WHEEL_LIMIT = 90.0, 150.0   # the command module's reaction wheel: torque and momentum it can hold
+TURN_SPEED = 2.0           # Left/Right will not spin the ship faster than this
 MAX_TENSION, MAX_COMPRESSION, MAX_SHEAR, MAX_BEND = 800.0, 1200.0, 450.0, 320.0
 CONTACT_TIME = 0.05        # seconds over which a collision is spread
 SEPARATOR_KICK = 12.0      # impulse
@@ -66,7 +67,9 @@ class Craft:
         self.joints = adjacent_joints(parts) if joints is None else joints
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
-        self.turn = 0          # pilot input: +1 left, -1 right
+        # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
+        self.turn = None
+        self.assist = {}       # side thrusters helping the turn: part index to throttle
         self.aim, self.trigger = None, False   # where lasers point, and the mouse button
         self.landed = False
         self.age = 0.0
@@ -178,14 +181,15 @@ class Craft:
         F = np.zeros((len(self.parts), 2))
         for i, p in enumerate(self.parts):
             p.firing = False
-            if not (p.on and p.type.thrust) or self.blocked[i]:
+            throttle = 1.0 if p.on else self.assist.get(i, 0.0)
+            if not (throttle and p.type.thrust) or self.blocked[i]:
                 continue
             if p.kind == "ion":
                 share = self.draw_power(ION_POWER * dt)
                 p.firing = share > 0
                 F[i] = np.array(p.facing) * p.type.thrust * share
                 continue
-            need, share = p.type.thrust / EXHAUST_SPEED * dt, 1.0
+            need, share = throttle * p.type.thrust / p.type.exhaust * dt, 1.0
             tanks = [p] if p.kind == "booster" else self.tanks.get(self.fuel_group[i], [])
             have = sum(t.fuel for t in tanks)
             if have <= 1e-9:
@@ -195,17 +199,48 @@ class Craft:
                 for t in tanks:
                     t.fuel = max(0.0, t.fuel - need * share * t.fuel / have)
             p.firing = True
-            F[i] = np.array(p.facing) * p.type.thrust * share
+            F[i] = np.array(p.facing) * p.type.thrust * share * throttle
         return F
 
-    def gyro(self, dt):
-        """Pilot turning. With no input it brakes the spin, unless small thrusters are steering."""
-        if self.command is None:
+    def wanted_spin_change(self):
+        if self.turn is None or self.command is None:
             return 0.0
-        if not self.turn and any(p.firing and p.kind == "rcs" for p in self.parts):
+        change = self.turn * TURN_SPEED - self.spin
+        # turning only ever adds spin in its own direction; slowing down is what 0 is for
+        if abs(self.turn) == 1 and change * self.turn < 0:
             return 0.0
-        want = (self.turn * GYRO_SPEED - self.spin) * self.inertia / dt
-        return max(-GYRO_TORQUE, min(GYRO_TORQUE, want))
+        return change
+
+    def steer_with_side_thrusters(self, dt):
+        """Throttle up the side thrusters that push the way the pilot is turning."""
+        self.assist = {}
+        need = self.wanted_spin_change() * self.inertia / dt
+        if abs(need) < 1e-6:
+            return
+        for i, p in enumerate(self.parts):
+            if p.kind == "side" and not p.on and not self.blocked[i]:
+                torque = float(cross(self.r[i], np.array(p.facing) * p.type.thrust))
+                if torque * need > 0 and abs(torque) > 0.3 * p.type.thrust:
+                    self.assist[i] = abs(torque)
+        total = sum(self.assist.values())
+        if total:
+            self.assist = dict.fromkeys(self.assist, min(1.0, abs(need) / total))
+
+    def wheel(self, thruster_torque, dt):
+        """Torque from the reaction wheel. Whatever spin it gives the ship it takes on
+        itself in the other direction, so the total never changes, and it can only hold
+        so much. After that, only thrusters can turn the ship."""
+        change = self.wanted_spin_change()
+        if not change:
+            return 0.0
+        torque = change * self.inertia / dt - thruster_torque
+        if torque * change <= 0:
+            return 0.0
+        torque = max(-WHEEL_TORQUE, min(WHEEL_TORQUE, torque))
+        held = self.command.wheel
+        after = max(-WHEEL_LIMIT, min(WHEEL_LIMIT, held - torque * dt))
+        self.command.wheel = after
+        return (held - after) / dt
 
     def ground_forces(self, body, R):
         """World force and torque on each part from resting on or hitting a planet."""
@@ -263,10 +298,12 @@ class Craft:
         self.update_mass()
         R = self.rotation()
         gravity = world.gravity(self.world_parts())   # per part, so tides are felt
-        F = self.engine_forces(dt) + self.mass_i[:, None] * gravity @ R
+        self.steer_with_side_thrusters(dt)
+        F = self.engine_forces(dt)
         T = np.zeros(len(self.parts))
         if self.command is not None:
-            T[self.parts.index(self.command)] = self.gyro(dt)
+            T[self.parts.index(self.command)] = self.wheel(float(cross(self.r, F).sum()), dt)
+        F = F + self.mass_i[:, None] * gravity @ R
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False
         body = world.nearest_body(self.pos)

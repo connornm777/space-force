@@ -26,8 +26,8 @@
   {"kind": "separator", "x": -2, "y": -5, "rot": 3, "keys": ["x"], "toggle": false},
   {"kind": "booster", "x": -3, "y": -6, "rot": 0, "keys": ["space"], "toggle": false},
   {"kind": "armor", "x": -3, "y": -5, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "rcs", "x": 1, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
-  {"kind": "rcs", "x": 1, "y": -2, "rot": 3, "keys": ["a", "e"], "toggle": false},
-  {"kind": "rcs", "x": -1, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
-  {"kind": "rcs", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false}
+  {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": ["a", "q"], "toggle": false},
+  {"kind": "side", "x": 1, "y": -2, "rot": 3, "keys": ["a", "e"], "toggle": false},
+  {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": ["d", "e"], "toggle": false},
+  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": ["d", "q"], "toggle": false}
 ]

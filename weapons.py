@@ -10,7 +10,7 @@ BULLET_SPEED, BULLET_LIFE = 120.0, 7.0
 BULLET_DAMAGE = 0.34                       # share of an ordinary part destroyed per hit
 PART_RADIUS = 0.45
 
-LASER_RANGE, LASER_POWER = 260.0, 22.0     # reach, battery use per second
+LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
 LASER_DAMAGE = 1.2                         # ordinary parts destroyed per second
 MELT_TIME = 0.06                           # seconds to split a rock, times its radius squared
 HOSTILE_LASER = 0.12                       # hostile lasers are this much weaker
@@ -60,45 +60,73 @@ def fire(world, dt):
                     shine(world, craft, i, share * dt)
 
 
+def light_path(world, start, ray):
+    """Corner points of a laser beam: a straight line, unless a black hole bends it.
+
+    Near a hole this follows the exact path of light around a non-spinning black
+    hole: the curve whose acceleration is -1.5 * horizon * h^2 * r / |r|^5, where h
+    is the beam's (constant) angular momentum about the hole.
+    """
+    b = world.nearest_body(start)
+    if not b.hole:
+        return np.array([start, start + ray * LASER_RANGE])
+    bx, by = b.pos
+    x, y, vx, vy = start[0] - bx, start[1] - by, ray[0], ray[1]
+    strength = 1.5 * b.radius * (x * vy - y * vx) ** 2
+    points, travelled = [(x + bx, y + by)], 0.0
+    r = math.hypot(x, y)
+    while travelled < LASER_RANGE and r > b.radius * 0.95:
+        length = min(15.0, 0.05 * r)
+        step = length / math.hypot(vx, vy)
+        pull = -strength / r ** 5
+        vx, vy = vx + pull * x * step / 2, vy + pull * y * step / 2
+        x, y = x + vx * step, y + vy * step
+        r = math.hypot(x, y)
+        pull = -strength / r ** 5
+        vx, vy = vx + pull * x * step / 2, vy + pull * y * step / 2
+        points.append((x + bx, y + by))
+        travelled += length
+    return np.array(points)
+
+
 def shine(world, craft, i, dt):
     """Run one laser for dt seconds towards the point the craft is aiming at."""
     hostile = craft is not world.player
     start = craft.world_parts()[i]
     ray = craft.aim - start
-    ray = ray / max(math.hypot(*ray), 1e-6)
-    reach, target = LASER_RANGE, None
+    points = light_path(world, start, ray / max(math.hypot(*ray), 1e-6))
 
-    def cross_circle(centre, radius):
-        """Distance along the ray to a circle, or infinity."""
-        rel = centre - start
-        along = float(rel @ ray)
-        half = radius ** 2 - float(rel @ rel) + along ** 2
-        return along - math.sqrt(half) if half > 0 and along > 0 else math.inf
-
-    for b in world.bodies:
-        reach = min(reach, max(0.0, cross_circle(b.pos, b.radius)))
-    for a in world.asteroids:
-        d = cross_circle(a.pos, a.radius)
-        if d < reach:
-            reach, target = max(d, 0.0), a
+    targets = [(b, b.pos, b.radius) for b in world.bodies]
+    targets += [(a, a.pos, a.radius) for a in world.asteroids]
     for other in world.crafts:
-        if other is craft or not may_hit(other, world, hostile):
-            continue
-        if cross_circle(other.pos, other.radius) >= reach + other.radius * 2:
-            continue
-        for j, centre in enumerate(other.world_parts()):
-            d = cross_circle(centre, 0.5)
-            if d < reach:
-                reach, target = max(d, 0.0), (other, j)
-    world.beams.append((start, start + ray * reach, hostile))
+        if other is not craft and may_hit(other, world, hostile):
+            targets += [((other, j), centre, 0.5) for j, centre in enumerate(other.world_parts())]
+
+    # where each stretch of the beam enters each target
+    begin, along = points[:-1], np.diff(points, axis=0)
+    lengths = np.sqrt((along ** 2).sum(-1))
+    along = along / lengths[:, None]
+    rel = np.array([t[1] for t in targets]) - begin[:, None]
+    middle = (rel * along[:, None]).sum(-1)
+    half = np.array([t[2] for t in targets]) ** 2 - (rel ** 2).sum(-1) + middle ** 2
+    root = np.sqrt(np.maximum(half, 0))
+    enter = np.maximum(middle - root, 0)
+    hits = (half > 0) & (middle + root > 0) & (enter <= lengths[:, None])
+    target = None
+    if hits.any():
+        k = int(hits.any(1).argmax())       # the first stretch that meets anything
+        m = int(np.where(hits[k], enter[k], np.inf).argmin())
+        target = targets[m][0]
+        points = np.vstack([points[:k + 1], begin[k] + along[k] * enter[k, m]])
+    world.beams.append((points, hostile))
     if hostile:
         dt *= HOSTILE_LASER
     if isinstance(target, tuple):
         world.hurt(*target, LASER_DAMAGE * dt)
-    elif target is not None:
+    elif target in world.asteroids:
         target.heat += dt / (MELT_TIME * target.radius ** 2)
         if target.heat >= 1:
-            world.shatter(target, ray, scores=not hostile)
+            world.shatter(target, along[k], scores=not hostile)
 
 
 def move_bullets(world, dt):

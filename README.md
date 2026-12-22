@@ -23,6 +23,7 @@ python main.py
 | Command module | Required. Turns the ship and sends radar pulses (`R` by default). Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
 | Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
+| Side thruster | For turning. Joins in with `Left`/`Right`/`Down` by itself and burns a quarter of the fuel. |
 | Solid booster | Own fuel, cannot be shut off. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
@@ -34,9 +35,13 @@ python main.py
 
 ## Flight
 
-`Left`/`Right` turn, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
+`Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
 `Backspace` restart, `Esc` hangar, `F1` help. Everything else is whatever you set.
 Land gently on a planet or moon to refuel, recharge and repair.
+
+**Turning.** Spin is conserved: let go and the ship keeps turning. The command
+module turns the ship with a reaction wheel that spins up the opposite way. When
+the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
 **Radar.** The dial at bottom right only shows what a pulse has found. A mark
 appears when its echo gets back, so far objects show up later and marks go
@@ -49,7 +54,7 @@ they break off, and a hostile is beaten when its command module goes.
 **Black hole level.** Choose it above the launch button. Falling asteroids make
 the hole heavier and its horizon wider, so shooting them down slows its growth.
 Close in there are no stable orbits, long ships are pulled apart, starlight
-bends, and your clock slows, so distant things appear to speed up.
+and lasers bend, and your clock slows, so distant things appear to speed up.
 
 ## Code
 
