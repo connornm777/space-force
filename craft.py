@@ -71,6 +71,7 @@ class Craft:
         self.turn = None
         self.assist = {}       # side thrusters helping the turn: part index to throttle
         self.aim, self.trigger = None, False   # where lasers point, and the mouse button
+        self.field_hits = None                 # see weapons.run_fields
         self.landed = False
         self.age = 0.0
         self.xy = np.array([(p.x, p.y) for p in parts], float)

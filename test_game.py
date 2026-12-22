@@ -318,18 +318,51 @@ def test_gun_recoil_and_range():
     assert shot in w.bullets and np.hypot(*(shot.pos - start)) > 700
 
 
-def test_force_field_pushes_everything_once_and_light_things_more():
-    w = armed(Part("field", 0, 1, keys=["g"]))
-    light = Asteroid(w.player.pos + (40, 0), (0, 0), 2)
-    heavy = Asteroid(w.player.pos - (40, 0), (0, 0), 7)
-    w.asteroids = [light, heavy]
+def shot_at_shielded_ship(miss_by, on=True, hostile=True):
+    """Fire one bullet past the ship's middle at this distance. Returns the ship's world and the bullet."""
+    w = armed(Part("field", 0, 1, keys=["g"]), Part("armor", 1, 0), Part("armor", -1, 0))
+    if on:
+        w.press("g")
+    bullet = weapons.Bullet(w.player.pos + (miss_by, 60.0), np.array([0, -weapons.BULLET_SPEED]), hostile)
+    w.bullets = [bullet]
+    run(w, 1.5)
+    return w, bullet
+
+
+def test_force_field_turns_glancing_shots_but_not_direct_ones():
+    w, bullet = shot_at_shielded_ship(1.2)
+    assert bullet in w.bullets and all(p.damage == 0 for p in w.player.parts)
+    w, bullet = shot_at_shielded_ship(1.2, on=False)
+    assert bullet not in w.bullets                       # the same shot hits without the field
+    w, bullet = shot_at_shielded_ship(0.1)
+    assert bullet not in w.bullets and any(p.damage > 0 for p in w.player.parts)
+
+
+def test_force_field_toggles_stays_on_and_drains_the_battery():
+    w = armed(Part("field", 0, 1, keys=["g"]), Part("gun", 1, 0, keys=["f"]))
     w.press("g")
+    run(w, 3)
+    assert w.player.field_hits is not None and w.player.charge() == pytest.approx(100 - 3 * 3, abs=1)
+    run(w, 0.1, {"f"})
+    np.testing.assert_allclose(np.hypot(*(w.bullets[0].vel - w.player.vel)), weapons.BULLET_SPEED, rtol=0.05)
+    w.press("g")
+    run(w, 0.1)
+    assert w.player.field_hits is None
+    w.press("g")
+    w.player.batteries[0].charge = 0.1
     run(w, 1)
-    assert light.vel[0] > -heavy.vel[0] > 0.3
-    assert w.player.charge() < 85 and np.hypot(*w.player.vel) == 0
-    w.player.batteries[0].charge = 0
+    assert not any(p.on for p in w.player.parts if p.kind == "field")
+
+
+def test_force_field_pushes_a_drifting_rock_back_and_conserves_momentum():
+    w = armed(Part("field", 0, 1, keys=["g"]))
     w.press("g")
-    assert not w.fields
+    rock = Asteroid(w.player.pos + (0, 40.0), (0, -10), 4)
+    w.asteroids = [rock]
+    run(w, 4)
+    assert rock.vel[1] > 0 or w.player.vel[1] < rock.vel[1]
+    assert len(w.player.parts) == 3
+    assert rock.mass * rock.vel[1] + w.player.mass * w.player.vel[1] == pytest.approx(-10 * rock.mass)
 
 
 def test_three_hits_destroy_a_part_but_armor_lasts():
