@@ -28,7 +28,7 @@ python main.py
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
-| Bomb bay | Drops one bomb per press, 8 in all. See Bombs below. |
+| Bomb bay | Holds 8 bombs. Press to light one, let go to drop it. See Bombs below. |
 | Ammo store | 500 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down slowly. Big asteroids take longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
@@ -37,10 +37,11 @@ python main.py
 
 ## Flight
 
-Hold the left mouse button to fire at the mouse. The right button switches it between
-all weapons, guns only and lasers only. Each weapon also has its own key.
+The left mouse button fires one kind of weapon at the mouse: guns, lasers or bombs.
+Scroll the wheel to choose which. Each weapon also has its own key. Zoom with `-` and
+`=`, or hold the right mouse button and scroll. On the map the wheel zooms.
 
-`Left`/`Right` turn, `Down` stops the spin, `Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
+`Left`/`Right` turn, `Down` stops the spin, `Tab` map, `Page Up`/`Page Down` time speed,
 `Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume. Everything else is whatever you set.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
@@ -57,10 +58,12 @@ follows the orbit it was last seen on, so a ship that has changed course will no
 there. Planets block the view behind them. Black holes send nothing back. The
 dial at bottom right shows recent echoes.
 
-**Bombs.** A bomb drifts out through your own ship the way its bay points and bursts
-a moment later into particles that hit everything, you included. They wreck
-ordinary parts, but armor takes many bombs and gets a hard shove. The `orion`
-starter ship flies this way: start it in orbit, hold `Down` to stay straight and tap `B`.
+**Bombs.** Pressing the key lights a bomb in its bay, and letting go drops it the way the
+bay points, straight through your own ship. It goes off 5 seconds after lighting, so
+the longer you hold it the sooner it bursts, and it will go off in the bay if you
+never let go. It flashes and ticks faster as the time runs out. The particles hit
+everything, you included. They wreck ordinary parts, but armor takes many bombs and
+gets a hard shove, which is the idea behind the `orion` starter ship.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar marks them in red. Hits wear parts down until

@@ -69,8 +69,8 @@ PART_TYPES = {
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
     "gun": PartType("Gun", "Follows the mouse. Click or hold its key. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=60, key="f"),
-    "bomb": PartType("Bomb bay", "Each press drops one bomb the way it points, out through the ship. It bursts into particles "
-                     "that wreck most parts but shove armor along. Holds 8.",
+    "bomb": PartType("Bomb bay", "Press to light a bomb, let go to drop it the way the bay points. It goes off 5 seconds after "
+                     "lighting, even if you still hold it. Wrecks most parts but shoves armor along. Holds 8.",
                      (150, 95, 65), 1.0, bombs=8, key="b"),
     "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
                      (125, 115, 75), 0.8, ammo=500),
