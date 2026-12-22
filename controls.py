@@ -11,8 +11,11 @@ ACTIONS = {                          # name: (what it does, usual key)
     "along": ("Point along your path", "3"),
     "against": ("Point against your path", "4"),
     "hover": ("Hover: hold still over the ground", "5"),
+    "slower": ("Slow down time", "z"),
+    "faster": ("Speed up time", "c"),
 }
 MANEUVERS = ("steady", "stop", "along", "against", "hover")
+PUSH_AND_TURN = tuple(ACTIONS)[:6]
 ARROWS = {"up": "forward", "down": "back", "left": "turn left", "right": "turn right"}      # always work too
 
 
@@ -20,15 +23,18 @@ class Controls:
     def __init__(self):
         self.keys = {name: key for name, (_, key) in ACTIONS.items()}
         self.steady = False              # stays as the pilot left it, from one flight to the next
+        known = {}
         try:
             for line in (parts.SAVE_DIR / FILE).read_text().splitlines():
                 name, _, key = line.partition(" = ")
                 if name in self.keys and key:
-                    self.keys[name] = key
+                    known[name] = key
                 elif name == "steady is":
                     self.steady = key == "on"
         except OSError:
             pass
+        for name, key in self.keys.items():        # a usual key that was given to something else is left out
+            self.keys[name] = known.get(name, "" if key in known.values() else key)
 
     def action(self, key):
         """What a key does, or None if parts may have it."""

@@ -136,7 +136,8 @@ class Editor:
         self.changed()
         action = self.controls.action(key)
         if action and not everyone:
-            self.note = f"{key.upper()} also flies the ship ({action}), so it will do both"
+            self.note = f"{key.upper()} will run this part instead of changing time speed" if action in ("slower", "faster") \
+                else f"{key.upper()} also flies the ship ({action}), so it will do both"
 
     def clear_keys(self):
         self.remember()
@@ -229,11 +230,11 @@ class Editor:
             self.tool, self.selected = None, []
         elif e.key == pygame.K_r:
             self.rotate()
-        elif e.key == pygame.K_m:
+        elif e.key in (pygame.K_q, pygame.K_m):
             self.mirror = not self.mirror
-        elif e.key in (pygame.K_DELETE, pygame.K_BACKSPACE) and self.selected:
+        elif e.key in (pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE) and self.selected:
             self.delete_selected()
-        elif e.key == pygame.K_k and self.bindable():
+        elif e.key in (pygame.K_e, pygame.K_k) and self.bindable():
             self.capture = True
         elif e.key == pygame.K_RETURN:
             self.go()
@@ -377,7 +378,7 @@ class Editor:
         y += 38
         half = (LEFT - 30) // 2
         self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
-        self.buttons.add(surf, (18 + half, y, half, 30), "Mirror (M)", lambda: self.set("mirror", not self.mirror), self.mirror)
+        self.buttons.add(surf, (18 + half, y, half, 30), "Mirror (Q)", lambda: self.set("mirror", not self.mirror), self.mirror)
         y += 36
         self.buttons.add(surf, (12, y, half, 30), "Undo", self.undo_last)
         self.buttons.add(surf, (18 + half, y, half, 30), "Stress", lambda: self.set("show_stress", not self.show_stress),
@@ -509,7 +510,8 @@ class Editor:
             return "Too weak to hover at Home. May work on small moons" if best else "Needs an engine on automatic", True
         return {"steady": "Stays on until pressed again", "stop": "Turns the ship and burns until it stands still",
                 "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
-                "hover": "Then forward climbs, back lands softly, sideways drifts"}[name], False
+                "hover": "Then forward climbs, back lands softly, sideways drifts",
+                "slower": "Down to normal speed", "faster": "Up to 8 times as fast"}[name], False
 
     def draw_flight_keys(self, surf):
         """Every flight key, what it does on this ship, and a button to change it."""
@@ -525,7 +527,7 @@ class Editor:
         for i, name in enumerate(ACTIONS):
             y = below + 10 + row * i
             waiting = self.rebinding == name
-            self.buttons.add(surf, (box.x + 20, y, 110, 34), "Press a key" if waiting else self.controls.keys[name].upper(),
+            self.buttons.add(surf, (box.x + 20, y, 110, 34), "Press a key" if waiting else self.controls.keys[name].upper() or "none",
                              lambda name=name: self.set("rebinding", name), waiting)
             what, wrong = self.explain(name)
             text(surf, ACTIONS[name][0], (box.x + 146, y), INK)
@@ -574,7 +576,7 @@ class Editor:
             keys = sorted({k for p in parts for k in p.keys})
             text(surf, "Keys: " + (", ".join(k.upper() for k in keys) or "none"), (x, y), WARN if keys else DIM)
             y += 22
-            self.buttons.add(surf, (x, y, half, 30), "Press a key..." if self.capture else "Add key (K)",
+            self.buttons.add(surf, (x, y, half, 30), "Press a key..." if self.capture else "Add key (E)",
                              lambda: self.set("capture", True), self.capture)
             self.buttons.add(surf, (x + half + 6, y, half, 30), "Automatic" if len(engines) == len(parts) else "Clear keys",
                              self.clear_keys)
@@ -586,6 +588,6 @@ class Editor:
                 y += 34
         if kinds != {"command"}:
             self.buttons.add(surf, (x, y, half, 28), "Rotate (R)", self.rotate)
-            self.buttons.add(surf, (x + half + 6, y, half, 28), "Delete", self.delete_selected)
+            self.buttons.add(surf, (x + half + 6, y, half, 28), "Delete (X)", self.delete_selected)
             y += 34
         return y + 8

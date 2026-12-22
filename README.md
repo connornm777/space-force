@@ -11,10 +11,10 @@ python main.py
 ## Hangar
 
 - Pick a part on the left and click the grid. Touching parts are welded together.
-- Right click removes. `R` rotates, `M` mirrors, `Ctrl+Z` undoes, the wheel zooms.
+- Right click removes. `R` rotates, `Q` mirrors, `X` deletes the selection, `Ctrl+Z` undoes, the wheel zooms.
 - Under **Flying** are the keys that push and turn. Point at one to see which engines it
   fires on this ship. Red means nothing can do it. **Flight keys** explains and changes them all.
-- With no part picked, click or drag a box to select parts, then press `K` and
+- With no part picked, click or drag a box to select parts, then press `E` and
   the key you want. Many parts can share a key and a part can have several keys.
   Pressing a key the selection already has takes it away.
 - The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
@@ -54,16 +54,21 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 
 The arrow keys also push and turn. All of these can be changed in the hangar.
 
-**Manual engines.** An engine without a key is automatic. Give it a key (`K` in the hangar) and
-only that key fires it; the computer leaves it alone. *Automatic* hands it back. Boosters,
-separators and force fields always use their own keys.
+**Manual engines.** An engine without a key is automatic. Give it a key (`E` in the hangar) and
+only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
+thrusters stop at a quarter of the battery if lasers or a force field need the rest.
+
+**Usual part keys.** `F` guns, `T` lasers, `V` missiles, `G` force field, `R` radar, `X` separators,
+`Space` boosters. All sit under the left hand, and all can be changed.
+
+**Always by hand.** Boosters, separators and force fields always use their own keys.
 
 **Weapons.** Guns, lasers and missiles are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
-`Tab` map, wheel zoom, `Page Up`/`Page Down` time speed,
-`Backspace` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
+`Tab` map, wheel zoom, `Z`/`C` slower and faster time,
+`F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
 **Turning.** Spin is conserved: with Steady off, let go and the ship keeps turning. The command
