@@ -31,7 +31,7 @@ class Editor:
         self.buttons = Buttons()
         self.tool, self.rot = None, 0
         self.mirror, self.show_stress = True, True
-        self.start = "pad"                 # or "orbit", "hole", or a Mission
+        self.start = "pad"                 # or "orbit", "hole", "hyperbolic", or a Mission
         self.choosing = False              # the mission list is open
         self.controls = Controls()
         self.keys_open = False             # the flight key list is open
@@ -446,7 +446,7 @@ class Editor:
         text(surf, "click to select the parts", (x + wide, y + 4), DIM, 16, "topright")
         y += 26
         for key, parts in self.design.key_groups().items():
-            if y > h - 200:
+            if y > h - 236:
                 break
             kinds = {}
             for p in parts:
@@ -460,13 +460,14 @@ class Editor:
 
         mission = None if isinstance(self.start, str) else self.start
         text(surf, f"Mission {missions.number(mission)}: {mission.name}" if mission else
-             "Free flight: " + ("black hole" if self.start == "hole" else "solar system"), (x, h - 158), INK)
+             "Free flight: " + {"hole": "black hole", "hyperbolic": "hyperbolic space"}.get(self.start, "solar system"), (x, h - 192), INK)
         done = sum(m.key in self.completed for m in missions.MISSIONS)
         self.buttons.add(surf, (x, h - 98, wide, 30), f"Missions ({done} of {len(missions.MISSIONS)} done)",
                          lambda: (self.set("choosing", not self.choosing), self.set("keys_open", False)), bool(mission))
-        third = (wide - 12) // 3
-        for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"))):
-            self.buttons.add(surf, (x + i * (third + 6), h - 134, third, 30), label,
+        half = (wide - 6) // 2
+        for i, (start, label) in enumerate((("pad", "Pad"), ("orbit", "Orbit"), ("hole", "Black hole"),
+                                              ("hyperbolic", "Hyperbolic"))):
+            self.buttons.add(surf, (x + i % 2 * (half + 6), h - 168 + i // 2 * 34, half, 30), label,
                              lambda start=start: self.choose(start), self.start == start)
         self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
 
@@ -484,7 +485,14 @@ class Editor:
                                  lambda name=name: self.select_engines(name), color=INK if works else BAD, align="left")
             if r.collidepoint(pygame.mouse.get_pos()):
                 self.peek = name
-        return y + 88
+        y += 83
+        on = self.controls.steady
+        self.buttons.add(surf, (x, y, wide, 26), f"Auto-balance: {'on' if on else 'off'}", self.flip_balance, on)
+        return y + 36
+
+    def flip_balance(self):
+        self.controls.steady = not self.controls.steady
+        self.controls.save()
 
     def select_engines(self, name):
         spots = {(self.craft.parts[i].x, self.craft.parts[i].y) for i in self.uses[name]}
@@ -508,7 +516,7 @@ class Editor:
             return "Needs an engine on automatic", True
         if name == "hover" and best < 1.05 * self.craft.mass * HOME_GRAVITY:
             return "Too weak to hover at Home. May work on small moons" if best else "Needs an engine on automatic", True
-        return {"steady": "Stays on until pressed again", "stop": "Turns the ship and burns until it stands still",
+        return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "stop": "Turns the ship and burns until it stands still",
                 "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
                 "hover": "Then forward climbs, back lands softly, sideways drifts",
                 "slower": "Down to normal speed", "faster": "Up to 8 times as fast"}[name], False

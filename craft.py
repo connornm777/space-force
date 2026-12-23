@@ -99,6 +99,7 @@ class Craft:
         self.joints = adjacent_joints(parts) if joints is None else joints
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
+        self.scale = 1.0       # size as drawn compared with real; only changes in hyperbolic space
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
         self.push = None       # force wanted from the automatic engines, in ship directions; None leaves them off
@@ -127,7 +128,7 @@ class Craft:
         self.mass = self.mass_i.sum()
         com = self.mass_i @ self.xy / self.mass
         if self.com is not None:   # burning fuel moves the balance point
-            shift = self.rotation() @ (com - self.com)
+            shift = self.rotation() @ (com - self.com) * self.scale
             self.pos = self.pos + shift
             self.vel = self.vel + self.spin * perp(shift)
         self.com = com
@@ -137,7 +138,7 @@ class Craft:
     def rebuild(self):
         """Recompute everything that depends only on which parts are welded."""
         n = len(self.parts)
-        self.radius = math.sqrt((self.r ** 2).sum(1).max()) + 0.75
+        self.size = math.sqrt((self.r ** 2).sum(1).max()) + 0.75
         cells = {(p.x, p.y) for p in self.parts}
         self.blocked = [(p.x - p.facing[0], p.y - p.facing[1]) in cells for p in self.parts]
 
@@ -178,12 +179,16 @@ class Craft:
         strength = np.array([p.type.strength for p in self.parts])
         self.joint_strength = np.sqrt(strength[a] * strength[b])
 
+    @property
+    def radius(self):
+        return self.size * self.scale
+
     def rotation(self):
         c, s = math.cos(self.angle), math.sin(self.angle)
         return np.array([(c, -s), (s, c)])
 
     def world_parts(self):
-        return self.pos + self.r @ self.rotation().T
+        return self.pos + self.r @ self.rotation().T * self.scale
 
     def velocity_at(self, points):
         return self.vel + self.spin * perp(points - self.pos)
@@ -412,8 +417,8 @@ class Craft:
         """Apply a collision impulse (world) to part i."""
         arm = self.world_parts()[i] - self.pos
         self.vel = self.vel + impulse / self.mass
-        self.spin += float(cross(arm, impulse)) / self.inertia
-        self.impact[i] += impulse / CONTACT_TIME
+        self.spin += float(cross(arm, impulse)) / self.inertia / self.scale ** 2
+        self.impact[i] += impulse / CONTACT_TIME / self.scale
 
     def step(self, world, dt):
         """Advance by dt. Returns (indices of crushed parts, indices of broken welds)."""
@@ -427,7 +432,7 @@ class Craft:
         if self.command is not None:
             T[self.parts.index(self.command)] = wheel
             self.command.wheel -= wheel * dt       # it takes on the opposite spin, so the total never changes
-        F = F + self.mass_i[:, None] * gravity @ R
+        F = F + self.mass_i[:, None] * gravity @ R / self.scale
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False
         body = world.nearest_body(self.pos)
@@ -440,7 +445,7 @@ class Craft:
         self.stress = self.weld_loads(F + self.impact @ R, T)
         self.impact[:] = 0
 
-        self.vel = self.vel + R @ F.sum(0) / self.mass * dt
+        self.vel = self.vel + R @ F.sum(0) / self.mass * dt * self.scale
         self.spin += (cross(self.r, F).sum() + T.sum()) / self.inertia * dt
         self.pos = self.pos + self.vel * dt
         self.angle += self.spin * dt
@@ -461,10 +466,11 @@ class Craft:
                 continue
             new = {old: i for i, old in enumerate(keep)}
             m = self.mass_i[keep]
-            offset = R @ (m @ self.r[keep] / m.sum())
+            offset = R @ (m @ self.r[keep] / m.sum()) * self.scale
             piece = Craft([self.parts[i] for i in keep], self.pos + offset, self.angle,
                           self.vel + self.spin * perp(offset), self.spin,
                           [(new[a], new[b]) for a, b in joints if a in new])
+            piece.scale = self.scale
             if piece.command is None:
                 for p in piece.parts:   # nobody at the controls; lit boosters burn on
                     p.on = p.on and p.kind == "booster"

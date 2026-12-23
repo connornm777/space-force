@@ -42,6 +42,7 @@ class Contact:
     def __init__(self, thing):
         self.token = token(thing)
         self.pos, self.vel, self.radius = thing.pos.copy(), thing.vel.copy(), thing.radius
+        self.size = thing.size
         self.ship = bool(getattr(thing, "command", None))
         self.shape = getattr(thing, "shape", None)
         self.age, self.expires = 0.0, CONTACT_LIFE
@@ -131,7 +132,7 @@ class Radar:
             for k in range(-n, n + 1):
                 a = math.atan2(rel[1], rel[0]) + k * SURFACE_STEP / b.radius
                 p = b.pos + b.radius * np.array([math.cos(a), math.sin(a)])
-                d = math.hypot(*(p - origin))
+                d = world.distance(origin, p)
                 if d < RANGE:
                     surface.append((d, p))
         surface.sort(key=lambda s: s[0])
@@ -147,12 +148,12 @@ class Radar:
             pulse["age"] += dt
             while pulse["surface"] and pulse["surface"][0][0] <= pulse["radius"]:
                 self.echoes.append([pulse["surface"].pop(0)[1], 0.0, 0.0, None])
-            targets = [(a, a.radius) for a in world.asteroids]
-            targets += [(c, c.radius) for c in world.crafts if c is not world.player]
+            targets = [(a, a.size) for a in world.asteroids]
+            targets += [(c, c.size) for c in world.crafts if c is not world.player]
             for thing, size in targets:
                 if id(thing) in pulse["seen"]:
                     continue
-                if math.hypot(*(thing.pos - pulse["origin"])) - size <= pulse["radius"]:
+                if world.distance(pulse["origin"], thing.pos) - size <= pulse["radius"]:
                     pulse["seen"][id(thing)] = thing
                     if not any(hides(b, pulse["origin"], thing.pos) for b in world.bodies):
                         self.echoes.append([thing.pos.copy(), size, 0.0, Track(thing)])
@@ -160,7 +161,7 @@ class Radar:
                 if c.age <= pulse["age"] or id(c) in pulse["seen"]:      # observed since this pulse left
                     continue
                 # no echo by the time one is due from where this should be: it isn't there
-                dist = math.hypot(*(c.pos - pulse["origin"]))
+                dist = world.distance(pulse["origin"], c.pos)
                 if dist <= pulse["radius"]:
                     pulse["seen"][id(c)] = c
                     if not any(hides(b, pulse["origin"], c.pos) for b in world.bodies):
@@ -175,7 +176,7 @@ class Radar:
         travelling = []
         for echo in self.echoes:
             echo[2] += SPEED * dt
-            if echo[2] >= math.hypot(*(echo[0] - world.player.pos)):
+            if echo[2] >= world.distance(world.player.pos, echo[0]):
                 self.blips.append([echo[0], echo[1], 0.0, bool(echo[3] and echo[3].ship)])
                 if echo[3]:
                     world.noise("echo-ship" if echo[3].ship else "echo", world.player.pos,

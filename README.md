@@ -47,7 +47,7 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | --- | --- |
 | `W` `S` `A` `D` | Push forward, back, left, right |
 | `Q` `E` | Turn |
-| `1` Steady | Stops the spin and holds the heading whenever you are not turning. Stays on until pressed again |
+| `1` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
 | `2` Stop | Turns and burns until the ship stands still |
 | `3` / `4` | Points the nose along or against your path |
 | `5` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
@@ -71,7 +71,7 @@ selects it, and the mouse then fires that group. The groups are listed at top le
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
-**Turning.** Spin is conserved: with Steady off, let go and the ship keeps turning. The command
+**Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
@@ -109,6 +109,14 @@ the hole heavier and its horizon wider, so shooting them down slows its growth.
 Close in there are no stable orbits, long ships are pulled apart, starlight
 and lasers bend, and your clock slows, so distant things appear to speed up.
 
+**Hyperbolic level.** Here space itself is curved: straight lines that start out side by side
+drift apart, and there is far more room further out than there should be. The floor is made of
+pentagons with five right angles, which only fit together in this kind of space. You always see all
+of it at once, inside a circle centred on your ship. Things shrink towards the rim, but only in
+the picture. Ships, shots, missiles and lasers go straight, which looks curved unless the line
+passes through you. Gravity fades much faster than usual, planets lost from sight are nearly
+impossible to find again, and flying round a loop leaves you facing another way.
+
 ## Code
 
 | File | Contents |
@@ -117,6 +125,7 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 | `craft.py` | Rigid body flight and the weld stress check |
 | `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
 | `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
+| `hyperbolic.py` | The level in hyperbolic space |
 | `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
