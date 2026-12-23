@@ -24,7 +24,7 @@ def wrap(angle):
 
 class Computer:
     def __init__(self, controls=None):
-        self.controls = controls or Controls()     # holds the steady switch
+        self.controls = controls or Controls()     # holds the auto-balance switch
         self.mode = None             # "stop", "along", "against" or "hover"
         self.heading = None          # the angle being held
         self.known, self.looked = None, -1e9
@@ -43,7 +43,7 @@ class Computer:
         if name == "steady":
             self.controls.steady, self.heading = not self.controls.steady, None
             self.controls.save()
-            world.events.append("Steady on" if self.controls.steady else "Steady off, the ship can spin freely")
+            world.events.append("Auto-balance on" if self.controls.steady else "Auto-balance off, the ship can spin freely")
             return
         self.mode, self.heading = None if self.mode == name else name, None
         if self.mode in ("stop", "hover"):

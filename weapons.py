@@ -64,10 +64,10 @@ def fire(world, dt):
                 world.noise("empty", here)
             else:
                 world.noise("gun", here, 0.6)
-                muzzle = here + aim * 0.6
-                world.bullets.append(Bullet(muzzle, craft.velocity_at(muzzle) + aim * BULLET_SPEED,
+                muzzle = here + aim * 0.6 * craft.scale
+                world.bullets.append(Bullet(muzzle, craft.velocity_at(muzzle) + aim * BULLET_SPEED * craft.scale,
                                             craft is not world.player))
-                craft.hit(i, -aim * GUN_KICK)
+                craft.hit(i, -aim * GUN_KICK * craft.scale)
         for i, p in enumerate(craft.parts):
             if p.kind == "laser" and craft.aim is not None and p.on:
                 share = craft.draw_power(LASER_POWER * dt)
@@ -81,6 +81,8 @@ def intercept(world, start, vel, thing):
     Bullets fly straight and keep the gun's own speed, while the target falls along
     its orbit. Returns a point to aim at, or None if no bullet lasts long enough.
     """
+    if world.curved:
+        return world.intercept(start, vel, thing)
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0
     before = math.hypot(*aim)                      # how far the bullet still trails the target
@@ -110,6 +112,8 @@ def light_path(world, start, ray):
     hole: the curve whose acceleration is -1.5 * horizon * h^2 * r / |r|^5, where h
     is the beam's (constant) angular momentum about the hole.
     """
+    if world.curved:
+        return world.light_path(start, ray)
     b = world.nearest_body(start)
     if not b.hole:
         return np.array([start, start + ray * LASER_RANGE])
@@ -143,9 +147,9 @@ def shine(world, craft, i, dt):
     targets += [(a, a.pos, a.radius) for a in world.asteroids]
     for other in world.crafts:
         if other is not craft and may_hit(other, world, hostile):
-            targets += [((other, j), centre, 0.5) for j, centre in enumerate(other.world_parts())]
+            targets += [((other, j), centre, 0.5 * other.scale) for j, centre in enumerate(other.world_parts())]
 
-    targets += [(m, m.pos, MISSILE_SIZE) for m in world.missiles
+    targets += [(m, m.pos, MISSILE_SIZE * world.scale(m.pos)) for m in world.missiles
                 if m.age > MISSILE_SAFE and not (hostile and m.hostile)]
 
     # where each stretch of the beam enters each target
@@ -172,7 +176,7 @@ def shine(world, craft, i, dt):
     elif target in world.missiles:
         target.health -= LASER_DAMAGE * dt
     elif target in world.asteroids:
-        target.heat += dt / (MELT_TIME * target.radius ** 2)
+        target.heat += dt / (MELT_TIME * target.size ** 2)
         if target.heat >= 1:
             world.shatter(target, along[k], scores=not hostile)
 
@@ -195,7 +199,7 @@ def move_bullets(world, dt):
     for m in world.missiles:
         if m.age > MISSILE_SAFE:
             near, _ = closest(m.pos - pos, (vel - m.vel) * dt)
-            for k in np.flatnonzero(near < MISSILE_SIZE):
+            for k in np.flatnonzero(near < MISSILE_SIZE * world.scale(m.pos)):
                 if k not in spent and not (world.bullets[k].hostile and m.hostile):
                     spent.add(k)
                     m.health -= BULLET_DAMAGE
@@ -206,7 +210,7 @@ def move_bullets(world, dt):
             if k in spent or craft not in world.crafts or not may_hit(craft, world, b.hostile):
                 continue
             near, t = closest(craft.world_parts() - b.pos, (b.vel - craft.vel) * dt)
-            touched = np.flatnonzero(near < PART_RADIUS + 0.1)
+            touched = np.flatnonzero(near < (PART_RADIUS + 0.1) * craft.scale)
             if len(touched):
                 spent.add(k)
                 i = int(touched[t[touched].argmin()])

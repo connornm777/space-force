@@ -86,9 +86,9 @@ def launch(world, craft, i, target, hostile=False):
     """Send a missile out of launcher i."""
     part = craft.parts[i]
     aim = craft.rotation() @ np.array(part.facing, float)
-    pos = craft.world_parts()[i] + aim * 0.8
+    pos = craft.world_parts()[i] + aim * 0.8 * craft.scale
     world.noise("missile", pos)
-    world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED,
+    world.missiles.append(Missile(pos, craft.velocity_at(pos) + aim * EJECT_SPEED * craft.scale,
                                   math.atan2(aim[1], aim[0]), target, hostile))
 
 
@@ -99,18 +99,18 @@ def update_target(world, m, dt):
     tracked = m.hostile or id(m.target.token) in world.radar.tracks      # hostiles always know where you are
     for thing in world.asteroids + world.crafts:
         if token(thing) is m.target.token:
-            if tracked or math.hypot(*(thing.pos - m.pos)) < SEEKER_RANGE:
+            if tracked or world.distance(m.pos, thing.pos) < SEEKER_RANGE:
                 m.target = Contact(thing)
             return
-    if math.hypot(*(m.target.pos - m.pos)) < SEEKER_RANGE:
+    if world.distance(m.pos, m.target.pos) < SEEKER_RANGE:
         m.target = None             # close enough to see that it is gone
 
 
-def steer(m, dt):
+def steer(world, m, dt):
     """Burn towards a collision course: straight at the target, with no sideways drift."""
-    to = m.target.pos - m.pos
-    dist = max(math.hypot(*to), 1e-6)
-    way, speed = to / dist, m.vel - m.target.vel
+    way, _, theirs = world.toward(m.pos, m.target.pos, m.target.vel)
+    scale = world.scale(m.pos)
+    speed = m.vel / scale - theirs
     closing = float(speed @ way)
     change = way * (CLOSING_SPEED - closing) - DRIFT_GAIN * (speed - closing * way)
     need = math.hypot(*change)
@@ -122,7 +122,7 @@ def steer(m, dt):
         throttle = min(1.0, need / (THRUST * dt))
         m.burning = True
         m.fuel -= dt * throttle
-        m.vel = m.vel + THRUST * throttle * dt * np.array([math.cos(m.angle), math.sin(m.angle)])
+        m.vel = m.vel + scale * THRUST * throttle * dt * np.array([math.cos(m.angle), math.sin(m.angle)])
 
 
 def move(world, dt):
@@ -136,25 +136,25 @@ def move(world, dt):
         if m.target:
             update_target(world, m, dt)
         if m.target and m.age > IGNITION_DELAY and m.fuel > 0:
-            steer(m, dt)
+            steer(world, m, dt)
         before = m.pos
         world.coast(m, dt)
         body = world.nearest_body(m.pos)
         inside = math.hypot(*(m.pos - body.pos)) < body.radius
         if inside and body.hole:
             world.missiles.remove(m)
-        elif inside or m.age > LIFE or m.health <= 0 or struck(world, m, before, dt) or fused(m, before, dt):
+        elif inside or m.age > LIFE or m.health <= 0 or struck(world, m, before, dt) or fused(world, m, before, dt):
             world.missiles.remove(m)
             blast(world, m.pos, m.vel, HOSTILE_BLAST if m.hostile else 1.0)
 
 
-def fused(m, before, dt):
+def fused(world, m, before, dt):
     """Whether the missile just made a near miss. If so it is moved to its closest point."""
     if m.target is None or m.target.age > 2 * dt:      # it has to actually see the target
         return False
     path = m.pos - before
     near, t = closest(m.target.pos - before, path - m.target.vel * dt)
-    if near > FUSE or t >= 1:                          # t = 1 means it is still getting closer
+    if near > FUSE * world.scale(m.pos) or t >= 1:                          # t = 1 means it is still getting closer
         return False
     m.pos = before + path * t
     return True
@@ -166,7 +166,7 @@ def struck(world, m, before, dt):
     if world.asteroids:
         rel = np.array([a.pos - a.vel * dt for a in world.asteroids]) - before
         near, t = closest(rel, path - np.array([a.vel for a in world.asteroids]) * dt)
-        hits = near < np.array([a.radius for a in world.asteroids]) + 0.3
+        hits = near < np.array([a.radius for a in world.asteroids]) + 0.3 * world.scale(m.pos)
         if hits.any():
             m.pos = before + path * t[hits].min()
             return True
@@ -174,7 +174,7 @@ def struck(world, m, before, dt):
         if not may_hit(craft, world, m.hostile) or math.hypot(*(craft.pos - before)) > craft.radius + 20:
             continue
         near, t = closest(craft.world_parts() - before, path - craft.vel * dt)
-        hits = near < PART_RADIUS + 0.4
+        hits = near < (PART_RADIUS + 0.4) * craft.scale
         if hits.any():
             m.pos = before + path * t[hits].min()
             return True
@@ -186,19 +186,20 @@ def blast(world, pos, vel, power=1.0):
     world.blasts.append([pos, 0.0])
     world.noise("boom", pos)
     world.burst(pos, vel * 0.2, 25)
+    reach = BLAST_RADIUS * world.scale(pos)
     for a in list(world.asteroids):
         away = a.pos - pos
-        if math.hypot(*away) < BLAST_RADIUS + a.radius:
+        if math.hypot(*away) < reach + a.radius:
             world.shatter(a, np.array([away[1], -away[0]]))
     wounded = []
     for craft in world.crafts:
-        if math.hypot(*(craft.pos - pos)) > craft.radius + BLAST_RADIUS:
+        if math.hypot(*(craft.pos - pos)) > craft.radius + reach:
             continue
         for i, centre in enumerate(craft.world_parts()):
             away = centre - pos
             dist = math.hypot(*away)
-            if dist < BLAST_RADIUS:
-                force = 1 - dist / BLAST_RADIUS
+            if dist < reach:
+                force = 1 - dist / reach
                 craft.hit(i, away / max(dist, 0.1) * BLAST_PUSH * force / len(craft.parts))
                 wounded.append((craft.parts[i], BLAST_DAMAGE * power * force))
     for part, amount in wounded:       # ships may come apart as we go

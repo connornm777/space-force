@@ -28,12 +28,14 @@ def spawn(world, name=None, pos=None, vel=None):
     target = world.player
     if pos is None:
         a = random.uniform(0, 2 * math.pi)
-        pos = target.pos + APPEAR_AT * np.array([math.cos(a), math.sin(a)])
+        way = np.array([math.cos(a), math.sin(a)])
+        pos = world.along(target.pos, way, world.appear_at) if world.curved else target.pos + world.appear_at * way
     body = world.nearest_body(pos)
-    if math.hypot(*(pos - body.pos)) < body.radius * (4 if body.hole else 1) + 120:
+    if world.altitude(pos, body) < (3 * body.radius if body.hole else 0) + 2 * world.low_height:
         return None
     parts = Design.load(name or random.choice(["raider", "raider", "gunboat"]), ENEMY_DIR).flight_parts()
-    craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel if vel is None else vel)
+    craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel * world.scale(pos) if vel is None else vel)
+    craft.scale = world.scale(pos)
     world.crafts.append(craft)
     world.events.append("Hostile ship approaching")
     world.noise("alarm", target.pos)
@@ -48,7 +50,7 @@ def update(world, dt):
         return
     world.hostile_wait -= dt
     body = world.nearest_body(target.pos)
-    high = math.hypot(*(target.pos - body.pos)) > body.radius + 150
+    high = world.altitude(target.pos, body) > world.clear_height
     if world.hostile_wait <= 0 and high and len(enemies(world)) < MOST:
         if spawn(world):
             world.hostile_wait = WAIT
@@ -66,21 +68,21 @@ def idle(c):
 def steer(world, c, target):
     for p in c.parts:              # they never run dry, which keeps them simple
         p.fuel, p.charge, p.ammo = p.type.fuel, p.type.charge, p.type.ammo
-    rel = target.pos - c.pos
-    dist = max(math.hypot(*rel), 1e-6)
-    way = rel / dist
+    way, dist, theirs = world.toward(c.pos, target.pos, target.vel)
+    dist = max(dist, 1e-6)
+    own = c.vel / c.scale
 
     # the velocity it would like, and the change needed to get it
     speed = min(45.0, (dist - FAR) * 0.3) if dist > FAR else -12.0 if dist < CLOSE else 0.0
-    change = target.vel + way * speed - c.vel - world.gravity(c.pos[None])[0]
+    change = theirs + way * speed - own - world.gravity(c.pos[None])[0] / c.scale
     body = world.nearest_body(c.pos)
     up = c.pos - body.pos
     height = math.hypot(*up)
-    if height < body.radius * (3.5 if body.hole else 1) + 60:
+    if world.altitude(c.pos, body) < (2.5 * body.radius if body.hole else 0) + world.low_height:
         change = up / height * 40.0        # too low: climb first
 
     # lead the target, with an aim that wanders a little
-    lead = rel + (target.vel - c.vel) * dist / BULLET_SPEED
+    lead = way * dist + (theirs - own) * dist / BULLET_SPEED
     wander = 0.07 * math.sin(world.time * 1.3 + id(c.command) % 7)
     shot = math.atan2(lead[1], lead[0]) + wander
     push = math.hypot(*change)
@@ -108,11 +110,11 @@ def steer(world, c, target):
 def defend(world, c):
     """Shoot at a missile that has come close."""
     threat = min((m for m in world.missiles if not m.hostile), key=lambda m: math.hypot(*(m.pos - c.pos)), default=None)
-    gap = threat.pos - c.pos if threat else np.zeros(2)
+    gap = (threat.pos - c.pos) / c.scale if threat else np.zeros(2)
     for p in c.parts if threat else ():
         reach, error = DEFEND.get(p.kind, (0, 0))
         if math.hypot(*gap) < reach:
-            lead = gap + (threat.vel - c.vel) * math.hypot(*gap) / BULLET_SPEED if p.kind == "gun" else gap
+            lead = gap + (threat.vel - c.vel) / c.scale * math.hypot(*gap) / BULLET_SPEED if p.kind == "gun" else gap
             way = math.atan2(lead[1], lead[0]) + error * math.sin(world.time * 9 + id(threat) % 7)
             c.aim = c.pos + math.hypot(*lead) * np.array([math.cos(way), math.sin(way)])
             p.on = True

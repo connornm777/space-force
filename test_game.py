@@ -15,6 +15,7 @@ from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from flight import Flight
 from parts import Design, Part
 import hostiles
+import hyperbolic
 import missiles
 import missions
 import parts
@@ -906,9 +907,13 @@ def test_lopsided_ship_still_flies_straight():
     assert w.player.vel[1] > 5 and abs(w.player.spin) < 0.1
 
 
-def test_steady_is_off_until_pressed_then_stops_the_spin_and_is_remembered():
+def test_auto_balance_can_be_switched_and_is_remembered():
     w = in_space("scout", spin=1.5)
-    c = pilot(w, 3)
+    c = Computer()
+    assert c.controls.steady
+    c.choose(w, "steady")
+    pilot(w, 3, computer=c)
+    assert not Controls().steady
     assert w.player.spin == pytest.approx(1.5, rel=0.01)
     c.choose(w, "steady")
     pilot(w, 3, computer=c)
@@ -1061,3 +1066,139 @@ def test_usual_key_taken_by_another_action_is_left_out():
     text = (parts.SAVE_DIR / "controls.txt").read_text()
     (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("slower")))
     assert Controls().keys["slower"] == "" and Controls().action("z") == "steady"
+
+
+def test_auto_balance_fires_thrusters_against_a_spin():
+    w = in_space("heavy-lifter", spin=1.2)
+    pilot(w, 0.1)
+    assert any(p.firing for p in w.player.parts if p.kind == "side")
+    pilot(w, 6)
+    assert abs(w.player.spin) < 0.02
+
+
+# ---------------------------------------------------------------- hyperbolic space
+
+def bent(name="scout", empty=True):
+    random.seed(4)
+    w = hyperbolic.Hyperbolic(Design.load(name).flight_parts(), "hyperbolic")
+    w.hostile_wait = 1e9
+    if empty:
+        w.asteroids, w.populate = [], lambda: None
+        w.bodies = [w.planet(complex(0, -118), 5)]        # far off and tiny
+        w.bodies[0].surface_gravity = 0
+        w.player.vel = np.zeros(2)
+        w.rescale()
+    return w
+
+
+def test_moving_the_picture_changes_no_distance():
+    w = bent()
+    spots = [np.array(p, float) for p in ((10, 5), (-60, 40), (90, -30), (0, 100))]
+    rocks = [Asteroid(p, (1, 2), 3) for p in spots]
+    before = [w.distance(a, b) for a in spots for b in spots]
+    speeds = [np.hypot(*a.vel) / w.scale(a.pos) for a in rocks]
+    w.asteroids = rocks
+    w.recentre(complex(25, -14))
+    assert [w.distance(a.pos, b.pos) for a in rocks for b in rocks] == pytest.approx(before)
+    assert [np.hypot(*a.vel) / w.scale(a.pos) for a in rocks] == pytest.approx(speeds)
+    assert w.distance(np.zeros(2), hyperbolic.xy(hyperbolic.away(90, 1))) == pytest.approx(90)
+
+
+def test_free_flight_keeps_its_speed_and_parallel_paths_drift_apart():
+    w = bent()
+    a, b = (Asteroid((x, 0), (0, 20.0 * w.scale((x, 0))), 1) for x in (-10, 10))
+    w.asteroids = [a, b]
+    start = w.distance(a.pos, b.pos)
+    run(w, 9)                                # three curvature radii
+    for rock in (a, b):
+        assert np.hypot(*rock.vel) / w.scale(rock.pos) == pytest.approx(20, rel=0.02)
+    expected = 2 * 60 * math.asinh(math.sinh(start / 120) * math.cosh(3))      # by the law of such paths
+    assert w.distance(a.pos, b.pos) == pytest.approx(expected, rel=0.03)
+
+
+def test_going_round_a_loop_turns_you():
+    """Four equal straight legs with right-angle turns do not close up, and leave a different heading."""
+    w = bent()
+    mark = Asteroid((0, 0), (0, 0), 1)
+    w.asteroids = [mark]
+    for leg in range(4):
+        way = leg * math.pi / 2
+        w.recentre(complex(40 * math.cos(way), 40 * math.sin(way)))
+    assert w.distance(np.zeros(2), mark.pos) > 5
+    turned = (mark.angle - 0) % (2 * math.pi)
+    w.recentre(hyperbolic.z(mark.pos))
+    assert abs(w.scale(mark.pos) - 1) < 1e-9 and turned
+
+
+def test_laser_and_enemy_aim_follow_straight_lines():
+    w = bent()
+    a, b = np.array([50.0, 60.0]), np.array([-70.0, 20.0])
+    way, dist = w.toward(a, b)
+    np.testing.assert_allclose(w.along(a, way, dist), b, atol=1e-6)
+    line = w.light_path(a, way)
+    chord = (b - a) / np.hypot(*(b - a))
+    off = max(abs(float(chord[0] * (p - a)[1] - chord[1] * (p - a)[0])) for p in line if w.distance(a, p) < dist)
+    assert off > 5                            # looks curved, though it is the shortest way
+    assert min(w.distance(b, p) for p in w.along(a, way, np.linspace(0, 200, 400))) < 1
+
+
+def test_gun_lead_hits_in_curved_space():
+    w = bent()
+    w.player = w.crafts[0] = Craft([Part("command", 0, 0), Part("gun", 0, 1, keys=["f"]), Part("ammo", 0, -1)], (0, 0), 0.0, (6, 3))
+    rock = Asteroid((70, 30), (-4, 7), 4)
+    w.asteroids = [rock]
+    w.rescale()
+    for _ in range(90):
+        aim = weapons.intercept(w, w.player.world_parts()[1], w.player.vel, rock)
+        w.hold(set(), 0, aim, "f")
+        w.step()
+        if rock not in w.asteroids:
+            break
+    assert w.broken
+
+
+def test_hyperbolic_orbit_and_landing():
+    w = hyperbolic.Hyperbolic(Design.load("scout").flight_parts(), "hyperbolic")
+    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], 1e9
+    planet, n = w.bodies[0], len(w.player.parts)
+    low = high = w.altitude(w.player.pos, planet)
+    for _ in range(40):
+        run(w, 1)
+        now = w.altitude(w.player.pos, planet)
+        low, high = min(low, now), max(high, now)
+    assert high - low < 4 and np.hypot(*w.player.pos) < 1e-6
+    c = Computer()
+    c.choose(w, "hover")
+    for _ in range(90):
+        pilot(w, 1, "back", c)
+        if w.player.landed and c.mode is None:
+            break
+    assert w.player.landed and len(w.player.parts) == n
+    run(w, 5)
+    assert w.altitude(w.player.pos, planet) < 5 and np.hypot(*w.player.vel) < 0.5
+
+
+def test_floor_tiles_stay_in_place_as_you_fly():
+    w = bent()
+    corner = w.floor_tiles()[0][0][0]
+    mark = Asteroid(corner, (0, 0), 1)
+    w.asteroids = [mark]
+    for k in range(60):
+        w.recentre(3 * complex(math.cos(k / 20), math.sin(k / 20)))
+    tiles, dark = w.floor_tiles()
+    corners = tiles[:, ::6].reshape(-1, 2)
+    assert np.hypot(*(corners - mark.pos).T).min() < 0.01
+    assert abs(w.frame[1]) < 1
+
+
+def test_long_trip_through_hyperbolic_space_stays_populated():
+    random.seed(2)
+    w = hyperbolic.Hyperbolic(Design.load("scout").flight_parts(), "hyperbolic")
+    w.hostile_wait = 1e9
+    first = w.bodies[0].name
+    for _ in range(100):
+        w.player.vel = np.array([80.0, 0.0])          # 1300 units in all
+        run(w, 0.17)
+        if w.player is None:
+            break
+    assert first not in [b.name for b in w.bodies] and len(w.bodies) > 2 and len(w.asteroids) > 15

@@ -13,6 +13,7 @@ import sound
 import weapons
 from computer import SIDES, Computer
 from craft import WHEEL_LIMIT
+from hyperbolic import DISK, Hyperbolic
 from parts import WEAPONS, draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT, World
@@ -59,10 +60,13 @@ class Flight:
         self.restart()
 
     def restart(self):
-        self.world = World(self.parts_factory(), self.start)
+        self.world = (Hyperbolic if self.start == "hyperbolic" else World)(self.parts_factory(), self.start)
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
         self.zoom, self.map_zoom, self.shown_zoom = SIGHT_ZOOM, 0.12, SIGHT_ZOOM
+        if self.world.curved:                      # the map shows all of space at once
+            self.zoom = self.shown_zoom = 7.0      # far enough out to see that something is off
+            self.map_zoom = 0.46 * pygame.display.get_surface().get_height() / DISK
         self.map, self.pan = False, np.zeros(2)
         self.warp, self.clock = 1, 0.0
         self.cam = self.world.player.pos.copy()
@@ -105,10 +109,11 @@ class Flight:
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
         elif e.type == pygame.MOUSEWHEEL:
+            least = 2.0 if self.world.curved else 0.004 if self.map else 0.5
             if self.map:
-                self.map_zoom = max(0.004, min(3.0, self.map_zoom * 1.2 ** e.y))
+                self.map_zoom = max(least, min(max(3.0, 5 * least), self.map_zoom * 1.2 ** e.y))
             else:
-                self.zoom = max(0.5, min(40.0, self.zoom * 1.15 ** e.y))
+                self.zoom = max(least, min(40.0, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
 
@@ -173,8 +178,8 @@ class Flight:
         if craft:
             self.cam = craft.pos.copy()
             self.path_age += 1
-            if self.path_age > 8:
-                self.path, self.path_age = self.world.predict(craft, 205), 0
+            if self.path_age > 8 or self.world.curved:
+                self.path, self.path_age = self.world.predict(craft, 120 if self.world.curved else 205), 0
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
@@ -204,9 +209,11 @@ class Flight:
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
         surf.fill((4, 5, 12))
+        if self.world.curved:
+            self.draw_floor(surf)
         hole = next((b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
                      and self.visible(b.pos, b.radius * 12)), None)
-        for tile, drift, stars in self.stars:
+        for tile, drift, stars in self.stars if not self.world.curved else ():
             ox, oy = int(-self.eye[0] * drift * 4) % 1024 - 1024, int(self.eye[1] * drift * 4) % 1024 - 1024
             corners = [(x, y) for x in range(ox, self.size[0], 1024) for y in range(oy, self.size[1], 1024)]
             if hole:
@@ -218,9 +225,10 @@ class Flight:
             self.draw_bent_grid(surf, hole)
         for pulse in self.world.radar.pulses:
             fade = 1 - pulse["radius"] / radar.RANGE
-            if pulse["radius"] * self.shown_zoom < 5000:
+            centre, radius = self.world.circle(pulse["origin"], pulse["radius"])
+            if radius * self.shown_zoom < 5000:
                 pygame.draw.circle(surf, (int(20 + 40 * fade), int(40 + 120 * fade), int(40 + 80 * fade)),
-                                   self.px(pulse["origin"]), max(1, pulse["radius"] * self.shown_zoom), 1)
+                                   self.px(centre), max(1, radius * self.shown_zoom), 1)
         for b in self.world.bodies:
             self.draw_body(surf, b)
         self.draw_path(surf)
@@ -237,7 +245,7 @@ class Flight:
             if b.hostile and not scan.in_sight(world, b.pos) or not self.visible(b.pos, 5):
                 continue
             color = (255, 110, 90) if b.hostile else (255, 240, 130)
-            streak = (b.vel - (world.player.vel if world.player else 0)) * 0.012
+            streak = (b.vel - (world.player.vel if world.player else 0) * world.scale(b.pos)) * 0.012
             pygame.draw.line(surf, color, self.px(b.pos - streak), self.px(b.pos), max(1, int(0.15 * self.shown_zoom)))
         for points, hostile in self.world.beams:
             line = [self.px(p) for p in points]
@@ -252,7 +260,7 @@ class Flight:
             if self.visible((x, y), 1) and scan.in_sight(world, (x, y)):
                 pygame.draw.circle(surf, (255, int(120 + 120 * life), 60), self.px((x, y)), max(1, 0.12 * self.shown_zoom))
         for pos, age in self.world.blasts:
-            r = missiles.BLAST_RADIUS * min(1, age * 4) * self.shown_zoom
+            r = missiles.BLAST_RADIUS * world.scale(pos) * min(1, age * 4) * self.shown_zoom
             if self.visible(pos, missiles.BLAST_RADIUS):
                 pygame.draw.circle(surf, (255, int(230 - 340 * age), int(140 - 270 * age)), self.px(pos), max(2, r),
                                    max(1, int(r * (0.6 - age))))
@@ -260,6 +268,18 @@ class Flight:
             self.draw_missile(surf, m)
         self.draw_targeting(surf)
         self.draw_hud(surf)
+
+    def draw_floor(self, surf):
+        """The tiles that show the shape of hyperbolic space. They are all the same size and shape."""
+        shapes, dark = self.world.floor_tiles()
+        screen = (shapes - self.eye) * (self.shown_zoom, -self.shown_zoom) + self.mid
+        low, high = screen.min(1), screen.max(1)
+        shown = (high > 0).all(1) & (low < self.size).all(1) & ((high - low).max(1) > 1.5)
+        for shape, shade in zip(screen[shown].tolist(), dark[shown]):
+            pygame.draw.polygon(surf, (10, 13, 28) if shade else (19, 25, 50), shape)
+        for shape in screen[shown].tolist():
+            pygame.draw.aalines(surf, (44, 56, 98), True, shape)
+        pygame.draw.circle(surf, (90, 110, 170), self.px((0, 0)), DISK * self.shown_zoom, 2)
 
     # Light passing a black hole is bent, so something really at distance d from its
     # centre (on screen) is seen at (d + sqrt(d*d + 4*E*E)) / 2, where E is the Einstein
@@ -368,7 +388,7 @@ class Flight:
         x, y = self.px(m.pos)
         if not (-50 < x < self.size[0] + 50 and -50 < y < self.size[1] + 50):
             return
-        k = max(5.0, 0.6 * self.shown_zoom)
+        k = max(5.0 * min(1, 0.4 + self.world.scale(m.pos)), 0.6 * self.shown_zoom * self.world.scale(m.pos))
         c, s = math.cos(m.angle) * k, math.sin(m.angle) * k
         if m.burning:
             f = random.uniform(1.8, 3.0)
@@ -440,7 +460,7 @@ class Flight:
                 pygame.draw.circle(surf, b.color, (x, y), max(r, 3))
                 if not b.deadly:
                     pygame.draw.circle(surf, tuple(int(c * 0.82) for c in b.color), (x, y), max(r * 0.985 - 2, 2))
-        if self.shown_zoom < 0.6:
+        if self.shown_zoom < 0.6 or self.world.curved and self.shown_zoom < 8:
             text(surf, b.name, (x, y + max(r, 4) + 6), DIM, 18, "midtop")
 
     def draw_ground(self, surf, b):
@@ -458,7 +478,7 @@ class Flight:
 
     def draw_path(self, surf):
         points, target = self.path
-        if self.world.player is None or self.world.player.landed or len(points) < 2 or self.shown_zoom > 3:
+        if self.world.player is None or self.world.player.landed or len(points) < 2 or self.shown_zoom > (9 if self.world.curved else 3):
             return
         dots = [self.px(p) for p in points]
         for a, b in zip(dots[::2], dots[1::2]):
@@ -484,7 +504,7 @@ class Flight:
         pygame.draw.polygon(surf, tuple(int(c * 0.6) for c in color), pts, 2)
 
     def draw_craft(self, surf, craft):
-        if self.shown_zoom < ICON_ZOOM:
+        if self.shown_zoom * craft.scale < ICON_ZOOM:
             x, y = self.px(craft.pos)
             if craft is self.world.player:
                 c, s = math.cos(craft.angle), math.sin(craft.angle)
@@ -494,7 +514,7 @@ class Flight:
             else:
                 pygame.draw.circle(surf, DIM, (x, y), 2)
             return
-        R, z = craft.rotation(), self.shown_zoom
+        R, z = craft.rotation(), self.shown_zoom * craft.scale
         for p, centre in zip(craft.parts, craft.world_parts()):
             up = R @ np.array(p.facing, float) * z
             throttle = 0.35 + 0.65 * p.firing
@@ -526,7 +546,7 @@ class Flight:
     def draw_radar(self, surf):
         size = 105
         cx, cy = self.size[0] - size - 16, self.size[1] - size - 16
-        scale, scan = size / radar.RANGE, self.world.radar
+        scale, scan = size / (DISK if self.world.curved else radar.RANGE), self.world.radar
         dial = pygame.Surface((2 * size + 1, 2 * size + 1), pygame.SRCALPHA)
         pygame.draw.circle(dial, (6, 22, 18, 225), (size, size), size)
         for ring in (1 / 3, 2 / 3, 1):
@@ -535,7 +555,8 @@ class Flight:
             rel = (p - self.cam) * scale
             return size + rel[0], size - rel[1]
         for pulse in scan.pulses:
-            pygame.draw.circle(dial, (70, 200, 140), spot(pulse["origin"]), max(1, pulse["radius"] * scale), 1)
+            centre, radius = self.world.circle(pulse["origin"], pulse["radius"])
+            pygame.draw.circle(dial, (70, 200, 140), spot(centre), max(1, radius * scale), 1)
         for pos, extent, age, ship in scan.blips:
             x, y = spot(pos)
             if math.hypot(x - size, y - size) < size - 2:
@@ -577,7 +598,7 @@ class Flight:
     def draw_flight_keys(self, surf):
         """The maneuver keys along the bottom, lit while they are on, and the keys that push and turn."""
         keys, w, h = self.controls.keys, *self.size
-        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else name.capitalize()}")
+        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else name.capitalize()}")
                  for name in controls.MANEUVERS]
         x = w / 2 - 56 * len(chips)
         for name, label in chips:
@@ -602,8 +623,8 @@ class Flight:
             b = self.world.nearest_body(craft.pos)
             rel = craft.pos - b.pos
             dist = np.hypot(*rel)
-            low = craft.radius if not craft.landed else dist - b.radius
-            text(surf, f"{b.name}: {max(0, dist - b.radius - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
+            low = craft.radius if not craft.landed else math.inf
+            text(surf, f"{b.name}: {max(0, self.world.altitude(craft.pos, b) - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
             text(surf, f"Speed {np.hypot(*craft.vel):.0f}   Climb {craft.vel @ rel / dist:+.0f}", (16, 36), INK, 20)
             tanks = [p for p in craft.parts if p.kind == "tank"]
             fuel = sum(p.fuel for p in tanks) / max(1e-9, sum(p.type.fuel for p in tanks))

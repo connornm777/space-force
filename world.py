@@ -86,6 +86,7 @@ def make_bodies(start):
 class Asteroid:
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
+        self.size = radius     # its real radius; the other one is as drawn, see hyperbolic.py
         self.mass = 0.6 * math.pi * radius ** 2
         self.heat = 0.0        # from lasers; it splits at 1
         self.angle, self.spin = random.uniform(0, 6.28), random.uniform(-0.6, 0.6)
@@ -95,12 +96,14 @@ class Asteroid:
 
 
 class World:
+    curved = False             # whether space itself is, see hyperbolic.py
+    clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
+    appear_at = hostiles.APPEAR_AT
+
     def __init__(self, parts, start="pad"):
         """`start` is "pad", "orbit", "hole" or a Mission."""
         mission = None if isinstance(start, str) else start
         start = mission.start if mission else start
-        self.bodies = make_bodies(start)
-        self.home = next((b for b in self.bodies if b.name == "Home"), None)
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts = [], [], []
         self.targeting = None      # missile lock in progress
@@ -112,6 +115,14 @@ class World:
         self.noises = []       # (sound, place, loudness) since the screen last played them
         self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
+        self.player, self.crafts = craft, [craft]
+        self.arrange(craft, start)
+        self.mission = missions.Run(mission, self) if mission else None
+
+    def arrange(self, craft, start):
+        """Set up the planets and put the player's ship in place."""
+        self.bodies = make_bodies(start)
+        self.home = next((b for b in self.bodies if b.name == "Home"), None)
         if start == "pad":
             low = craft.r[:, 1].min() - 0.5
             craft.pos = self.home.pos + (0, self.home.radius - low)
@@ -120,14 +131,34 @@ class World:
             r = 700 if body.hole else body.radius + 250
             craft.pos = body.pos + (0, r)
             craft.vel = np.array([body.orbit_speed(r), 0.0])
-        self.player, self.crafts = craft, [craft]
         if start == "hole":
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
-        self.mission = missions.Run(mission, self) if mission else None
 
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
+
+    # ------------------------------------------------------------ geometry, for levels where space is curved
+
+    def scale(self, pos):
+        """How large things at pos are drawn, compared with their real size."""
+        return 1.0
+
+    def toward(self, a, b, vel=None):
+        """Direction from a to b, the distance, and the velocity `vel` of something at b as seen from a."""
+        rel = b - a
+        dist = math.hypot(*rel)
+        way = rel / max(dist, 1e-6)
+        return (way, dist) if vel is None else (way, dist, vel)
+
+    def distance(self, a, b):
+        return self.toward(a, b)[1]
+
+    def circle(self, centre, radius):
+        return centre, radius
+
+    def altitude(self, pos, body):
+        return math.hypot(*(pos - body.pos)) - body.radius
 
     # ------------------------------------------------------------ gravity
 
@@ -305,7 +336,7 @@ class World:
         if self.player:
             boss = self.boss and self.boss.craft(self)
             self.crafts = [c for c in self.crafts if c in (self.player, boss) or
-                           ((c.command or c.age < 120) and np.hypot(*(c.pos - self.player.pos)) <
+                           ((c.command or c.age < 120) and self.distance(c.pos, self.player.pos) <
                             (hostiles.LOSE_AT if c.command else 3000))]
             if len(self.crafts) > 40:      # drop the oldest wreckage first
                 piloted = [c for c in self.crafts if c.command]
@@ -363,14 +394,14 @@ class World:
     def shatter(self, a, push, scores=True):
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
-        self.noise("rock-big" if a.radius > 3 else "rock-small", a.pos)
+        self.noise("rock-big" if a.size > 3 else "rock-small", a.pos)
         self.score += 10 if scores else 0
         self.broken += scores
-        if a.radius > 2.2:
+        if a.size > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
             for s in (-1, 1):
                 self.asteroids.append(Asteroid(a.pos + side * s * a.radius * 0.6,
-                                               a.vel + side * s * random.uniform(2, 6), a.radius * 0.62))
+                                               a.vel + side * s * random.uniform(2, 6), a.size * 0.62))
 
     def coast(self, thing, dt):
         """Move something under gravity alone. Returns the time that passed for it."""
@@ -452,11 +483,12 @@ class World:
                 rel = a.pos - centres
                 dist = np.hypot(*rel.T)
                 i = int(dist.argmin())
-                depth = a.radius + PART_RADIUS - dist[i]
+                reach = PART_RADIUS * c.scale
+                depth = a.radius + reach - dist[i]
                 if depth <= 0:
                     continue
                 n = rel[i] / max(dist[i], 1e-6)
-                point = centres[i] + n * PART_RADIUS
+                point = centres[i] + n * reach
                 j = self.impulse(c, point, n, a.vel, 1 / a.mass)
                 if j:
                     self.noise("clank", point, min(1.0, j / 60))
@@ -474,13 +506,13 @@ class World:
                 rel = pd[None] - pc[:, None]
                 dist = np.sqrt((rel ** 2).sum(-1))
                 i, m = np.unravel_index(dist.argmin(), dist.shape)
-                depth = 2 * PART_RADIUS - dist[i, m]
+                depth = PART_RADIUS * (c.scale + d.scale) - dist[i, m]
                 if depth <= 0:
                     continue
                 n = rel[i, m] / max(dist[i, m], 1e-6)
-                point = pc[i] + n * PART_RADIUS
+                point = pc[i] + n * PART_RADIUS * c.scale
                 arm = float(cross(point - d.pos, n))
-                j = self.impulse(c, point, n, d.velocity_at(point), 1 / d.mass + arm ** 2 / d.inertia)
+                j = self.impulse(c, point, n, d.velocity_at(point), 1 / d.mass + arm ** 2 / d.inertia / d.scale ** 2)
                 if j:
                     self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
@@ -495,4 +527,4 @@ class World:
         if closing <= 0:
             return 0.0
         arm = float(cross(point - c.pos, n))
-        return 1.2 * closing / (1 / c.mass + arm ** 2 / c.inertia + other_inv_mass)
+        return 1.2 * closing / (1 / c.mass + arm ** 2 / c.inertia / c.scale ** 2 + other_inv_mass)

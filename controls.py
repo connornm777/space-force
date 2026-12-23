@@ -6,7 +6,7 @@ ACTIONS = {                          # name: (what it does, usual key)
     "forward": ("Forward", "w"), "back": ("Back", "s"),
     "left": ("Slide left", "a"), "right": ("Slide right", "d"),
     "turn left": ("Turn left", "q"), "turn right": ("Turn right", "e"),
-    "steady": ("Steady: stop spinning, hold heading", "1"),
+    "steady": ("Auto-balance: thrusters stop any spin", "1"),
     "stop": ("Stop: slow to a standstill", "2"),
     "along": ("Point along your path", "3"),
     "against": ("Point against your path", "4"),
@@ -22,14 +22,14 @@ ARROWS = {"up": "forward", "down": "back", "left": "turn left", "right": "turn r
 class Controls:
     def __init__(self):
         self.keys = {name: key for name, (_, key) in ACTIONS.items()}
-        self.steady = False              # stays as the pilot left it, from one flight to the next
+        self.steady = True               # auto-balance; stays as the pilot left it, from one flight to the next
         known = {}
         try:
             for line in (parts.SAVE_DIR / FILE).read_text().splitlines():
                 name, _, key = line.partition(" = ")
                 if name in self.keys and key:
                     known[name] = key
-                elif name == "steady is":
+                elif name == "auto-balance":
                     self.steady = key == "on"
         except OSError:
             pass
@@ -55,4 +55,4 @@ class Controls:
     def save(self):
         parts.SAVE_DIR.mkdir(exist_ok=True)
         (parts.SAVE_DIR / FILE).write_text("".join(f"{name} = {key}\n" for name, key in
-                                                      [*self.keys.items(), ("steady is", "on" if self.steady else "off")]))
+                                                      [*self.keys.items(), ("auto-balance", "on" if self.steady else "off")]))
