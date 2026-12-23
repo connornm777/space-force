@@ -80,7 +80,8 @@ class Planet(Body):
 
 
 class Hyperbolic(World):
-    curved = True
+    curved = own_light = True
+    start_zoom = 7.0              # far enough out to see that something is off
     clear_height = 70.0           # hostile ships come once the player is this far above a planet
     low_height = 25.0             # and climb when they are below this themselves
     appear_at = 240.0
@@ -323,8 +324,7 @@ class Hyperbolic(World):
     def populate(self):
         """New planets and rocks come up from the rim as old ones fall behind. There is so much room
         out there that a planet lost from sight would hardly ever be found again."""
-        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - self.nearest_body(a.pos).pos))
-                          > self.nearest_body(a.pos).radius + a.radius and real(math.hypot(*a.pos)) < ROCK_RANGE * 1.3]
+        self.asteroids = [a for a in self.asteroids if real(math.hypot(*a.pos)) < ROCK_RANGE * 1.3]
         if self.player is None:
             return
         self.bodies = [b for b in self.bodies if real(abs(b.heart)) < PLANET_LOST] or self.bodies[:1]

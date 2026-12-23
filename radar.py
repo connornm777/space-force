@@ -108,6 +108,8 @@ class Radar:
             world.coast(c, dt)
             c.age += dt
             body = world.nearest_body(c.pos)
+            if not c.ship:
+                world.bounce(c, body)
             if (c.age > c.expires or math.hypot(*(c.pos - body.pos)) < body.radius
                     or self.in_sight(world, c.pos) or math.hypot(*(c.pos - world.player.pos)) > CONTACT_RANGE):
                 del self.contacts[key]

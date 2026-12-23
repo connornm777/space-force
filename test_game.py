@@ -16,6 +16,7 @@ from flight import Flight
 from parts import Design, Part
 import hostiles
 import hyperbolic
+import levels
 import missiles
 import missions
 import parts
@@ -755,7 +756,7 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- missions
 
 def mission(key, ship="scout"):
-    w = World(Design.load(ship).flight_parts(), next(m for m in missions.MISSIONS if m.key == key))
+    w = levels.make_world(Design.load(ship).flight_parts(), next(m for m in missions.MISSIONS if m.key == key))
     w.populate = lambda: None
     return w
 
@@ -1195,10 +1196,176 @@ def test_long_trip_through_hyperbolic_space_stays_populated():
     random.seed(2)
     w = hyperbolic.Hyperbolic(Design.load("scout").flight_parts(), "hyperbolic")
     w.hostile_wait = 1e9
-    first = w.bodies[0].name
+    first = w.bodies[0]
     for _ in range(100):
         w.player.vel = np.array([80.0, 0.0])          # 1300 units in all
         run(w, 0.17)
         if w.player is None:
             break
-    assert first not in [b.name for b in w.bodies] and len(w.bodies) > 2 and len(w.asteroids) > 15
+    assert all(b is not first for b in w.bodies) and len(w.bodies) > 2 and len(w.asteroids) > 15
+
+
+# ---------------------------------------------------------------- levels and their menu
+
+@pytest.mark.parametrize("level", levels.LEVELS, ids=lambda level: level.key)
+def test_every_level_can_be_flown(level):
+    w = levels.make_world(Design.load("scout").flight_parts(), level.key)
+    w.hostile_wait = 0
+    n = len(w.player.parts)
+    w.asteroids.clear()
+    pilot(w, 4)
+    assert len(w.player.parts) == n
+    points, _ = w.predict(w.player)
+    assert w.player.landed or len(points) > 10
+
+
+def twin_world():
+    w = levels.make_world(Design.load("scout").flight_parts(), "twins")
+    w.asteroids, w.populate, w.hostile_wait = [], lambda: None, 1e9
+    return w
+
+
+def test_twin_holes_circle_each_other_and_pull_together():
+    w = twin_world()
+    a, b = w.bodies
+    before = a.pos.copy()
+    turn = 2 * math.pi / abs(w.rate)
+    for _ in range(round(turn / 2 / DT)):
+        w.phase += w.rate * DT
+    w.place_holes()
+    np.testing.assert_allclose(a.pos, -before, atol=5)
+    assert np.hypot(*(a.pos - b.pos)) == pytest.approx(800)
+    np.testing.assert_allclose(w.gravity(np.zeros((1, 2))), 0, atol=1e-6)      # balanced in the middle
+    a.feed(2000)
+    w.place_holes()
+    assert np.hypot(*a.pos) < np.hypot(*b.pos)                    # the heavier one moves less
+
+
+def test_predicted_path_between_moving_holes_is_right():
+    w = twin_world()
+    w.player.pos, w.player.vel = np.array([0.0, 900.0]), np.array([20.0, -30.0])
+    ghost = SimpleNamespace(pos=w.player.pos.copy(), vel=w.player.vel.copy())
+    path, _ = w.predict(ghost)
+    run(w, 10)
+    assert min(np.hypot(*(np.array(p) - w.player.pos)) for p in path) < 12
+
+
+def test_flying_between_the_holes_counts_but_passing_outside_does_not():
+    w = mission("needle")
+    a, b = w.bodies
+    line = (b.pos - a.pos) / 800
+    across = np.array([-line[1], line[0]])
+    def cross_at(place):
+        w.player.pos, w.player.vel, w.side = place - across * 3, across * 100, None
+        run(w, 0.1)
+    cross_at(b.pos + line * 300)
+    assert w.threaded == 0
+    cross_at((a.pos + b.pos) / 2)
+    assert w.threaded == 1 and w.mission.stage == 1
+    w.player.pos = np.array([0.0, 1100.0])
+    run(w, 0.1)
+    assert w.mission.done
+
+
+def test_planet_hopper_counts_each_new_planet_once():
+    w = mission("hopper")
+    run(w, 3)
+    assert missions.hopped(w) == 0
+    for name in ("Crumb", "Marble", "Marble", "Dot"):
+        planet = missions.body(w, name)
+        w.player.pos, w.player.vel = planet.pos + (0, planet.radius + 25), np.zeros(2)
+        w.player.angle, w.player.spin = 0.0, 0.0
+        run(w, 0.1)                       # so that it no longer counts as landed
+        c = Computer()
+        c.choose(w, "hover")
+        pilot(w, 14, "back", c)
+        assert w.player.landed and len(w.player.parts) == len(Design.load("scout").parts)
+    assert missions.hopped(w) == 3 and not w.mission.done
+
+
+def test_ring_is_crowded_and_moves_with_you():
+    random.seed(1)
+    np.random.seed(1)
+    w = levels.make_world(Design.load("scout").flight_parts(), "ring")
+    assert len(w.asteroids) > 40
+    speeds = [np.hypot(*(a.vel - w.player.vel)) for a in w.asteroids if w.distance(a.pos, w.player.pos) < 150]
+    assert max(speeds) < 30
+
+
+def test_level_menu_chooses_and_launches(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    press(pygame.K_TAB)
+    assert game.screen is game.menu
+    game.frame([], DT)
+    names = [level.key for level in levels.LEVELS] + missions.MISSIONS
+    cards = game.menu.buttons.items[:len(names)]
+    for (rect, _), start in zip(cards, names):
+        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
+        assert game.editor.start == start
+    press(pygame.K_ESCAPE)
+    assert game.screen is game.editor
+    game.editor.choose("twins")
+    press(pygame.K_TAB)
+    press(pygame.K_RETURN)
+    assert game.screen.world.bodies[0].name == "Castor"
+
+
+# ---------------------------------------------------------------- asteroids that crack and bounce
+
+def shots_to_split(size):
+    w = armed()
+    rock = Asteroid(w.player.pos + (60, 0), (0, 0), size)
+    w.asteroids = [rock]
+    for n in range(1, 40):
+        w.bullets = [weapons.Bullet(rock.pos - (size + 1, 0), np.array([220.0, 0]), False)]
+        run(w, 0.05)
+        if rock not in w.asteroids:
+            return n
+        assert 0 < rock.damage < 1
+
+
+def test_big_rocks_crack_before_they_split():
+    assert shots_to_split(2) == 1
+    assert 3 <= shots_to_split(5) <= 5
+    assert 7 <= shots_to_split(7) <= 11
+
+
+def test_rocks_bounce_off_planets_and_come_to_rest():
+    w = World(Design.load("scout").flight_parts(), "orbit")
+    w.hostile_wait = math.inf
+    home = w.home
+    rock = Asteroid(home.pos + (0, home.radius + 60.0), (5, -20), 4)
+    w.asteroids, w.populate = [rock], lambda: None
+    highest, hit = 0, False
+    for _ in range(int(40 / DT)):
+        w.move_asteroids(DT)
+        hit = hit or rock.vel @ (rock.pos - home.pos) > 0
+        highest = max(highest, w.distance(rock.pos, home.pos) - home.radius if hit else 0)
+        assert w.distance(rock.pos, home.pos) >= home.radius + 3.9
+    assert rock in w.asteroids and 10 < highest < 55
+    assert np.hypot(*rock.vel) < 1
+
+
+def test_rocks_bounce_in_curved_space_too():
+    w = levels.make_world(Design.load("scout").flight_parts(), "hyperbolic")
+    w.hostile_wait = math.inf
+    w.bodies = w.bodies[:1]
+    planet = w.bodies[0]
+    out = -planet.pos / np.hypot(*planet.pos)
+    rock = Asteroid(planet.pos + out * (planet.radius + 6), -out * 8, 2)
+    w.asteroids = [rock]
+    w.rescale()
+    run(w, 3)
+    assert rock in w.asteroids
+    assert w.altitude(rock.pos, planet) > 1
+
+
+def test_stars_still_burn_rocks():
+    w = levels.make_world(Design.load("scout").flight_parts(), "pocket")
+    w.asteroids = [Asteroid((0, 120.0), (0, -30), 3)]
+    run(w, 3)
+    assert not w.asteroids
