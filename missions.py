@@ -25,7 +25,7 @@ class Mission:
     key: str
     name: str
     brief: str
-    start: str                       # "pad", "orbit" or "hole", as in free flight
+    start: str                       # key of the level it takes place in, see levels.py
     goals: list
     setup: object = None             # function of the world, to change the starting point
     update: object = None            # function of the world, called every step
@@ -37,6 +37,7 @@ class Run:
 
     def __init__(self, mission, world):
         self.mission, self.stage, self.wait = mission, 0, 0.0
+        self.visited = set()         # names of bodies landed on, for missions that count them
         self.rested = 0.0            # seconds spent standing on the ground
         world.hostile_wait = math.inf
         if mission.setup:
@@ -91,6 +92,19 @@ def land(name, text):
     return Goal(lambda w: text, landed_on(name), lambda w: body(w, name).pos)
 
 
+def middle(world):
+    """How far the player is from the point the twin black holes circle around."""
+    return math.hypot(*world.player.pos) if world.player else math.inf
+
+
+def hopped(world):
+    """The small planets stood on so far, not counting the first."""
+    seen, craft = world.mission.visited, world.player
+    if world.mission.rested > STAND_TIME:
+        seen.add(world.nearest_body(craft.pos).name)
+    return len(seen - {"Pip"})
+
+
 # ------------------------------------------------------------ the missions
 
 def send_ambush(world):
@@ -134,6 +148,15 @@ MISSIONS = [
                   lambda w: distance(w, w.bodies[0]) < 300, lambda w: w.bodies[0].pos),
              Goal(lambda w: f"Escape to a distance of 650 ({distance(w, w.bodies[0]):.0f} now)",
                   lambda w: distance(w, w.bodies[0]) > 650)], ships=["scout", "two-stage"]),
+    Mission("hopper", "Planet hopper", "Stand on four other tiny planets. The hover key makes "
+            "landing easy, and landing refuels you.", "pocket",
+            [Goal(lambda w: f"Planets visited: {hopped(w)} of 4", lambda w: hopped(w) >= 4)], ships=["scout"]),
+    Mission("needle", "Thread the needle", "Fly between two circling black holes and get away. Brown "
+            "circles show where they will be when you arrive.", "twins",
+            [Goal(lambda w: f"Fly between the black holes ({middle(w):.0f} from the middle)", lambda w: w.threaded > 0,
+                  lambda w: np.zeros(2)),
+             Goal(lambda w: f"Get 1,000 away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > 1000)],
+            ships=["scout", "two-stage"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],

@@ -1,0 +1,137 @@
+"""The level menu: every level and mission on a card of its own."""
+import math
+
+import pygame
+
+import hyperbolic
+import levels
+import missions
+from ui import ACCENT, DIM, INK, LINE, PANEL, WARN, Buttons, text, wrapped
+
+CARD, GAP, EDGE, PICTURE = (320, 142), 14, 24, 88
+TOP, BOTTOM = 66, 70                  # height of the bars above and below the cards
+DONE = (110, 225, 140)
+
+
+def picture(key):
+    """A small drawing of a level."""
+    n = 2 * PICTURE                   # drawn twice as large, then shrunk, for smooth edges
+    s = pygame.Surface((n, n))
+    s.fill((6, 8, 18))
+    for k in range(26):
+        s.fill((130, 135, 160), ((k * 71 + 13) % n, (k * k * 37 + 29) % n, 2, 2))
+    def disc(x, y, r, color, width=0):
+        pygame.draw.circle(s, color, (x, y), r, width)
+    def hole(x, y, r):
+        disc(x, y, r + 7, (90, 45, 18))
+        disc(x, y, r + 3, (255, 205, 140))
+        disc(x, y, r, (0, 0, 0))
+    if key == "pad":
+        disc(88, 260, 150, (70, 130, 190))
+        pygame.draw.polygon(s, INK, [(88, 44), (100, 72), (100, 104), (76, 104), (76, 72)])
+        pygame.draw.polygon(s, (255, 170, 60), [(80, 106), (96, 106), (88, 136)])
+    elif key == "orbit":
+        disc(88, 88, 38, (70, 130, 190))
+        disc(88, 88, 70, ACCENT, 2)
+        disc(138, 39, 8, INK)
+    elif key == "pocket":
+        disc(88, 88, 13, (255, 170, 80))
+        for x, y, r, color in ((88, 24, 15, (110, 175, 120)), (146, 60, 19, (100, 140, 200)), (128, 134, 12, (200, 110, 120)),
+                               (66, 148, 17, (170, 130, 90)), (26, 104, 14, (150, 120, 190)), (38, 44, 9, (220, 200, 110))):
+            disc(x, y, r, color)
+    elif key == "ring":
+        ring = pygame.Rect(6, 62, 164, 52)
+        pygame.draw.ellipse(s, (150, 135, 110), ring, 9)
+        disc(88, 88, 40, (205, 175, 125))
+        s.set_clip((0, 88, n, n))
+        pygame.draw.ellipse(s, (180, 160, 130), ring, 9)
+        s.set_clip(None)
+    elif key == "hole":
+        disc(88, 88, 72, (30, 38, 66), 2)
+        disc(88, 88, 56, (44, 54, 92), 2)
+        hole(88, 88, 34)
+    elif key == "twins":
+        disc(88, 88, 52, (60, 74, 120), 2)
+        hole(47, 120, 21)
+        hole(129, 56, 21)
+    elif key == "hyperbolic":
+        for tile, dark in zip(hyperbolic.OUTLINES, hyperbolic.DARK):
+            shape = [(88 + 80 * w.real, 88 + 80 * w.imag) for w in tile]
+            pygame.draw.polygon(s, (14, 18, 38) if dark else (52, 72, 140), shape)
+        disc(88, 88, 81, (120, 145, 210), 2)
+    return pygame.transform.smoothscale(s, (PICTURE, PICTURE))
+
+
+class LevelMenu:
+    def __init__(self, editor, back, speaker):
+        self.editor, self.back, self.speaker = editor, back, speaker    # the editor holds the choice and the ship
+        self.buttons, self.pictures = Buttons(), {}
+        self.scroll, self.hidden = 0, 0          # pixels scrolled, and how many there are to scroll
+
+    def handle(self, e):
+        if e.type == pygame.KEYDOWN:
+            if e.key in (pygame.K_ESCAPE, pygame.K_TAB):
+                self.back()
+            elif e.key in (pygame.K_RETURN, pygame.K_SPACE):
+                self.editor.go()
+        elif e.type == pygame.MOUSEWHEEL:
+            self.scroll = max(0, min(self.hidden, self.scroll - 60 * e.y))
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.buttons.click(e.pos):
+            self.speaker.play("click")
+
+    def update(self, dt):
+        self.speaker.update(dt, {"space": 0.4})
+
+    def draw(self, surf):
+        w, h = surf.get_size()
+        done = missions.completed()
+        surf.fill((12, 15, 24))
+        self.buttons.clear()
+        columns = max(1, min(4, (w - 2 * EDGE + GAP) // (CARD[0] + GAP)))
+        left = (w - columns * (CARD[0] + GAP) + GAP) // 2
+        view = pygame.Rect(0, TOP, w, h - TOP - BOTTOM)
+        surf.set_clip(view)
+        y = TOP - self.scroll
+        for title, items in (("Free flight", levels.LEVELS), ("Missions", missions.MISSIONS)):
+            text(surf, title, (left, y + 6), INK, 26)
+            if title == "Missions":
+                text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (left + 100, y + 10), DIM)
+            y += 34
+            for i, item in enumerate(items):
+                x, top = left + i % columns * (CARD[0] + GAP), y + i // columns * (CARD[1] + GAP)
+                self.card(surf, view, pygame.Rect(x, top, *CARD), item, i, done)
+            y += math.ceil(len(items) / columns) * (CARD[1] + GAP) + 4
+        surf.set_clip(None)
+        self.hidden = max(0, y + self.scroll - (h - BOTTOM))
+        self.scroll = min(self.scroll, self.hidden)
+
+        text(surf, "Choose a level", (left, 20), INK, 36)
+        chosen = levels.title(self.editor.start)
+        bar = h - BOTTOM + 12
+        self.buttons.add(surf, (left, bar, 220, 46), "Back to the hangar (Esc)", self.back)
+        self.buttons.add(surf, (w - left - 320, bar, 320, 46), "LAUNCH (Enter)", self.editor.go, True)
+        text(surf, f"{chosen},  flying {self.editor.design.name}", (left + 240, bar + 23), WARN, 22, "midleft")
+        if self.hidden:
+            text(surf, "Scroll for more", (w - left, 30), DIM, 18, "topright")
+
+    def card(self, surf, view, rect, item, i, done):
+        mission = isinstance(item, missions.Mission)
+        start = item if mission else item.key
+        seen = rect.clip(view)
+        if not seen.height:
+            return
+        active, hover = self.editor.start == start, seen.collidepoint(pygame.mouse.get_pos())
+        pygame.draw.rect(surf, (36, 56, 90) if active else (38, 44, 62) if hover else PANEL, rect, border_radius=8)
+        pygame.draw.rect(surf, ACCENT if active else LINE, rect, 2 if active else 1, border_radius=8)
+        key = item.start if mission else item.key
+        if key not in self.pictures:
+            self.pictures[key] = picture(key)
+        surf.blit(self.pictures[key], (rect.x + 10, rect.y + 10))
+        x, wide = rect.x + PICTURE + 22, rect.width - PICTURE - 32
+        text(surf, f"{i + 1}. {item.name}" if mission else item.name, (x, rect.y + 11), INK, 22)
+        wrapped(surf, item.brief, (x, rect.y + 33), wide, DIM, 17)
+        if mission:
+            if item.key in done:
+                text(surf, "done", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DONE, 20, "midtop")
+            text(surf, "Good ships: " + ", ".join(item.ships), (x, rect.bottom - 9), WARN, 16, "bottomleft")
+        self.buttons.items.append((seen, lambda: self.editor.choose(start)))

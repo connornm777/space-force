@@ -15,9 +15,9 @@ MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit o
 PART_RADIUS = 0.45
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
-LASER_DAMAGE = 0.6                         # ordinary parts destroyed per second
-MELT_TIME = 0.12                           # seconds to split a rock, times its radius squared
-HOSTILE_LASER = 0.24                       # hostile lasers are this much weaker
+LASER_DAMAGE = 0.75                        # ordinary parts destroyed per second
+LASER_MELT, BULLET_CHIP = 10.4, 9.0        # damage to asteroids per second and per hit, see Asteroid.toughness
+HOSTILE_LASER = 0.19                       # hostile lasers are this much weaker
 
 FIELD_DEPTH = 14.0                         # thickness of the force field, starting at the ship's edge
 FIELD_POWER = 8.0                          # battery use per second
@@ -112,7 +112,7 @@ def light_path(world, start, ray):
     hole: the curve whose acceleration is -1.5 * horizon * h^2 * r / |r|^5, where h
     is the beam's (constant) angular momentum about the hole.
     """
-    if world.curved:
+    if world.own_light:
         return world.light_path(start, ray)
     b = world.nearest_body(start)
     if not b.hole:
@@ -176,9 +176,8 @@ def shine(world, craft, i, dt):
     elif target in world.missiles:
         target.health -= LASER_DAMAGE * dt
     elif target in world.asteroids:
-        target.heat += dt / (MELT_TIME * target.size ** 2)
-        if target.heat >= 1:
-            world.shatter(target, along[k], scores=not hostile)
+        target.glow = min(1.0, target.glow + 4 * dt)
+        world.wear_down(target, LASER_MELT * dt, along[k], scores=not hostile)
 
 
 def move_bullets(world, dt):
@@ -191,11 +190,13 @@ def move_bullets(world, dt):
         rocks = list(world.asteroids)
         rel = np.array([a.pos for a in rocks]) - pos[:, None]
         path = (vel[:, None] - np.array([a.vel for a in rocks])) * dt
-        near, _ = closest(rel, path)
+        near, when = closest(rel, path)
         for k, m in np.argwhere(near < np.array([a.radius for a in rocks])):
             if k not in spent and rocks[m] in world.asteroids:
                 spent.add(k)
-                world.shatter(rocks[m], vel[k], scores=not world.bullets[k].hostile)
+                world.burst(pos[k] + vel[k] * dt * when[k, m], rocks[m].vel, 4)
+                world.noise("hit", rocks[m].pos)
+                world.wear_down(rocks[m], BULLET_CHIP, vel[k], scores=not world.bullets[k].hostile)
     for m in world.missiles:
         if m.age > MISSILE_SAFE:
             near, _ = closest(m.pos - pos, (vel - m.vel) * dt)

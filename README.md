@@ -19,6 +19,7 @@ python main.py
   Pressing a key the selection already has takes it away.
 - The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
+- **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
 
 | Part | What it does |
 | --- | --- |
@@ -33,7 +34,7 @@ python main.py
 | Missile launcher | Launches homing missiles, one at a time. Holds 1. |
 | Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
 | Ammo store | 500 rounds, shared by every gun on the ship. |
-| Laser | Follows the mouse, never misses, wears things down slowly. Big asteroids take longer. |
+| Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters and force fields. The command module slowly recharges it. |
@@ -95,7 +96,10 @@ missiles that get close, so distract them or send several. The blast also hurts 
 from a planet, two at most. Radar marks them in red. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
-**Missions.** Open the list above the launch button. There are six, from landing on
+**Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
+before they split. They bounce off planets and moons, but stars and black holes swallow them.
+
+**Missions.** They are in the level menu. There are eight, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
 
@@ -104,10 +108,17 @@ down, and sends out raiders. Its force field turns away shots that are not aimed
 middle, but not lasers or missiles, and goes down once both generators at its edges are gone. Everything it
 fires can be shot off. It dies with the command module at its centre.
 
-**Black hole level.** Choose it above the launch button. Falling asteroids make
+**Black hole level.** Falling asteroids make
 the hole heavier and its horizon wider, so shooting them down slows its growth.
 Close in there are no stable orbits, long ships are pulled apart, starlight
 and lasers bend, and your clock slows, so distant things appear to speed up.
+
+**Twin black holes.** Two holes circle each other and both pull on you, bend light and slow
+your clock. Brown circles show where they will be when you get closest to the middle, so steer the
+dashed line between those and not between where the holes are now.
+
+**The ring and the pocket planets.** One starts inside a planet's ring of rocks. The other has
+eight tiny planets close enough to hop between.
 
 **Hyperbolic level.** Here space itself is curved: straight lines that start out side by side
 drift apart, and there is far more room further out than there should be. The floor is made of
@@ -124,7 +135,9 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `parts.py` | Part stats, ship designs, part drawing |
 | `craft.py` | Rigid body flight and the weld stress check |
 | `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
-| `world.py` | Levels, planets, black holes, gravity, asteroids, collisions, staging |
+| `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
+| `levels.py`, `menu.py` | The list of levels, the ring and pocket levels, and the level menu |
+| `twins.py` | The level with two black holes |
 | `hyperbolic.py` | The level in hyperbolic space |
 | `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
 | `weapons.py` | Guns, lasers and force fields |
@@ -133,5 +146,5 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
 | `mothership.py` | The mothership boss |
-| `editor.py`, `flight.py`, `ui.py` | The two screens and shared drawing helpers |
+| `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |

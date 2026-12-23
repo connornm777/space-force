@@ -6,6 +6,7 @@ import pygame
 import missions
 from editor import Editor
 from flight import Flight
+from menu import LevelMenu
 from sound import Sound
 from ui import INK, text
 
@@ -19,7 +20,14 @@ class Game:
         pygame.display.set_caption("Space Force")
         self.surface = pygame.display.set_mode(SIZE, pygame.RESIZABLE)
         self.speaker, self.volume_shown = Sound(), 0.0
-        self.editor = Editor(self.launch, self.speaker)
+        self.editor = Editor(self.launch, self.speaker, self.choose_level)
+        self.menu = LevelMenu(self.editor, self.back, self.speaker)
+        self.screen = self.editor
+
+    def choose_level(self):
+        self.screen = self.menu
+
+    def back(self):
         self.screen = self.editor
 
     def launch(self, parts, start):

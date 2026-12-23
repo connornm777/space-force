@@ -20,6 +20,8 @@ GENERATOR = 5.0            # battery charge per second from the command module
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
 RESTOCK_RATE = 0.2         # share of each ammo store refilled per second while landed
 KILL_SCORE = 100
+CRACKS = 7                 # that show on an asteroid just before it breaks
+BOUNCE, GRIP = 0.5, 0.85   # speed an asteroid keeps when it hits the ground: up, and along it
 
 HOLE_GROWTH = 0.006        # horizon radius gained per unit of mass swallowed
 HOLE_ASTEROIDS, HOLE_SPAWN_DELAY = 45, 0.9
@@ -88,20 +90,37 @@ class Asteroid:
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
         self.size = radius     # its real radius; the other one is as drawn, see hyperbolic.py
         self.mass = 0.6 * math.pi * radius ** 2
-        self.heat = 0.0        # from lasers; it splits at 1
+        self.damage = 0.0      # from guns and lasers; it cracks more and more, and splits at 1
+        self.glow = 0.0        # from a laser, fades once the laser is off it
         self.angle, self.spin = random.uniform(0, 6.28), random.uniform(-0.6, 0.6)
         self.shade = random.randint(95, 160)
         n = 11
         self.shape = [(2 * math.pi * k / n, random.uniform(0.82, 1.1)) for k in range(n)]
+        self.cracks = [self.crack(2 * math.pi * (k + random.uniform(0.1, 0.9)) / CRACKS) for k in range(CRACKS)]
+        random.shuffle(self.cracks)
+
+    @staticmethod
+    def crack(a):
+        """A jagged line from the edge towards the middle and past it, as (angle, share of the radius)."""
+        end = random.uniform(-0.25, 0.15)
+        steps = [0.8 + (end - 0.8) * k / 4 for k in range(5)]
+        return [(a + random.uniform(-0.22, 0.22) * (k > 0), r) for k, r in enumerate(steps)]
+
+    @property
+    def toughness(self):
+        """What it takes to break it. Grows faster than its area, so the big ones are hard work."""
+        return self.size ** 2 * max(1.0, self.size / 4.5)
 
 
 class World:
     curved = False             # whether space itself is, see hyperbolic.py
+    own_light = False          # whether it works out the paths of lasers itself, in light_path
+    start_zoom, map_zoom = 14.0, 0.12
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
     appear_at = hostiles.APPEAR_AT
 
     def __init__(self, parts, start="pad"):
-        """`start` is "pad", "orbit", "hole" or a Mission."""
+        """`start` is the key of a level or a Mission. Use levels.make_world, which picks the right kind of world."""
         mission = None if isinstance(start, str) else start
         start = mission.start if mission else start
         self.asteroids, self.bullets, self.sparks = [], [], []
@@ -174,6 +193,11 @@ class World:
         rel = points - b.pos
         r = np.maximum(np.sqrt((rel ** 2).sum(-1, keepdims=True)), 1e-6)
         return -b.pull(r) * rel / r
+
+    def clock_at(self, pos):
+        """How fast time passes there compared with far away from everything."""
+        b = self.nearest_body(pos)
+        return b.clock(math.hypot(*(pos - b.pos))) if b.hole else 1.0
 
     def clock_ratio(self, pos):
         """Time passing at pos for each second on the pilot's own clock."""
@@ -403,6 +427,12 @@ class World:
                 self.asteroids.append(Asteroid(a.pos + side * s * a.radius * 0.6,
                                                a.vel + side * s * random.uniform(2, 6), a.size * 0.62))
 
+    def wear_down(self, a, amount, push, scores=True):
+        """Damage an asteroid. It splits once the total reaches its toughness."""
+        a.damage += amount / a.toughness
+        if a.damage >= 1:
+            self.shatter(a, push, scores)
+
     def coast(self, thing, dt):
         """Move something under gravity alone. Returns the time that passed for it."""
         local = dt * self.clock_ratio(thing.pos)
@@ -422,6 +452,40 @@ class World:
                 self.asteroids.remove(a)
                 b.feed(a.mass)
                 self.noise("swallow", a.pos)
+            elif b.deadly and not b.hole and math.hypot(*(a.pos - b.pos)) < b.radius:
+                self.asteroids.remove(a)           # stars burn them up
+                self.burst(a.pos, a.vel * 0, 10)
+            else:
+                self.land_asteroid(a, b)
+            a.glow = max(0.0, a.glow - dt)
+
+    def land_asteroid(self, a, body):
+        hit = self.bounce(a, body)
+        if hit is None:
+            return
+        out = (a.pos - body.pos) / math.hypot(*(a.pos - body.pos))
+        a.spin = float(a.vel @ perp(out)) / a.radius       # it rolls along the ground
+        if hit > 3:
+            ground = a.pos - out * a.radius
+            self.burst(ground, a.vel * 0.3, min(12, int(hit / 2)))
+            self.noise("rock-small", ground, min(1.0, hit / 40))
+
+    def bounce(self, thing, body):
+        """Turn something round that has reached the ground. Returns how hard it hit, or None if it did not."""
+        rel = thing.pos - body.pos
+        r = math.hypot(*rel)
+        if body.deadly or r >= body.radius + thing.radius:
+            return None
+        out = rel / max(r, 1e-6)
+        thing.pos = body.pos + out * (body.radius + thing.radius)
+        scale = self.scale(thing.pos)
+        inward = -float(thing.vel @ out) / scale
+        if inward <= 0:
+            return 0.0
+        along = thing.vel + out * inward * scale
+        back = BOUNCE * inward if inward > 1 else 0.0            # slow ones come to rest
+        thing.vel = along * (GRIP if back else 0.99) + out * back * scale
+        return inward
 
     def spawn_around_hole(self, hole):
         """Drop an asteroid in from outside. Most are too slow to stay in orbit."""
@@ -436,7 +500,7 @@ class World:
     def populate(self):
         """Keep asteroids around the player: thick in belts, thin in open space."""
         main = self.bodies[0]
-        if self.home is None:      # the black hole level: rocks rain in around the hole
+        if main.hole and self.home is None:      # the black hole level: rocks rain in around the hole
             self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - main.pos)) < 60 * main.radius]
             self.spawn_wait -= DT
             if self.spawn_wait <= 0:
@@ -449,11 +513,7 @@ class World:
         if self.player is None:
             return
         here = self.player.pos
-        def keep(a):
-            b = self.nearest_body(a.pos)
-            return (np.hypot(*(a.pos - here)) < ASTEROID_RANGE * 1.1
-                    and np.hypot(*(a.pos - b.pos)) > b.radius + a.radius)
-        self.asteroids = [a for a in self.asteroids if keep(a)]
+        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - here)) < ASTEROID_RANGE * 1.1]
         body = self.nearest_body(here)
         r = np.hypot(*(here - body.pos))
         if r < body.radius + 200:
