@@ -75,14 +75,16 @@ class Computer:
             return self.hover(world, craft, push, turning)
         able = self.able(world, craft)
         force = sum((np.array(way) * able[side] for side, way in SIDES.items() if side in stick), np.zeros(2)) if moving else push
-        return force, self.attitude(craft, turning)
+        return force, self.attitude(world, craft, turning)
 
     # ------------------------------------------------------------ pointing
 
-    def attitude(self, craft, turning):
+    def attitude(self, world, craft, turning):
         if turning:
             self.heading = None
             return turning
+        if world.warp and world.warp.phase == "warming":        # long ships are strongest nose first
+            return self.point(craft, world.warp.goal - craft.pos, (0, 1))
         speed = math.hypot(*craft.vel)
         if self.mode in ("along", "against") and speed > 1:
             way = craft.vel if self.mode == "along" else -craft.vel
@@ -114,7 +116,7 @@ class Computer:
         if math.hypot(*(craft.vel - still)) < STOPPED:
             self.mode = None
             world.events.append("Stopped")
-            return (0.0, 0.0), self.attitude(craft, 0)
+            return (0.0, 0.0), self.attitude(world, craft, 0)
         return self.hold_speed(world, craft, still)
 
     def hover(self, world, craft, push, turning):

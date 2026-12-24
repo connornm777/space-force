@@ -23,6 +23,7 @@ import missions
 import parts
 import radar
 import sound
+import warp
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
@@ -438,7 +439,7 @@ def test_laser_bends_like_light_near_a_hole_and_is_straight_elsewhere():
 
 def test_laser_aimed_too_close_falls_in():
     w, hole = quiet_hole_level("corsair")
-    w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "t")     # a straight line would miss
+    w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "2")     # a straight line would miss
     w.step()
     end = w.beams[0][0][-1]
     assert np.hypot(*(end - hole.pos)) == pytest.approx(hole.radius, rel=0.02)
@@ -484,14 +485,14 @@ def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     (tmp_path / "old.json").write_text(json.dumps(rows))
     d = Design.load("old")
     assert [(p.kind, p.keys) for p in d.parts.values()] == \
-           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["v"]), ("gun", ["f"])]
+           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["3"]), ("gun", ["1"])]
     assert len(d.connected()) == 5
 
 
-def shoot_missile(w, thing, hold=0.6):
+def shoot_missile(w, thing, hold=0.6, key="v"):
     """Hold the click on something, then let go."""
     for _ in range(int(hold / DT)):
-        w.hold(set(), None, thing.pos, "v")
+        w.hold(set(), None, thing.pos, key)
         w.step()
     w.hold(set(), None, thing.pos)
 
@@ -533,7 +534,7 @@ def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
     w.crafts.append(foe)
     w.press("r")
     run(w, 2.5)
-    shoot_missile(w, foe)
+    shoot_missile(w, foe, key="3")
     assert len(w.missiles) == 1
     run(w, 14)
     assert not hostiles.enemies(w) and not w.missiles
@@ -596,16 +597,16 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     w.populate = lambda: None
     send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
     click = lambda down: send(pygame.MOUSEBUTTONDOWN if down else pygame.MOUSEBUTTONUP, button=1, pos=(0, 0))
-    send(pygame.KEYDOWN, key=pygame.K_t)
+    send(pygame.KEYDOWN, key=pygame.K_2)
     f.update(DT)
     assert not w.beams and not w.bullets             # choosing does not fire
     click(True)
     f.update(DT)
     assert w.beams and not w.bullets
-    send(pygame.KEYDOWN, key=pygame.K_f)
+    send(pygame.KEYDOWN, key=pygame.K_1)
     f.update(DT)
     assert w.bullets and not w.beams
-    send(pygame.KEYDOWN, key=pygame.K_v)
+    send(pygame.KEYDOWN, key=pygame.K_3)
     f.update(DT)
     assert w.targeting
     click(False)
@@ -646,7 +647,7 @@ def tracked_shot(pulse):
     w = World([Part("command", 0, 0, keys=["r"]), Part("gun", 0, 1, keys=["f"])], "orbit")
     w.populate = lambda: None
     w.hostile_wait = math.inf
-    rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 3)
+    rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 2.5)
     w.asteroids = [rock]
     if pulse:
         w.radar.tracks[id(rock)] = radar.Track(rock)
@@ -999,8 +1000,8 @@ def test_old_right_hand_keys_move_left():
         rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": keys} for x, (k, keys) in enumerate(rows)]
         (parts.SAVE_DIR / "old.json").write_text(json.dumps(rows))
         return [p.keys for p in Design.load("old").parts.values()]
-    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [["r"], ["t"], ["v"], []]
-    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [["r"], ["t"], ["v"], ["p"]]
+    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [["r"], ["2"], ["3"], []]
+    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [["r"], ["t"], ["2"], ["p"]]
     ship = Design.load("old")
     ship.parts[2, 0].keys = ["l"]                # chosen on purpose, so it stays
     ship.save()
@@ -1016,10 +1017,10 @@ def test_every_usual_key_is_under_the_left_hand():
 
 def test_usual_key_taken_by_another_action_is_left_out():
     c = Controls()
-    c.change("steady", "1")
+    c.change("steady", "f")
     text = (parts.SAVE_DIR / "controls.txt").read_text()
     (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("hover")))
-    assert Controls().keys["hover"] == "" and Controls().action("1") == "steady"
+    assert Controls().keys["hover"] == "" and Controls().action("f") == "steady"
 
 
 def test_auto_balance_fires_thrusters_against_a_spin():
@@ -1459,8 +1460,111 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     parts.SAVE_DIR.mkdir(exist_ok=True)
     (parts.SAVE_DIR / "controls.txt").write_text("steady = 1\nstop = 2\nalong = 3\nagainst = g\nhover = 5\nslower = z\nfaster = c\n")
     keys = Controls().keys
-    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["z", "x", "c", "1", "g"]
+    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["z", "x", "c", "f", "g"]
+    (parts.SAVE_DIR / "controls.txt").write_text("stop = b\nhover = 1\nagainst = 2\nlayout = 2\n")
+    keys = Controls().keys
+    assert [keys[k] for k in ("stop", "hover", "against")] == ["b", "f", "v"]
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
             for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
     (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
-    assert [p.keys for p in Design.load("older").parts.values()] == [["r"], ["b"], ["b", "space"], ["3"]]
+    assert [p.keys for p in Design.load("older").parts.values()] == [["r"], ["b"], ["b", "space"], ["4"]]
+    rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 3}
+            for x, (k, ks) in enumerate([("command", ["r"]), ("gun", ["f"]), ("laser", ["t"]), ("missile", ["v"]), ("gun", ["2"]),
+                                         ("side", ["f"]), ("laser", ["1"])])]
+    (parts.SAVE_DIR / "newer.json").write_text(json.dumps(rows))
+    keys = [p.keys[0] for p in Design.load("newer").parts.values()]
+    assert keys[:4] == ["r", "1", "2", "3"] and len(set(keys)) == 7 and not set(keys[4:]) & set("fvtzxc")
+
+
+# ---------------------------------------------------------------- warp drive
+
+def jump(goal, ship="voyager", setup=lambda w: None, break_off_at=math.inf):
+    """Fly one jump to goal(world) in orbit around Home. Returns the world and the highest stress."""
+    w = World(Design.load(ship).flight_parts(), "orbit")
+    w.hostile_wait, w.populate = math.inf, lambda: None
+    setup(w)
+    warp.start(w, goal(w))
+    c, peak = Computer(), 0
+    for _ in range(int(40 / DT)):
+        if w.warp is None or w.player is None:
+            break
+        if w.warp.jumping and w.warp.speed > break_off_at:
+            warp.stop(w)
+        pilot(w, DT, "", c)
+        if w.player:
+            peak = max(peak, w.player.stress.max())
+    return w, peak
+
+
+def test_warp_takes_you_there_and_long_jumps_strain_more():
+    near, far = (lambda w: w.player.pos + (0, 500)), (lambda w: w.home.pos + (0, 9000))
+    arrivals = []
+    for goal in (near, far):
+        w, peak = jump(goal)
+        assert w.events[-1] == "Arrived" and w.warp is None and w.player.strain is None
+        assert len(w.player.parts) == len(Design.load("voyager").parts)
+        assert np.hypot(*w.player.vel) < 80
+        arrivals.append((w.time, peak))
+    assert w.distance(w.player.pos, far(w)) < 5
+    assert 5 <= arrivals[0][0] < arrivals[1][0] < 14
+    assert arrivals[1][1] > 1.5 * arrivals[0][1] and arrivals[1][1] > 0.5
+
+
+def test_warp_into_a_planet_or_rock_is_a_crash():
+    w, _ = jump(lambda w: w.home.pos - (0, 2000.0))
+    assert w.player is None and "Flew into Home at warp speed" in w.events
+    w = World(Design.load("voyager").flight_parts(), "orbit")
+    w.hostile_wait, w.populate = math.inf, lambda: None
+    goal = w.home.pos + (0, 5000.0)
+    warp.start(w, goal)
+    c = Computer()
+    while not w.warp.jumping:
+        pilot(w, DT, "", c)
+    way = goal - w.player.pos
+    rock = Asteroid(w.player.pos + way / np.hypot(*way) * 700, (0, 0), 6)
+    w.asteroids = [rock]
+    while w.warp and w.player:
+        pilot(w, DT, "", c)
+    assert rock not in w.asteroids and "Hit an asteroid at warp speed" in w.events
+    assert w.player is None or len(w.player.parts) < 20
+
+
+def test_tall_ships_break_in_a_long_warp():
+    tall = [Part("command", 0, 0), Part("battery", 0, -1), Part("warp", 0, -2)] + [Part("tank", 0, -k) for k in range(3, 14)]
+    craft, loads = full_thrust_stress(tall)
+    assert loads.max() > 1
+
+
+def test_warp_can_be_called_off_before_and_during_the_jump():
+    w = World(Design.load("voyager").flight_parts(), "orbit")
+    warp.start(w, w.player.pos + (0, 5000.0))
+    run(w, 1)
+    warp.stop(w)
+    assert w.warp is None and w.player.strain is None
+    w, peak = jump(lambda w: w.home.pos + (0, 9000), break_off_at=2500)
+    assert "Jump broken off" in w.events and w.warp is None
+    assert w.distance(w.player.pos, w.home.pos) < 6000
+
+
+def test_warp_needs_a_battery_and_flat_space():
+    w = armed(Part("warp", 0, 1))
+    warp.start(w, w.player.pos + (10.0, 0))
+    assert w.warp is None and "Too close" in w.events[-1]
+    w = levels.make_world(Design.load("voyager").flight_parts(), "hyperbolic")
+    warp.start(w, w.player.pos + (10.0, 0))
+    assert w.warp is None and "curved" in w.events[-1]
+    w = empty_space(Craft([Part("command", 0, 0), Part("warp", 0, 1)], (0, 0)))
+    warp.start(w, w.player.pos + (1000.0, 0))
+    assert w.warp is None and "battery" in w.events[-1]
+
+
+def test_a_missile_can_be_dodged():
+    def hurt(stick):
+        w = World(Design.load("scout").flight_parts(), "orbit")
+        w.populate, w.hostile_wait, p = (lambda: None), math.inf, w.player
+        w.missiles = [missiles.Missile(p.pos + (300.0, 0), p.vel - (25, 0), math.pi, radar.Contact(p), True)]
+        c = Computer()
+        while w.missiles and w.player:
+            pilot(w, DT, stick if w.distance(w.missiles[0].pos, w.player.pos) < 170 else "", c)
+        return w.player is None or len(w.player.parts) < 13 or any(q.damage > 0.05 for q in w.player.parts)
+    assert hurt("") and not hurt("forward")

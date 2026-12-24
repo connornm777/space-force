@@ -26,10 +26,11 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 3                         # saved with every part; the oldest designs have none
+LAYOUT = 4                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
-LEFT_KEYS = "tvbgfr345"
+LEFT_KEYS = "45bgr"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
+NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
@@ -47,14 +48,24 @@ def left_hand_keys(rows):
     return moved
 
 
-def free_flight_keys(ship):
-    """Move parts off keys that fly the ship now. Parts that shared a key still do."""
-    used = {k for p in ship for k in p.keys}
-    for old in NOW_FLIGHT_KEYS:
-        if old in used:
-            new = next((k for k in "b345" + LEFT_KEYS if k not in used), "b")
+def number_weapons(ship):
+    """Weapons go to the number keys, and whatever else was there or on the new flight keys moves away."""
+    for number in "123":
+        move_keys([p for p in ship if p.type.key != number], number, ship)
+    for p in ship:
+        if p.kind in NOW_NUMBERS:
+            p.keys = [p.type.key if k == NOW_NUMBERS[p.kind] else k for k in p.keys]
+    move_keys(ship, "fv")
+
+
+def move_keys(some, taken, ship=None):
+    """Move some parts of a ship off keys that now do something else. Parts that shared a key still do."""
+    used = {k for p in ship or some for k in p.keys}
+    for old in taken:
+        if any(old in p.keys for p in some):
+            new = next((k for k in "b" + LEFT_KEYS if k not in used), "b")
             used.add(new)
-            for p in ship:
+            for p in some:
                 p.keys = [new if k == old else k for k in p.keys]
 
 
@@ -102,19 +113,22 @@ PART_TYPES = {
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
-                    (170, 110, 150), 0.9, ammo=60, key="f"),
+                    (170, 110, 150), 0.9, ammo=60, key="1"),
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar has flagged until it "
                         "locks, then let go to launch one. Holds 1.",
-                        (165, 160, 110), 1.0, missiles=1, key="v"),
+                        (165, 160, 110), 1.0, missiles=1, key="3"),
     "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
                      (140, 110, 90), 1.0, missiles=4),
     "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
                      (125, 115, 75), 0.8, ammo=500),
     "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
-                      (185, 70, 80), 0.7, needs_power=True, key="t"),
+                      (185, 70, 80), 0.7, needs_power=True, key="2"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
+    "warp": PartType("Warp drive (beta)", "Its key lets you click a destination, on the map too. After warming up it takes you there in a "
+                     "straight line, very fast. Long jumps strain the ship badly, and it hits anything in the way.",
+                     (120, 80, 200), 1.5, needs_power=True, key="t"),
 }
 
 
@@ -255,7 +269,9 @@ class Design:
             row.pop("layout", None)
             parts.append(Part(**row))
         if before < 3:
-            free_flight_keys(parts)
+            move_keys(parts, NOW_FLIGHT_KEYS)
+        if before < 4:
+            number_weapons(parts)
         return cls(name, parts)
 
     @staticmethod
@@ -338,6 +354,12 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "laser":
         box(dark, -0.45, -0.5, 0.45, -0.1)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
+    elif k == "warp":
+        box(dark, -0.48, -0.48, 0.48, 0.48)
+        size = math.dist(to_screen(0, 0), to_screen(0.4, 0))
+        pygame.draw.circle(surf, light, to_screen(0, 0), max(2, size))
+        pygame.draw.circle(surf, (30, 16, 60), to_screen(0, 0), max(1, size * 0.7))
+        poly((200, 170, 255), (0, 0.3), (0.12, 0), (0, -0.3), (-0.12, 0))
     elif k == "field":
         box(dark, -0.45, -0.5, 0.45, 0.5)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))

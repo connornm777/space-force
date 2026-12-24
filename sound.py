@@ -92,6 +92,8 @@ def make_effects(rng):
         "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
         "echo": 0.25 * fade(tone(0.25, 1400), 0.06),
         "echo-ship": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
+        "warp-go": 0.55 * fade(tone(1.4, 70, 900), 0.8, 0.02) + 0.4 * fade(n(1.4, 100, 2500), 0.4),
+        "warp-out": 0.55 * fade(tone(1.0, 700, 45), 0.4, 0.01) + 0.4 * fade(n(1.0, 60, 1500), 0.25),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
         "alarm": 0.35 * join(*[fade(tone(0.2, 520, 700), 0.2), fade(tone(0.2, 520, 390), 0.2)] * 2),
         "incoming": 0.35 * join(*[fade(tone(0.09, 880), 0.08), fade(tone(0.09, 622), 0.08)] * 3),
@@ -116,6 +118,7 @@ def make_loops(rng):
         "jets": 0.45 * n(4, 900, 6000),
         "ion": 0.14 * (sine(220) + 0.6 * sine(331) + 0.3 * sine(662)) * (0.85 + 0.15 * slow(26)),
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
+        "warp": 0.2 * (sine(73.5) + 0.7 * sine(110.25) + 0.4 * sine(185)) * (0.65 + 0.35 * slow(20)) + 0.1 * n(4, 200, 1500),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
@@ -247,6 +250,8 @@ def flight_loops(world, ear):
     loops["space"] = 0.6
     if world.player and len(world.player.stress):
         loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
+    if world.warp:
+        loops["warp"] = 0.7 * world.warp.charge if world.warp.phase == "warming" else 1.0
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

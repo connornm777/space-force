@@ -10,6 +10,7 @@ import missiles
 import missions
 import radar
 import sound
+import warp
 import weapons
 from computer import SIDES, Computer
 from craft import WHEEL_LIMIT
@@ -22,11 +23,13 @@ from world import DT
 
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 PICK_PIXELS = 45    # how close to a tracked target the mouse must be to lead it or lock on
+JUMP_ZOOM = 0.2     # zoomed out at least this far during a warp jump, to see what is coming
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse; guns lead flagged targets"),
         ("Weapon keys", "choose which weapons the mouse fires"),
         ("Missiles", "hold the click on a flagged target to lock, let go to launch"), ("Your part keys", "listed bottom left"),
+        ("T", "warp drive (default key, beta): click a destination; press again to break off"),
         ("R", "radar pulse (default key); flags enemy ships and rocks that will hit you"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("F5", "restart this flight"),
@@ -63,6 +66,7 @@ class Flight:
         self.world = make_world(self.parts_factory(), self.start)
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
+        self.picking = False                       # choosing where to warp to
         self.zoom = self.shown_zoom = self.world.start_zoom
         self.map_zoom = self.world.map_zoom
         if self.world.curved:                      # the map shows all of space at once
@@ -91,6 +95,7 @@ class Flight:
                 if not self.help:
                     self.fly_key(self.controls.action(name))
                     self.choose_weapons(name)
+                    self.warp_key(name)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
             self.held.discard(pygame.key.name(e.key))
@@ -98,6 +103,9 @@ class Flight:
             self.held.clear()
             self.trigger = False
             self.world.targeting = None
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.picking:
+            self.picking = False
+            warp.start(self.world, self.pointer())
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
             self.trigger = True
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
@@ -110,6 +118,17 @@ class Flight:
                 self.zoom = max(least, min(40.0, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0]:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
+
+    def warp_key(self, key):
+        """The warp drive's key: pick a destination, or call the jump off."""
+        craft = self.world.player
+        if craft and any(p.kind == "warp" and key in p.keys for p in craft.parts):
+            if self.world.warp:
+                warp.stop(self.world)
+            else:
+                self.picking = not self.picking
+                self.trigger = False
+            self.speaker.play("click")
 
     def fly_key(self, action):
         """A flight key went down. Pushing and turning act for as long as it is held, see update."""
@@ -126,7 +145,7 @@ class Flight:
         for p in self.world.player.parts if self.world.player else ():
             for k in p.keys if p.weapon else ():
                 groups.setdefault(k, set()).add(WEAPONS[p.kind])
-        return groups
+        return dict(sorted(groups.items()))
 
     def chosen_weapons(self):
         """Key of the group the mouse fires, or None on an unarmed ship."""
@@ -135,7 +154,7 @@ class Flight:
 
     def choose_weapons(self, key):
         if key in self.weapon_groups() and key != self.chosen_weapons():
-            self.armed = key
+            self.armed, self.picking = key, False
             self.world.targeting = None        # changing weapons never launches a missile
             self.speaker.play("click")
 
@@ -169,7 +188,10 @@ class Flight:
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
+        self.picking = self.picking and warp.drive(craft) is not None
         target = self.map_zoom if self.map else self.zoom
+        if self.world.warp and self.world.warp.jumping:
+            target = min(target, JUMP_ZOOM)
         self.shown_zoom *= (target / self.shown_zoom) ** min(1.0, dt * 12)
 
     # ------------------------------------------------------------ drawing
@@ -254,6 +276,7 @@ class Flight:
         for m in self.world.missiles:
             self.draw_missile(surf, m)
         self.draw_targeting(surf)
+        self.draw_warp(surf)
         self.draw_hud(surf)
 
     def draw_fluid(self, surf):
@@ -443,6 +466,38 @@ class Flight:
                 pygame.draw.lines(surf, color, False, [(x + sx * k * 0.5, y + sy * k), (x + sx * k, y + sy * k),
                                                        (x + sx * k, y + sy * k * 0.5)], 2)
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
+
+    def draw_warp(self, surf):
+        """The line to the destination, and how far the drive is."""
+        craft, jump, violet = self.world.player, self.world.warp, (185, 140, 255)
+        if craft is None or not (self.picking or jump):
+            return
+        w, h = self.size
+        goal = jump.goal if jump else self.pointer()
+        (x, y), (gx, gy) = self.px(craft.pos), self.px(goal)
+        reach = math.hypot(gx - x, gy - y)
+        if reach > 1:
+            far = min(1.0, 2 * (w + h) / reach)          # the end may be very far off screen
+            pygame.draw.line(surf, violet, (x, y), (x + (gx - x) * far, y + (gy - y) * far), 1)
+        if max(abs(gx), abs(gy)) < 20000:
+            pygame.draw.circle(surf, violet, (gx, gy), 10, 2)
+            pygame.draw.circle(surf, violet, (gx, gy), 2)
+        if self.picking:
+            distance = math.hypot(*(goal - craft.pos))
+            share = warp.strain_at(warp.fastest(distance))
+            stress = craft.weld_loads(craft.warp_pull(np.array([0.0, 1.0]), share), np.zeros(len(craft.parts)))
+            worst = float(stress.max()) if len(stress) else 0.0
+            text(surf, f"{distance:,.0f} away, stress {worst * 100:.0f}%", (gx + 16, gy - 8), BAD if worst > 0.9 else violet, 20)
+            text(surf, "Warp drive (beta): click a destination", (w / 2, 64), violet, 26, "center")
+        elif jump.phase == "warming":
+            text(surf, f"Warp drive warming up  {jump.charge * 100:.0f}%", (w / 2, h * 0.24), violet, 26, "center")
+            pygame.draw.rect(surf, (40, 34, 62), (w / 2 - 120, h * 0.24 + 18, 240, 8))
+            pygame.draw.rect(surf, violet, (w / 2 - 120, h * 0.24 + 18, 240 * jump.charge, 8))
+        else:
+            for _ in range(int(60 * jump.speed / warp.TOP_SPEED) if jump.jumping else 0):      # streaks of light rushing past
+                sx, sy, long = random.uniform(0, w), random.uniform(0, h), random.uniform(60, 260)
+                pygame.draw.line(surf, random.choice(((90, 70, 150), (140, 130, 220))), (sx, sy), (sx - jump.way[0] * long, sy + jump.way[1] * long))
+            text(surf, f"WARP  {jump.speed:,.0f}", (w / 2, h * 0.24), violet, 30, "center")
 
     def draw_body(self, surf, b):
         if b.hole:

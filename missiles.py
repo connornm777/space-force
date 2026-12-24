@@ -14,12 +14,12 @@ from weapons import PART_RADIUS, closest, may_hit
 
 LOCK_TIME = 0.4                     # seconds of hovering
 EJECT_SPEED, IGNITION_DELAY, RELOAD = 25.0, 0.25, 0.7
-THRUST, BURN_TIME = 60.0, 7.0       # acceleration, and seconds of fuel at full thrust
+THRUST, BURN_TIME = 22.0, 9.0       # acceleration, and seconds of fuel at full thrust. Weak enough to dodge
 CLOSING_SPEED = 75.0                # how fast it tries to approach
-TURN_RATE = 3.0
-HEALTH = 0.25                       # one gun shot, or a moment of laser
+TURN_RATE = 1.1
+HEALTH = 0.2                        # one gun shot, or a moment of laser
 SEEKER_RANGE = 180.0
-DRIFT_GAIN = 4.0                    # how much more it cares about aiming true than about speed
+DRIFT_GAIN = 2.5                    # how much more it cares about aiming true than about speed
 FUSE = 3.5                          # goes off when passing this close to its target
 LIFE = 30.0
 BLAST_RADIUS, BLAST_DAMAGE, BLAST_PUSH = 9.0, 3.0, 40.0

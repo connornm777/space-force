@@ -1,0 +1,22 @@
+[
+  {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": ["r"], "toggle": false, "layout": 4},
+  {"kind": "tank", "x": 0, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "warp", "x": 0, "y": -2, "rot": 0, "keys": ["t"], "toggle": false, "layout": 4},
+  {"kind": "tank", "x": 0, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "thruster", "x": 0, "y": -4, "rot": 0, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "battery", "x": -1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "battery", "x": 1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "strut", "x": -1, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "strut", "x": 1, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "tank", "x": -1, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "tank", "x": 1, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 4},
+  {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "side", "x": -2, "y": -3, "rot": 1, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "side", "x": 2, "y": -3, "rot": 3, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "laser", "x": 0, "y": 1, "rot": 0, "keys": ["2"], "toggle": false, "layout": 4},
+  {"kind": "gun", "x": -2, "y": -2, "rot": 0, "keys": ["1"], "toggle": false, "layout": 4},
+  {"kind": "gun", "x": 2, "y": -2, "rot": 0, "keys": ["1"], "toggle": false, "layout": 4},
+  {"kind": "rcs", "x": -2, "y": -1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "rcs", "x": 2, "y": -1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false}
+]
