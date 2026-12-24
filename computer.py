@@ -110,11 +110,12 @@ class Computer:
     # ------------------------------------------------------------ holding a speed
 
     def stop(self, world, craft):
-        if math.hypot(*craft.vel) < STOPPED:
+        still = world.still(craft.pos)
+        if math.hypot(*(craft.vel - still)) < STOPPED:
             self.mode = None
             world.events.append("Stopped")
             return (0.0, 0.0), self.attitude(craft, 0)
-        return self.hold_speed(world, craft, np.zeros(2))
+        return self.hold_speed(world, craft, still)
 
     def hover(self, world, craft, push, turning):
         body = world.nearest_body(craft.pos)
@@ -140,6 +141,9 @@ class Computer:
         axis = np.array(SIDES[side], float)
         most = 0.95 * able[side] / craft.mass
         lift = -world.gravity(craft.pos[None])[0]
+        if world.fluid:                       # hold up against its push as well, but only straight up or down
+            up = lift / max(math.hypot(*lift), 1e-6)
+            lift = lift + up * max(-float(craft.drag @ up), -0.8 * math.hypot(*lift))
         change = wanted - craft.vel
         share = 1.0                           # holding the ship up comes first, the rest goes to the change
         while share > 0.02 and math.hypot(*(lift + change * share)) > most:

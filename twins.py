@@ -111,6 +111,16 @@ class Twins(World):
         thing.pos = thing.pos + thing.vel * local
         return local
 
+    def fall_all(self, things, pos, vel, ahead):
+        pull, slow, inside = np.zeros_like(pos), np.zeros(len(pos)), np.zeros(len(pos), bool)
+        for b, hole in zip(self.bodies, self.holes_at(self.phase + self.rate * ahead)):
+            rel = pos - hole
+            r = np.maximum(np.sqrt((rel ** 2).sum(1)), 1e-6)
+            pull -= (b.pull(r) / r)[:, None] * rel
+            slow += b.radius / np.maximum(r, b.radius)
+            inside |= r < b.radius
+        return pull, np.maximum(MIN_CLOCK, np.sqrt(np.maximum(0.0, 1 - slow))), inside
+
     def predict(self, craft, steps=205, longest=20.0):
         """See World.predict. The holes move on while the ship does."""
         x, y = map(float, craft.pos)

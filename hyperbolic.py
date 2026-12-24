@@ -80,7 +80,7 @@ class Planet(Body):
 
 
 class Hyperbolic(World):
-    curved = own_light = True
+    curved = own_light = own_aim = True
     start_zoom = 7.0              # far enough out to see that something is off
     clear_height = 70.0           # hostile ships come once the player is this far above a planet
     low_height = 25.0             # and climb when they are below this themselves
@@ -213,6 +213,19 @@ class Hyperbolic(World):
         ax, ay = self.straighten(x, y, vx, vy)
         return g.real + ax, g.imag + ay
 
+    def fall_all(self, things, pos, vel, ahead):
+        p = pos[:, 0] + 1j * pos[:, 1]
+        pull, least = np.zeros(len(pos), complex), np.full(len(pos), np.inf)
+        for b in self.bodies:
+            gap = abs(p - complex(b.x, b.y)) - b.radius
+            w = (b.heart - p) / (1 - p.conj() * b.heart / DISK ** 2)
+            r = np.maximum(abs(w), 1e-9)
+            g = w / r * b.pull(DISK * np.arctanh(np.minimum(r / DISK, 1 - 1e-15))) * (1 - abs(p) ** 2 / DISK ** 2)
+            pull = np.where(gap < least, g, pull)
+            least = np.minimum(least, gap)
+        ax, ay = self.straighten(*pos.T, *vel.T)
+        return np.stack([pull.real + ax, pull.imag + ay], -1), np.ones(len(pos)), least < 0
+
     def light_path(self, start, ray):
         """Light goes straight, which only looks straight if the line passes through the player."""
         return self.along(start, ray, np.linspace(0, 7 * CURVE, 45))
@@ -258,7 +271,7 @@ class Hyperbolic(World):
             if hasattr(thing, "angle"):
                 thing.angle += math.atan2(stretch.imag, stretch.real)
         scan = self.radar
-        for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles, *scan.contacts.values(),
+        for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles,
                       *(m.target for m in self.missiles if m.target)):
             carry(thing)
         for b in self.bodies:
@@ -275,7 +288,8 @@ class Hyperbolic(World):
         for seen in scan.echoes + scan.blips:
             seen[0] = move(seen[0])
         for t in scan.tracks.values():
-            t.path = [move(p) for p in t.path]
+            if t.ship:                     # those of rocks are measured from the player already
+                t.path = [move(p) for p in t.path]
         self.move_floor(a)
 
     def rescale(self):
@@ -286,13 +300,12 @@ class Hyperbolic(World):
         self.asteroids = [a for a in self.asteroids if near(a)]
         self.crafts = [c for c in self.crafts if c is self.player or near(c)]
         self.sparks = [s for s in self.sparks if self.scale(s) > EDGE]
-        self.radar.contacts = {key: c for key, c in self.radar.contacts.items() if near(c)}
         for m in self.missiles:
             if m.target and not near(m.target):
                 m.target = None
         for craft in self.crafts:
             craft.scale = self.scale(craft.pos) if craft is not self.player else 1.0
-        for thing in (*self.asteroids, *self.radar.contacts.values()):
+        for thing in self.asteroids:
             thing.radius = thing.size * self.scale(thing.pos)
         for b in self.bodies:
             b.redraw()

@@ -81,7 +81,7 @@ def intercept(world, start, vel, thing):
     Bullets fly straight and keep the gun's own speed, while the target falls along
     its orbit. Returns a point to aim at, or None if no bullet lasts long enough.
     """
-    if world.curved:
+    if world.own_aim:
         return world.intercept(start, vel, thing)
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0

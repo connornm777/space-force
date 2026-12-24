@@ -115,7 +115,10 @@ class Asteroid:
 class World:
     curved = False             # whether space itself is, see hyperbolic.py
     own_light = False          # whether it works out the paths of lasers itself, in light_path
+    own_aim = False            # whether it works out where to aim guns itself, in intercept
+    fluid = False              # whether it is filled with something that slows things down, see fluid.py
     start_zoom, map_zoom = 14.0, 0.12
+    look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
     appear_at = hostiles.APPEAR_AT
 
@@ -179,6 +182,10 @@ class World:
     def altitude(self, pos, body):
         return math.hypot(*(pos - body.pos)) - body.radius
 
+    def still(self, pos):
+        """The velocity that counts as standing still there."""
+        return np.zeros(2)
+
     # ------------------------------------------------------------ gravity
 
     def nearest_body(self, pos):
@@ -212,6 +219,29 @@ class World:
         top, speed = self.nearest_body(thing.pos).light_speed, math.hypot(*thing.vel)
         if speed > top:
             thing.vel = thing.vel * top / speed
+
+    def fall_all(self, things, pos, vel, ahead):
+        """What moves many things at once if none uses its engines, for radar. `ahead` is how many seconds
+        from now that is. Returns their accelerations, how fast their clocks run, and which are inside a body."""
+        pull, clock = np.zeros_like(pos), np.ones(len(pos))
+        inside, left = np.zeros(len(pos), bool), np.ones(len(pos), bool)
+        for b in self.bodies:
+            rel = pos - b.pos
+            r = np.sqrt((rel ** 2).sum(1))
+            here = left & (r < b.reach)
+            if here.any():
+                far = np.maximum(r[here], 1e-6)
+                pull[here] = -(b.pull(far) / far)[:, None] * rel[here]
+                inside |= here & (r < b.radius)
+                if b.hole:
+                    clock[here] = np.maximum(MIN_CLOCK, np.sqrt(np.maximum(0.0, 1 - b.radius / far)))
+                left &= ~here
+                if not left.any():
+                    break
+        return pull, clock, inside
+
+    def move_bullets(self, dt):
+        weapons.move_bullets(self, dt)
 
     def predict(self, craft, steps=205, longest=20.0):
         """Points along the unpowered path ahead, and the body it hits, if any."""
@@ -344,7 +374,7 @@ class World:
         self.move_asteroids(dt)
         weapons.fire(self, dt)
         weapons.run_fields(self, dt)
-        weapons.move_bullets(self, dt)
+        self.move_bullets(dt)
         missiles.move(self, dt)
         for b in self.blasts:
             b[1] += dt

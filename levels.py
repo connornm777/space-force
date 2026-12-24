@@ -7,6 +7,7 @@ import numpy as np
 
 import missions
 from craft import perp
+from fluid import Fluid
 from hyperbolic import Hyperbolic
 from twins import Twins
 from world import ASTEROID_RANGE, Asteroid, Body, World
@@ -80,6 +81,7 @@ LEVELS = [
     Level("ring", "The ring", "Start in the middle of a planet's crowded ring. Bring guns, or steer well.", Ring),
     Level("hole", "Black hole", "It grows with every rock that falls in, and slows your clock when you get close."),
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
+    Level("fluid", "Fluid space", "Everything drags and makes waves, and the waves push back.", Fluid),
     Level("hyperbolic", "Hyperbolic space", "Straight lines drift apart, and there is far too much room.", Hyperbolic),
 ]
 

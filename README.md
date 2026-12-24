@@ -48,10 +48,11 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | --- | --- |
 | `W` `S` `A` `D` | Push forward, back, left, right |
 | `Q` `E` | Turn |
-| `1` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
-| `2` Stop | Turns and burns until the ship stands still |
-| `3` / `4` | Points the nose along or against your path |
-| `5` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `Z` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
+| `X` Stop | Turns and burns until the ship stands still |
+| `C` Along path | Points the nose along your path |
+| `1` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `2` Against path | Points the nose backward along your path |
 
 The arrow keys also push and turn. All of these can be changed in the hangar.
 
@@ -59,7 +60,7 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `F` guns, `T` lasers, `V` missiles, `G` force field, `R` radar, `X` separators,
+**Usual part keys.** `F` guns, `T` lasers, `V` missiles, `G` force field, `R` radar, `B` separators,
 `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
@@ -68,7 +69,7 @@ thrusters stop at a quarter of the battery if lasers or a force field need the r
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
-`Tab` map, wheel zoom, `Z`/`C` slower and faster time,
+`Tab` map, wheel zoom,
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
@@ -76,24 +77,23 @@ Land gently on a planet or moon to refuel, recharge, restock and repair.
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
-**Sight and radar.** You see what is inside a circle as wide as the starting view.
-Planets always show. For anything else further out, send a radar pulse. When an echo
-gets back its source is tracked for 15 seconds: you see where it is and its
-trajectory, and a yellow cross shows where to aim to hit it. Guns aim at the cross
-by themselves while the mouse is on the target. After that an outline
-follows the orbit it was last seen on, so a ship that has changed course will not be
-there. Planets block the view behind them. Black holes send nothing back. The
-dial at bottom right shows recent echoes.
+**Radar.** You can see everything, but not what is dangerous. Send a pulse, and when the echoes
+get back radar flags two things only: enemy ships, and rocks or wreckage that will hit you if you both keep
+going as you are. It draws their trajectories (for a rock, as seen from your ship, so the line ends at you), and shows how many seconds are left until a rock hits.
+A rock is let go as soon as it is going to miss; a ship is tracked for 15 seconds. A yellow cross shows
+where to aim at a flagged target, and guns aim at the cross by themselves while the mouse is on the target.
+Nothing tells you that enemies have arrived, so pulse now and then. Planets block the view behind them.
+The dial at bottom right shows recent echoes.
 
-**Missiles.** With missiles selected, hold the mouse button on a target that radar is
-tracking. When the brackets turn red it is locked: let go to launch. Letting go
+**Missiles.** With missiles selected, hold the mouse button on a target that radar has
+flagged. When the brackets turn red it is locked: let go to launch. Letting go
 without a lock launches nothing. If the track runs out in flight, the missile heads for
 where the target should be and has to spot it from close by. Missiles are slow, and
 one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
-from a planet, two at most. Radar marks them in red. Hits wear parts down until
+from a planet, two at most and without warning. Radar marks them in red. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
@@ -120,6 +120,10 @@ dashed line between those and not between where the holes are now.
 **The ring and the pocket planets.** One starts inside a planet's ring of rocks. The other has
 eight tiny planets close enough to hop between.
 
+**Fluid space.** The whole level is filled with a thick fluid that turns slowly around a planet. It slows
+everything down, and everything stirs it: engines blow jets, ships and rocks leave wakes, and explosions send
+out waves that push whatever they reach. Light patches are squeezed fluid, green ones move fast.
+
 **Hyperbolic level.** Here space itself is curved: straight lines that start out side by side
 drift apart, and there is far more room further out than there should be. The floor is made of
 pentagons with five right angles, which only fit together in this kind of space. You always see all
@@ -138,8 +142,9 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
 | `levels.py`, `menu.py` | The list of levels, the ring and pocket levels, and the level menu |
 | `twins.py` | The level with two black holes |
+| `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |
-| `radar.py` | What the pilot can see, radar pulses, tracks and last known orbits |
+| `radar.py` | Radar pulses, collision forecasts and tracks |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `sound.py` | All sound effects and the background ambience, made in code |
