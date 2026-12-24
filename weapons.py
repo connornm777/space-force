@@ -6,18 +6,18 @@ import numpy as np
 from craft import perp
 from radar import Contact
 
-GUN_DELAY, GUN_KICK = 0.14, 2.0            # seconds between shots, recoil impulse
-HOSTILE_GUN = 1.5                          # hostile guns take this much longer between shots
+GUN_DELAY, GUN_KICK = 0.17, 2.0            # seconds between shots, recoil impulse
+HOSTILE_GUN = 1.2                          # hostile guns take this much longer between shots
 BULLET_SPEED, BULLET_LIFE = 220.0, 12.0
 BULLET_MASS = GUN_KICK / BULLET_SPEED
-BULLET_DAMAGE = 0.25                       # share of an ordinary part destroyed per hit
+BULLET_DAMAGE = 0.2                        # share of an ordinary part destroyed per hit
 MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
-LASER_DAMAGE = 0.75                        # ordinary parts destroyed per second
-LASER_MELT, BULLET_CHIP = 10.4, 9.0        # damage to asteroids per second and per hit, see Asteroid.toughness
-HOSTILE_LASER = 0.19                       # hostile lasers are this much weaker
+LASER_DAMAGE = 0.86                        # ordinary parts destroyed per second
+LASER_MELT, BULLET_CHIP = 12.0, 7.5        # damage to asteroids per second and per hit, see Asteroid.toughness
+HOSTILE_LASER = 0.166                      # hostile lasers are this much weaker
 
 FIELD_DEPTH = 14.0                         # thickness of the force field, starting at the ship's edge
 FIELD_POWER = 8.0                          # battery use per second

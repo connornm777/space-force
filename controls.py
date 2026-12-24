@@ -9,12 +9,12 @@ ACTIONS = {                          # name: (what it does, usual key)
     "steady": ("Auto-balance: thrusters stop any spin", "z"),
     "stop": ("Stop: slow to a standstill", "x"),
     "along": ("Point along your path", "c"),
-    "hover": ("Hover: hold still over the ground", "1"),
-    "against": ("Point against your path", "2"),
+    "hover": ("Hover: hold still over the ground", "f"),
+    "against": ("Point against your path", "v"),
 }
 MANEUVERS = ("steady", "stop", "along", "hover", "against")
-LAYOUT = "2"                         # saved with the keys; without it, these older usual keys move to the new ones
-OLD_KEYS = {"steady": "1", "stop": "2", "along": "3", "against": "4", "hover": "5"}
+LAYOUT = "3"                         # saved with the keys. Usual keys of older layouts move to the new ones
+OLD_KEYS = {"1": {"steady": "1", "stop": "2", "along": "3", "against": "4", "hover": "5"}, "2": {"hover": "1", "against": "2"}}
 PUSH_AND_TURN = tuple(ACTIONS)[:6]
 ARROWS = {"up": "forward", "down": "back", "left": "turn left", "right": "turn right"}      # always work too
 
@@ -36,7 +36,7 @@ class Controls:
         except OSError:
             pass
         if layout != LAYOUT:
-            known = {name: key for name, key in known.items() if OLD_KEYS.get(name) != key}
+            known = {name: key for name, key in known.items() if OLD_KEYS.get(layout, {}).get(name) != key}
         for name, key in self.keys.items():        # a usual key that was given to something else is left out
             self.keys[name] = known.get(name, "" if key in known.values() else key)
 

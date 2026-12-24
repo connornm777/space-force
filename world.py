@@ -8,6 +8,7 @@ import numpy as np
 import hostiles
 import missiles
 import missions
+import warp
 import weapons
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -129,6 +130,7 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts = [], [], []
         self.targeting = None      # missile lock in progress
+        self.warp = None           # warp jump in progress, see warp.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -292,6 +294,8 @@ class World:
         mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
+        if self.warp and self.warp.jumping:          # nothing answers in the middle of a jump
+            keys, turn, fire, push = (), None, None, (0.0, 0.0)
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
@@ -341,10 +345,16 @@ class World:
             self.boss.update(self, dt)
         if self.mission:
             self.mission.update(self, dt)
+        warp.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
+            before, vel = craft.pos, craft.vel
             crushed, broken = craft.step(self, local)
+            if craft is self.player and self.warp and self.warp.jumping:
+                warp.carry(self, craft, before, vel, dt)
+                if craft not in self.crafts:       # it hit something
+                    continue
             if airborne and craft.landed and speed > 1:
                 self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
@@ -549,6 +559,8 @@ class World:
         if r < body.radius + 200:
             return
         belt = body.belt and body.belt[0] < r < body.belt[1]
+        if self.warp and self.warp.jumping and (not belt or random.random() > 0.3):
+            return                     # it goes by too fast to fill space with rocks
         if len(self.asteroids) >= (ASTEROID_MAX if belt else ASTEROID_MAX // 4):
             return
         a = random.uniform(0, 2 * math.pi)

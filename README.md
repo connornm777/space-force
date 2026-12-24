@@ -17,7 +17,7 @@ python main.py
 - With no part picked, click or drag a box to select parts, then press `E` and
   the key you want. Many parts can share a key and a part can have several keys.
   Pressing a key the selection already has takes it away.
-- The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
+- The coloured bars are weld loads at full thrust (and top warp speed, with a warp drive), green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
 - **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
 
@@ -37,7 +37,8 @@ python main.py
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers lasers, ion thrusters and force fields. The command module slowly recharges it. |
+| Battery | Powers lasers, ion thrusters, force fields and the warp drive. The command module slowly recharges it. |
+| Warp drive (beta) | Jumps to a far place in seconds. Needs a battery, and strains every weld. |
 
 ## Flight
 
@@ -51,8 +52,8 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | `Z` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
 | `X` Stop | Turns and burns until the ship stands still |
 | `C` Along path | Points the nose along your path |
-| `1` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
-| `2` Against path | Points the nose backward along your path |
+| `F` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `V` Against path | Points the nose backward along your path |
 
 The arrow keys also push and turn. All of these can be changed in the hangar.
 
@@ -60,8 +61,8 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `F` guns, `T` lasers, `V` missiles, `G` force field, `R` radar, `B` separators,
-`Space` boosters. All sit under the left hand, and all can be changed.
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `G` force field, `R` radar, `T` warp drive,
+`B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
 
@@ -88,9 +89,16 @@ The dial at bottom right shows recent echoes.
 **Missiles.** With missiles selected, hold the mouse button on a target that radar has
 flagged. When the brackets turn red it is locked: let go to launch. Letting go
 without a lock launches nothing. If the track runs out in flight, the missile heads for
-where the target should be and has to spot it from close by. Missiles are slow, and
-one gun shot or a moment of laser blows them up. Hostile ships shoot at
+where the target should be and has to spot it from close by. Missiles start slowly and
+turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
+
+**Warp drive (beta).** Press `T`, then click where to go; the map (`Tab`) is handy for far places. The line shows the
+path, the distance and how much the jump will strain the ship. The drive warms up for five seconds while the ship turns
+to face the way, then you shoot off in a straight line. It does not steer around anything: a planet on the line is
+the end of you, and rocks and ships hit very hard. Longer jumps get faster and strain the welds more, so
+tall ships snap where short, wide ones hold. Press `T` again to call it off, which jolts the ship if it is already moving.
+You arrive with the speed you had before. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most and without warning. Radar marks them in red. Hits wear parts down until
@@ -147,6 +155,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `radar.py` | Radar pulses, collision forecasts and tracks |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
+| `warp.py` | The warp drive |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |

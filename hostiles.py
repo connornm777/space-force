@@ -15,7 +15,8 @@ APPEAR_AT = 480.0
 LOSE_AT = 1600.0                   # give up when the player gets this far away
 CLOSE, FAR = 55.0, 110.0           # distance they like to keep
 GUN_REACH, LASER_REACH = 260.0, 155.0
-DEFEND = {"gun": (45.0, 0.2), "laser": (100.0, 0.02)}    # how close missiles get before they shoot, and how far they miss
+DODGE_AT = 55.0                    # they swerve when a missile is this close
+DEFEND = {"gun": (40.0, 0.35), "laser": (70.0, 0.02)}    # how close missiles get before they shoot, and how far they miss
 
 
 def enemies(world):
@@ -79,13 +80,17 @@ def steer(world, c, target):
     if world.altitude(c.pos, body) < (2.5 * body.radius if body.hole else 0) + world.low_height:
         change = up / height * 40.0        # too low: climb first
 
+    dodging = dodge(world, c)
+    if dodging is not None:
+        change = dodging
+
     # lead the target, with an aim that wanders a little
     lead = way * dist + (theirs - own) * dist / BULLET_SPEED
     wander = 0.07 * math.sin(world.time * 1.3 + id(c.command) % 7)
     shot = math.atan2(lead[1], lead[0]) + wander
     push = math.hypot(*change)
     attack = dist < GUN_REACH and world.time % 4.0 < 2.0   # take turns between shooting and flying
-    moving = push > 2.0 and not attack
+    moving = push > 2.0 and not attack or dodging is not None
     want = math.atan2(change[1], change[0]) if moving else shot
 
     nose = c.angle + math.pi / 2
@@ -103,6 +108,18 @@ def steer(world, c, target):
         elif p.kind == "laser":
             p.on = attack and dist < LASER_REACH
     defend(world, c)
+
+
+def dodge(world, c):
+    """The way to burn to get out of the path of a missile, or None if none is close."""
+    for m in world.missiles:
+        way, dist, theirs = world.toward(c.pos, m.pos, m.vel)
+        speed = theirs - c.vel / c.scale
+        if not m.hostile and dist < DODGE_AT and float(speed @ way) < -10:
+            side = np.array([-way[1], way[0]])
+            nose = np.array([-math.sin(c.angle), math.cos(c.angle)])
+            return side * math.copysign(30.0, float(nose @ side))        # whichever side it is facing already
+    return None
 
 
 def defend(world, c):

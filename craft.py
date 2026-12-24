@@ -16,6 +16,7 @@ from parts import EXHAUST_SPEED, ION_POWER
 WHEEL_TORQUE, WHEEL_LIMIT = 90.0, 150.0   # the command module's reaction wheel: torque and momentum it can hold
 TURN_SPEED = 2.0           # Left/Right will not spin the ship faster than this
 MAX_TENSION, MAX_COMPRESSION, MAX_SHEAR, MAX_BEND = 800.0, 1200.0, 450.0, 320.0
+WARP_STRAIN = 90.0         # pull per unit of mass and distance from the middle in the fastest warp jump
 CONTACT_TIME = 0.05        # seconds over which a collision is spread
 SEPARATOR_KICK = 12.0      # impulse
 GROUND_OMEGA = 8.0        # stiffness of ground contact
@@ -99,6 +100,7 @@ class Craft:
         self.joints = adjacent_joints(parts) if joints is None else joints
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
+        self.strain = None            # (direction, share of the most) while a warp drive pulls on the ship
         self.drag = np.zeros(2)       # how much a fluid is speeding it up or slowing it down, see fluid.py
         self.scale = 1.0       # size as drawn compared with real; only changes in hyperbolic space
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
@@ -412,6 +414,11 @@ class Craft:
         limit = np.where(stretch > 0, MAX_TENSION, MAX_COMPRESSION)
         return (abs(stretch) / limit + abs(shear) / MAX_SHEAR + abs(bend) / MAX_BEND) / self.joint_strength
 
+    def warp_pull(self, way, share):
+        """What a warp drive does to each part (local forces): stretched along `way`, squeezed from the sides."""
+        ahead = (self.r @ way)[:, None] * way
+        return WARP_STRAIN * share * self.mass_i[:, None] * (ahead - 0.5 * (self.r - ahead))
+
     # ------------------------------------------------------------ motion
 
     def hit(self, i, impulse):
@@ -447,7 +454,8 @@ class Craft:
             T += twist
             crush = np.maximum(crush, np.sqrt((ground ** 2).sum(1)))
 
-        self.stress = self.weld_loads(F + self.impact @ R, T)
+        pull = self.warp_pull(self.strain[0] @ R, self.strain[1]) if self.strain else 0.0
+        self.stress = self.weld_loads(F + self.impact @ R + pull, T)
         self.impact[:] = 0
 
         self.vel = self.vel + R @ F.sum(0) / self.mass * dt * self.scale
@@ -494,6 +502,8 @@ def full_thrust_stress(parts):
         craft.assist = used
         worst = check()
     craft.assist = {}
+    if any(p.kind == "warp" for p in parts):
+        worst = np.maximum(worst, craft.weld_loads(craft.warp_pull(np.array([0.0, 1.0]), 1.0), np.zeros(len(parts))))
     for key in {k for p in parts for k in p.keys}:
         for p in parts:
             p.on = key in p.keys

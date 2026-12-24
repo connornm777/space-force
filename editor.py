@@ -412,7 +412,7 @@ class Editor:
         dry = sum(1 for i, p in enumerate(c.parts) if p.kind in ENGINES and p.kind != "ion" and not c.supplied(i))
         rows = [("Mass", f"{c.mass:.1f}", INK),
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
-                ("Peak engine stress", f"{peak * 100:.0f}%", load_color(peak))]
+                ("Peak stress", f"{peak * 100:.0f}%", load_color(peak))]
         y = 54
         for label, value, color in rows:
             text(surf, label, (x, y), DIM)
