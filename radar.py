@@ -1,14 +1,12 @@
-"""Radar and sight: what the pilot knows about the things around the ship.
+"""Radar: tells the pilot which of the things around the ship are a danger.
 
-The pilot sees everything inside a circle around the ship. Beyond it, a pulse
-has to go out and its echo come back. The source is then tracked for a while: it
-is shown where it really is, its trajectory is drawn, and guns are shown where
-to aim. When a track runs out, or something leaves the circle, all that is left
-is a contact: a guess that follows the orbit it was last seen on. Rocks keep to
-their orbits, but a ship that has used its engines since is somewhere else.
+The pilot can see everything, but a dot far away says little. A pulse goes out and its echoes
+come back, and only two kinds of thing are flagged: enemy ships, and rocks or wreckage that will
+hit the ship if both keep going as they are. Those are tracked: their trajectory is drawn, guns
+are shown where to aim, and missiles can lock on to them. An enemy is lost again after a while.
+A rock stays flagged until it is no longer going to hit.
 
-Planets are always visible and hide what is behind them from radar. Black holes
-swallow the pulse and stay silent.
+Planets hide what is behind them. Black holes swallow the pulse and stay silent.
 """
 import math
 
@@ -18,9 +16,10 @@ RANGE = 600.0
 SPEED = 450.0
 RECHARGE = 0.8
 BLIP_LIFE = 5.0
-TRACK_TIME = 15.0          # seconds a thing stays tracked after its echo
-SIGHT = 59.0               # how far the pilot can see; the flight screen fits it to the window
-CONTACT_LIFE, CONTACT_RANGE = 90.0, 3000.0
+TRACK_TIME = 15.0          # seconds a ship stays tracked after its echo
+LOOK_STEPS = 120           # how far ahead radar looks for collisions, in steps of World.look_step seconds
+NEAR_MISS, CLEAR = 2.0, 5.0            # passing this close counts as a hit; a flagged rock has to stay this far off
+CHECK = 0.4                # seconds between checks whether flagged rocks still are a danger
 SURFACE_STEP = 15.0        # spacing of echoes along a planet's surface
 
 
@@ -37,15 +36,14 @@ def token(thing):
 
 
 class Contact:
-    """A guess at where something is, from its position and speed when last observed."""
+    """A guess at where something is, from its position and speed when last observed. Missiles steer by these."""
 
     def __init__(self, thing):
         self.token = token(thing)
         self.pos, self.vel, self.radius = thing.pos.copy(), thing.vel.copy(), thing.radius
         self.size = thing.size
         self.ship = bool(getattr(thing, "command", None))
-        self.shape = getattr(thing, "shape", None)
-        self.age, self.expires = 0.0, CONTACT_LIFE
+        self.age = 0.0
 
 
 class Track:
@@ -54,11 +52,47 @@ class Track:
     def __init__(self, thing):
         self.token, self.thing = token(thing), thing
         self.left = TRACK_TIME
-        self.path, self.path_time = [], -1e9       # trajectory for drawing, and when it was worked out
+        self.path, self.path_time = [], -1e9       # trajectory (a rock's is seen from the player), and when it was worked out
+        self.impact = None                         # for rocks: seconds until it hits the player
 
     @property
     def ship(self):
         return bool(getattr(self.thing, "command", None))
+
+
+def collisions(world, things, margin=NEAR_MISS):
+    """Which of these will hit the player if nobody uses an engine: {id: (seconds from now, path until then)}.
+    The path is as seen from the player, who moves too, so it ends at the ship."""
+    player = world.player
+    if player is None or not things:
+        return {}
+    everything = [player, *things]
+    pos, vel = np.array([t.pos for t in everything]), np.array([t.vel for t in everything])
+    reach = np.array([t.size for t in things]) + player.size + margin
+    open_, steps, found = np.ones(len(things), bool), [pos], {}
+    step = world.look_step
+    for n in range(LOOK_STEPS):
+        pull, clock, inside = world.fall_all(everything, pos, vel, n * step)
+        if inside[0] and not player.landed:
+            break
+        open_ &= ~inside[1:]                       # it hit a planet first
+        dt = (step * np.minimum(5.0, clock / clock[0]))[:, None]
+        vel = vel + pull * dt
+        if player.landed:
+            vel[0] = 0
+        new = pos + vel * dt
+        rel = pos[1:] - pos[0]
+        path = new[1:] - new[0] - rel              # how each moves in this step as seen from the player
+        t = np.clip(-(rel * path).sum(1) / np.maximum((path ** 2).sum(1), 1e-9), 0, 1)
+        near = np.sqrt(((rel + t[:, None] * path) ** 2).sum(1)) / world.scale(new[0])
+        pos = new
+        steps.append(pos)
+        for k in np.flatnonzero(open_ & (near < reach)):
+            found[id(things[k])] = (n + t[k]) * step, [p[k + 1] - p[0] for p in steps]
+            open_[k] = False
+        if not open_.any():
+            break
+    return found
 
 
 class Radar:
@@ -67,9 +101,8 @@ class Radar:
         self.echoes = []       # [position, size, distance travelled so far, track or None for a planet]
         self.blips = []        # [position, size, age, is it a ship]
         self.tracks = {}       # by id of the token
-        self.contacts = {}     # the same; also holds everything in view
-        self.sight = SIGHT
-        self.wait = 0.0
+        self.wait = self.check = 0.0
+        self.report = None     # seconds until the last echo of the last pulse could be back
 
     def pick(self, aim, reach):
         """The tracked thing nearest to a point, within reach of it. Ships come before rocks."""
@@ -79,43 +112,27 @@ class Radar:
         return min(near, key=lambda t: (not t.ship, off(t)), default=None)
 
     def follow(self, world, dt):
-        """Keep tracks attached to their things, and drop those that have run out or gone."""
+        """Keep tracks attached to their things, and drop those that have gone or are no danger any more."""
         present = {id(token(thing)): thing for thing in world.asteroids + world.crafts}
         for key, t in list(self.tracks.items()):
-            t.left -= dt
-            if key not in present:         # the pilot sees it go
+            if key not in present:
                 del self.tracks[key]
-                self.contacts.pop(key, None)
-            elif t.left <= 0:
-                del self.tracks[key]
-            else:
-                t.thing = present[key]
-
-    def in_sight(self, world, pos, radius=0.0):
-        if world.player is None:
-            return True
-        here = world.player.pos
-        return math.hypot(pos[0] - here[0], pos[1] - here[1]) < self.sight + radius
-
-    def seen(self, world, thing):
-        """Whether the pilot knows where this really is, by eye or by radar."""
-        return (thing is world.player or id(token(thing)) in self.tracks
-                or self.in_sight(world, thing.pos, thing.radius))
-
-    def remember(self, world, dt):
-        """Move contacts along their predicted orbits, then correct those the pilot can see."""
-        for key, c in list(self.contacts.items()):
-            world.coast(c, dt)
-            c.age += dt
-            body = world.nearest_body(c.pos)
-            if not c.ship:
-                world.bounce(c, body)
-            if (c.age > c.expires or math.hypot(*(c.pos - body.pos)) < body.radius
-                    or self.in_sight(world, c.pos) or math.hypot(*(c.pos - world.player.pos)) > CONTACT_RANGE):
-                del self.contacts[key]
-        for thing in world.asteroids + world.crafts:
-            if thing is not world.player and self.seen(world, thing):
-                self.contacts[id(token(thing))] = Contact(thing)
+                continue
+            t.thing = present[key]
+            if t.ship:
+                t.left -= dt
+                if t.left <= 0:
+                    del self.tracks[key]
+        self.check -= dt
+        rocks = [t for t in self.tracks.values() if not t.ship]
+        if rocks and self.check <= 0:
+            self.check = CHECK
+            still = collisions(world, [t.thing for t in rocks], CLEAR)
+            for t in rocks:
+                if id(t.thing) in still:
+                    t.impact, t.path = still[id(t.thing)]
+                else:
+                    del self.tracks[id(t.token)]
 
     def ping(self, world):
         if self.wait > 0 or world.player is None:
@@ -138,36 +155,31 @@ class Radar:
                 if d < RANGE:
                     surface.append((d, p))
         surface.sort(key=lambda s: s[0])
-        self.pulses.append({"origin": origin, "radius": 0.0, "age": 0.0, "seen": {}, "surface": surface})
+        near = [t for t in world.asteroids + world.crafts if t is not world.player and not getattr(t, "command", None)
+                and world.distance(origin, t.pos) < RANGE + t.size]
+        self.pulses.append({"origin": origin, "radius": 0.0, "seen": set(), "surface": surface,
+                            "danger": collisions(world, near)})
+        self.report = 2 * RANGE / SPEED
 
     def update(self, world, dt):
         self.wait -= dt
         self.follow(world, dt)
-        if world.player:
-            self.remember(world, dt)
         for pulse in self.pulses:
             pulse["radius"] += SPEED * dt
-            pulse["age"] += dt
             while pulse["surface"] and pulse["surface"][0][0] <= pulse["radius"]:
                 self.echoes.append([pulse["surface"].pop(0)[1], 0.0, 0.0, None])
-            targets = [(a, a.size) for a in world.asteroids]
-            targets += [(c, c.size) for c in world.crafts if c is not world.player]
-            for thing, size in targets:
-                if id(thing) in pulse["seen"]:
+            for thing in world.asteroids + world.crafts:
+                if thing is world.player or id(thing) in pulse["seen"]:
                     continue
-                if world.distance(pulse["origin"], thing.pos) - size <= pulse["radius"]:
-                    pulse["seen"][id(thing)] = thing
+                if world.distance(pulse["origin"], thing.pos) - thing.size <= pulse["radius"]:
+                    pulse["seen"].add(id(thing))
+                    track = Track(thing)
+                    if not track.ship:
+                        if id(thing) not in pulse["danger"]:
+                            continue
+                        track.impact, track.path = pulse["danger"][id(thing)]
                     if not any(hides(b, pulse["origin"], thing.pos) for b in world.bodies):
-                        self.echoes.append([thing.pos.copy(), size, 0.0, Track(thing)])
-            for c in self.contacts.values():
-                if c.age <= pulse["age"] or id(c) in pulse["seen"]:      # observed since this pulse left
-                    continue
-                # no echo by the time one is due from where this should be: it isn't there
-                dist = world.distance(pulse["origin"], c.pos)
-                if dist <= pulse["radius"]:
-                    pulse["seen"][id(c)] = c
-                    if not any(hides(b, pulse["origin"], c.pos) for b in world.bodies):
-                        c.expires = min(c.expires, c.age + dist / SPEED + 0.5)
+                        self.echoes.append([thing.pos.copy(), thing.size, 0.0, track])
         self.pulses = [p for p in self.pulses if p["radius"] < RANGE]
 
         for blip in self.blips:
@@ -181,9 +193,25 @@ class Radar:
             if echo[2] >= world.distance(world.player.pos, echo[0]):
                 self.blips.append([echo[0], echo[1], 0.0, bool(echo[3] and echo[3].ship)])
                 if echo[3]:
-                    world.noise("echo-ship" if echo[3].ship else "echo", world.player.pos,
-                                1 - 0.7 * min(1.0, echo[2] / RANGE))
-                    self.tracks[id(echo[3].token)] = echo[3]
+                    self.flag(world, echo[3], 1 - 0.7 * min(1.0, echo[2] / RANGE))
             else:
                 travelling.append(echo)
         self.echoes = travelling
+        if self.report is not None:
+            self.report -= dt
+            if self.report <= 0:
+                self.report = None
+                if not self.tracks:
+                    world.events.append("Radar: all clear")
+
+    def flag(self, world, track, loud):
+        """An echo of something dangerous is back."""
+        world.noise("echo-ship" if track.ship else "echo", world.player.pos, loud)
+        key = id(track.token)
+        if key not in self.tracks:
+            if track.ship:
+                world.events.append("Enemy ship detected")
+            elif all(t.ship for t in self.tracks.values()):
+                world.events.append("Collision course")
+                world.noise("alarm", world.player.pos)
+        self.tracks[key] = track

@@ -54,6 +54,11 @@ def picture(key):
         disc(88, 88, 52, (60, 74, 120), 2)
         hole(47, 120, 21)
         hole(129, 56, 21)
+    elif key == "fluid":
+        s.fill((10, 34, 58))
+        for r in range(150, 10, -18):
+            disc(60, 112, r, tuple(int(c * (1.9 - r / 160)) for c in (18, 62, 88)), 5)
+        pygame.draw.polygon(s, INK, [(60, 88), (74, 128), (60, 120), (46, 128)])
     elif key == "hyperbolic":
         for tile, dark in zip(hyperbolic.OUTLINES, hyperbolic.DARK):
             shape = [(88 + 80 * w.real, 88 + 80 * w.imag) for w in tile]

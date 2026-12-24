@@ -99,6 +99,7 @@ class Craft:
         self.joints = adjacent_joints(parts) if joints is None else joints
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
+        self.drag = np.zeros(2)       # how much a fluid is speeding it up or slowing it down, see fluid.py
         self.scale = 1.0       # size as drawn compared with real; only changes in hyperbolic space
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
@@ -432,6 +433,10 @@ class Craft:
         if self.command is not None:
             T[self.parts.index(self.command)] = wheel
             self.command.wheel -= wheel * dt       # it takes on the opposite spin, so the total never changes
+        if world.fluid:
+            drag = world.drag_on(self, self.world_parts(), F @ R.T, dt)
+            self.drag = drag.sum(0) / self.mass
+            F = F + drag @ R
         F = F + self.mass_i[:, None] * gravity @ R / self.scale
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False

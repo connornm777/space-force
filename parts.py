@@ -26,9 +26,10 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 2                         # saved with every part; older designs have none
-OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}
-LEFT_KEYS = "tvbgfxrcz"
+LAYOUT = 3                         # saved with every part; the oldest designs have none
+OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
+LEFT_KEYS = "tvbgfr345"
+NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
@@ -44,6 +45,17 @@ def left_hand_keys(rows):
         moved[kind] = next((k for k in usual + LEFT_KEYS if k not in used), usual)
         used.add(moved[kind])
     return moved
+
+
+def free_flight_keys(ship):
+    """Move parts off keys that fly the ship now. Parts that shared a key still do."""
+    used = {k for p in ship for k in p.keys}
+    for old in NOW_FLIGHT_KEYS:
+        if old in used:
+            new = next((k for k in "b345" + LEFT_KEYS if k not in used), "b")
+            used.add(new)
+            for p in ship:
+                p.keys = [new if k == old else k for k in p.keys]
 
 
 @dataclass(frozen=True)
@@ -84,14 +96,14 @@ PART_TYPES = {
     "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
                         (70, 150, 95), 0.8, charge=100),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
-                          (70, 74, 84), 0.3, strength=0.6, key="x"),
+                          (70, 74, 84), 0.3, strength=0.6, key="b"),
     "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=60, key="f"),
-    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar is tracking until it "
+    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar has flagged until it "
                         "locks, then let go to launch one. Holds 1.",
                         (165, 160, 110), 1.0, missiles=1, key="v"),
     "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
@@ -228,19 +240,22 @@ class Design:
         if not path.exists():
             path = DESIGN_DIR / f"{name}.json"
         parts, rows = [], json.loads(path.read_text())
-        moved = left_hand_keys(rows)
+        moved, before = left_hand_keys(rows), min((row.get("layout", 1) for row in rows), default=LAYOUT)
         for row in rows:
             if row["kind"] in REPLACED:
                 row["kind"] = REPLACED[row["kind"]]
                 row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key else []
             if "manual" not in row and row["kind"] in ENGINES:       # from before the flight computer
                 row["keys"] = [k for k in row["keys"] if k not in OLD_ENGINE_KEYS]
-            if row.pop("layout", 1) < LAYOUT and OLD_KEYS.get(row["kind"]) in row["keys"]:
+            if row.get("layout", 1) < 2 and OLD_KEYS.get(row["kind"]) in row["keys"]:
                 old = OLD_KEYS[row["kind"]]
                 row["keys"] = [moved.get(row["kind"], k) if k == old else k for k in row["keys"]
                                if k != old or row["kind"] != "ion"]           # ion thrusters go automatic
             row.pop("manual", None)
+            row.pop("layout", None)
             parts.append(Part(**row))
+        if before < 3:
+            free_flight_keys(parts)
         return cls(name, parts)
 
     @staticmethod

@@ -136,8 +136,7 @@ class Editor:
         self.changed()
         action = self.controls.action(key)
         if action and not everyone:
-            self.note = f"{key.upper()} will run this part instead of changing time speed" if action in ("slower", "faster") \
-                else f"{key.upper()} also flies the ship ({action}), so it will do both"
+            self.note = f"{key.upper()} also flies the ship ({action}), so it will do both"
 
     def clear_keys(self):
         self.remember()
@@ -508,8 +507,7 @@ class Editor:
             return "Too weak to hover at Home. May work on small moons" if best else "Needs an engine on automatic", True
         return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "stop": "Turns the ship and burns until it stands still",
                 "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
-                "hover": "Then forward climbs, back lands softly, sideways drifts",
-                "slower": "Down to normal speed", "faster": "Up to 8 times as fast"}[name], False
+                "hover": "Then forward climbs, back lands softly, sideways drifts"}[name], False
 
     def draw_flight_keys(self, surf):
         """Every flight key, what it does on this ship, and a button to change it."""

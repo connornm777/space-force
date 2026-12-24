@@ -37,8 +37,6 @@ def spawn(world, name=None, pos=None, vel=None):
     craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel * world.scale(pos) if vel is None else vel)
     craft.scale = world.scale(pos)
     world.crafts.append(craft)
-    world.events.append("Hostile ship approaching")
-    world.noise("alarm", target.pos)
     return craft
 
 

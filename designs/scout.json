@@ -1,15 +1,15 @@
 [
-  {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": ["r"], "toggle": false, "layout": 2},
-  {"kind": "tank", "x": 0, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 2},
-  {"kind": "tank", "x": 0, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 2},
-  {"kind": "thruster", "x": 0, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "gun", "x": 1, "y": -1, "rot": 0, "keys": ["f"], "toggle": false, "layout": 2},
-  {"kind": "gun", "x": -1, "y": -1, "rot": 0, "keys": ["f"], "toggle": false, "layout": 2},
-  {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "side", "x": 1, "y": -2, "rot": 3, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "ammo", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 2},
-  {"kind": "rcs", "x": 1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 2, "manual": false},
-  {"kind": "rcs", "x": -1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 2, "manual": false}
+  {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": ["r"], "toggle": false, "layout": 3},
+  {"kind": "tank", "x": 0, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 3},
+  {"kind": "tank", "x": 0, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 3},
+  {"kind": "thruster", "x": 0, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "gun", "x": 1, "y": -1, "rot": 0, "keys": ["f"], "toggle": false, "layout": 3},
+  {"kind": "gun", "x": -1, "y": -1, "rot": 0, "keys": ["f"], "toggle": false, "layout": 3},
+  {"kind": "side", "x": 1, "y": 0, "rot": 3, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "side", "x": 1, "y": -2, "rot": 3, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "side", "x": -1, "y": 0, "rot": 1, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "side", "x": -1, "y": -2, "rot": 1, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "ammo", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 3},
+  {"kind": "rcs", "x": 1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 3, "manual": false},
+  {"kind": "rcs", "x": -1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 3, "manual": false}
 ]

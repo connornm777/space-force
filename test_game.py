@@ -15,6 +15,7 @@ from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from flight import Flight
 from parts import Design, Part
 import hostiles
+import fluid
 import hyperbolic
 import levels
 import missiles
@@ -115,7 +116,7 @@ def test_blocked_engine_and_stage_separation():
     assert engines[0].firing and not engines[1].firing
     upper_fuel = sum(p.fuel for p in w.player.parts if p.kind == "tank" and p.y > -4)
     assert upper_fuel == pytest.approx(8)          # fuel does not cross the separator
-    w.press("x")
+    w.press("b")
     assert len(w.crafts) == 2 and engines[0] not in w.player.parts
     pilot(w, 1, "forward")
     assert engines[1].firing
@@ -223,14 +224,14 @@ def quiet_hole_level(name="scout"):
 
 def test_radar_echo_takes_the_round_trip():
     w = empty_space(Craft(Design().flight_parts(), (0, 0)))
-    w.asteroids = [Asteroid(w.player.pos + (400, 0), (0, 0), 4)]
+    w.asteroids = [Asteroid(w.player.pos + (400, 0), (-20, 0), 4)]
     w.press("r")
-    there_and_back = 2 * 400 / radar.SPEED
+    there_and_back = 2 * (400 - 20 * 0.85) / radar.SPEED
     run(w, there_and_back - 0.1)
     assert not w.radar.blips
     run(w, 0.2)
     assert len(w.radar.blips) == 1
-    np.testing.assert_allclose(w.radar.blips[0][0], w.asteroids[0].pos)
+    assert abs(w.radar.blips[0][0][0] - 400 - w.player.pos[0] + 20 * 0.85) < 2       # where it was when the pulse got there
 
 
 def test_planets_echo_and_hide_things_but_black_holes_are_silent():
@@ -497,7 +498,7 @@ def shoot_missile(w, thing, hold=0.6):
 
 def test_missile_needs_a_lock_and_fires_one_at_a_time():
     w = armed(Part("missile", 1, 0, keys=["v"]), Part("missile", -1, 0, keys=["v"]), Part("rack", 0, 1))
-    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
     assert w.player.missile_count() == 6
     w.press("r")
@@ -540,7 +541,7 @@ def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
 
 def test_missile_gives_up_when_its_target_is_gone():
     w = armed(Part("missile", 0, 1, keys=["v"]))
-    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
     w.press("r")
     run(w, 0.5)
@@ -552,7 +553,7 @@ def test_missile_gives_up_when_its_target_is_gone():
 
 def test_no_missile_lock_without_a_track():
     w = armed(Part("missile", 0, 1, keys=["v"]))
-    rock = Asteroid(w.player.pos + (0, 28.0), (0, 0), 3)
+    rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
     shoot_missile(w, rock)
     assert not w.missiles
@@ -615,63 +616,14 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     assert f.zoom > zoom
 
 
-def test_sight_is_a_circle_and_radar_reaches_past_it():
-    w = armed()
-    reach = w.radar.sight
-    near, far = (Asteroid(w.player.pos + np.array([math.cos(a), math.sin(a)]) * (reach + d), (0, 0), 2)
-                 for a, d in ((0.8, 0), (0, 10)))
-    w.asteroids = [near, far]
-    run(w, 0.1)
-    assert w.radar.seen(w, near) and not w.radar.seen(w, far) and id(far) not in w.radar.contacts
-    w.press("r")
-    run(w, 1)
-    assert w.radar.seen(w, far)
-    run(w, radar.TRACK_TIME)
-    assert not w.radar.seen(w, far)
-    np.testing.assert_allclose(w.radar.contacts[id(far)].pos, far.pos)       # still drawn, as a guess
 
 
-def test_old_contact_misleads_when_a_ship_changes_orbit_until_the_next_pulse(monkeypatch):
-    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    w = armed()
-    foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 200.0))
-    w.crafts.append(foe)
-    key = id(foe.parts[0])
-    w.press("r")
-    run(w, radar.TRACK_TIME + 2)
-    foe.vel = np.array([20.0, 0])
-    run(w, 5)
-    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) > 90
-    w.press("r")
-    run(w, 1.5)
-    assert np.hypot(*(w.radar.contacts[key].pos - foe.pos)) < 0.5
 
 
-def test_contact_is_dropped_when_a_pulse_finds_nothing_there():
-    w = armed()
-    w.asteroids = [Asteroid(w.player.pos + (0, 200.0), (0, 0), 4)]
-    w.press("r")
-    run(w, radar.TRACK_TIME + 2)
-    assert w.radar.contacts and not w.radar.tracks
-    w.asteroids = []
-    w.press("r")
-    run(w, 2)
-    assert not w.radar.contacts
 
 
 # ---------------------------------------------------------------- radar tracks
 
-def test_radar_tracks_what_it_reaches_for_a_while():
-    w = armed()
-    rock = Asteroid(w.player.pos + (0, 200.0), (0, 0), 4)
-    w.asteroids = [rock]
-    run(w, 1)
-    assert not w.radar.tracks
-    w.press("r")
-    run(w, 1)
-    assert w.radar.tracks[id(rock)].thing is rock
-    run(w, radar.TRACK_TIME)
-    assert not w.radar.tracks
 
 
 def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch):
@@ -697,7 +649,8 @@ def tracked_shot(pulse):
     rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 3)
     w.asteroids = [rock]
     if pulse:
-        w.press("r")
+        w.radar.tracks[id(rock)] = radar.Track(rock)
+        w.radar.check = 1e9                 # it will not hit the ship, so radar would drop it
     run(w, 1)
     for n in range(240):
         w.hold(set(), None, rock.pos, "f" if n < 2 else None)
@@ -1063,10 +1016,10 @@ def test_every_usual_key_is_under_the_left_hand():
 
 def test_usual_key_taken_by_another_action_is_left_out():
     c = Controls()
-    c.change("steady", "z")
+    c.change("steady", "1")
     text = (parts.SAVE_DIR / "controls.txt").read_text()
-    (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("slower")))
-    assert Controls().keys["slower"] == "" and Controls().action("z") == "steady"
+    (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("hover")))
+    assert Controls().keys["hover"] == "" and Controls().action("1") == "steady"
 
 
 def test_auto_balance_fires_thrusters_against_a_spin():
@@ -1369,3 +1322,145 @@ def test_stars_still_burn_rocks():
     w.asteroids = [Asteroid((0, 120.0), (0, -30), 3)]
     run(w, 3)
     assert not w.asteroids
+
+
+# ---------------------------------------------------------------- radar flags only what is dangerous
+
+def test_radar_flags_only_rocks_that_will_hit():
+    w = armed()
+    here = w.player.pos
+    coming, passing, still = Asteroid(here + (0, 200.0), (0, -20), 4), Asteroid(here + (100.0, 100), (0, -20), 4), Asteroid(here - (150.0, 0), (0, 0), 4)
+    w.asteroids = [coming, passing, still]
+    w.press("r")
+    run(w, 1.5)
+    track, = w.radar.tracks.values()
+    assert track.thing is coming and track.impact == pytest.approx((200 - 4 - w.player.size - 2) / 20 - 1.5, abs=0.6)
+    assert len(w.radar.blips) == 1
+    w.player.vel = np.array([15.0, 0])             # get out of the way
+    run(w, 1)
+    assert not w.radar.tracks
+
+
+def test_radar_reports_all_clear():
+    w = armed()
+    w.asteroids = [Asteroid(w.player.pos + (100.0, 100), (0, -20), 4)]
+    w.press("r")
+    run(w, 3)
+    assert w.events == ["Radar: all clear"]
+
+
+def test_enemies_arrive_unannounced_until_radar_finds_them(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    w = armed()
+    hostiles.spawn(w, "raider")
+    run(w, 1)
+    assert not w.events and not w.radar.tracks and not any(n[0] == "alarm" for n in w.noises)
+    w.press("r")
+    run(w, 2.5)
+    assert w.events == ["Enemy ship detected"] and len(w.radar.tracks) == 1
+    run(w, radar.TRACK_TIME)
+    assert not w.radar.tracks
+
+
+@pytest.mark.parametrize("start", ["orbit", "hole", "twins", "hyperbolic", "fluid"])
+def test_collision_forecast_agrees_with_what_happens(start):
+    """Send rocks at the ship and past it, and compare the forecast with a real flight."""
+    random.seed(5)
+    np.random.seed(5)
+    w = levels.make_world(Design.load("scout").flight_parts(), start)
+    w.populate, w.hostile_wait, w.collide = (lambda: None), math.inf, lambda: None
+    speed, aside = (90, 35) if start == "fluid" else (12, 3)
+    w.shove = lambda *args: None                   # the forecast knows nothing of waves
+    rocks = []
+    for k in range(40):
+        way = np.array([math.cos(k), math.sin(k)])
+        pos = w.player.pos + 60 * way
+        rocks.append(Asteroid(pos, w.player.vel * w.scale(pos) - way * speed * w.scale(pos) + np.random.uniform(-aside, aside, 2), 3))
+    w.asteroids = rocks
+    found = radar.collisions(w, rocks, 0)
+    closest = {id(a): math.inf for a in rocks}
+    for _ in range(int(9 / DT)):
+        w.step()
+        for a in w.asteroids:
+            closest[id(a)] = min(closest[id(a)], w.distance(a.pos, w.player.pos) - a.size - w.player.size)
+    sure = [a for a in rocks if abs(closest[id(a)]) > (4 if start == "fluid" else 2.5)]
+    hits = [a for a in sure if closest[id(a)] < 0]
+    assert 3 < len(sure) - len(hits) and hits
+    assert all((id(a) in found and found[id(a)][0] < 9.5) == (a in hits) for a in sure)
+
+
+# ---------------------------------------------------------------- fluid space
+
+def in_fluid(name="scout"):
+    random.seed(3)
+    np.random.seed(3)
+    w = levels.make_world(Design.load(name).flight_parts(), "fluid")
+    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
+    return w
+
+
+def test_fluid_slows_ships_and_takes_up_their_momentum():
+    w = in_fluid()
+    w.current = lambda points: np.zeros_like(points)
+    w.gravity = lambda points: np.zeros_like(points)
+    w.calm[:] = 1
+    w.steady_u[:] = w.steady_v[:] = 0
+    w.player.vel = np.array([40.0, 0.0])
+    before = w.player.mass * 40
+    run(w, 0.5)
+    assert w.player.vel[0] < 36
+    carried = w.u.sum() * fluid.DENSITY * fluid.CELL ** 2
+    assert w.player.mass * w.player.vel[0] + carried == pytest.approx(before, rel=0.03)
+
+
+def test_blast_makes_a_wave_that_pushes_a_rock_later():
+    w = in_fluid()
+    w.current = lambda points: np.zeros_like(points)
+    w.steady_u[:] = w.steady_v[:] = 0
+    rock = Asteroid(w.player.pos + (0, 90.0), (0, 0), 2)
+    w.asteroids = [rock]
+    w.shock(w.player.pos + (0, 30.0), 0.8, 20.0)
+    run(w, 0.3)
+    assert np.hypot(*rock.vel) < 0.3          # it has not got there yet
+    fastest = 0
+    for _ in range(60):
+        w.step()
+        fastest = max(fastest, rock.vel[1])
+    assert fastest > 1
+
+
+def test_fluid_stays_calm_and_finite_in_a_long_rough_flight():
+    w = in_fluid("corsair")
+    w.asteroids = [Asteroid(w.player.pos + (20.0 * k, 40), (0, -30), 5) for k in range(-5, 6)]
+    c = Computer()
+    for stick in ("forward", "left", "forward,turn left", "back"):
+        pilot(w, 5, stick, c)
+        w.shock(w.player.pos + (10, 10), 0.8, 14)
+    assert w.player and np.isfinite(w.u).all() and abs(w.u).max() < 70
+    w.player.vel[:] = 0
+    top = abs(w.h).max()
+    run(w, 20)
+    assert abs(w.h).max() < max(0.1, top)
+
+
+def test_fluid_grid_moves_with_the_player_without_changing():
+    w = in_fluid()
+    w.shock(w.player.pos + (40, 0), 0.5, 14)
+    spot = w.player.pos + (40, 0)
+    def height():
+        return sum(w.h[i, j] * share for i, j, share in w.spots(spot[None]))[0]
+    before = height()
+    w.player.pos = w.player.pos + (45.0, -30)
+    w.follow_player()
+    assert height() == pytest.approx(before, rel=1e-5) and before > 0.4
+
+
+def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
+    parts.SAVE_DIR.mkdir(exist_ok=True)
+    (parts.SAVE_DIR / "controls.txt").write_text("steady = 1\nstop = 2\nalong = 3\nagainst = g\nhover = 5\nslower = z\nfaster = c\n")
+    keys = Controls().keys
+    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["z", "x", "c", "1", "g"]
+    rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
+            for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
+    (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
+    assert [p.keys for p in Design.load("older").parts.values()] == [["r"], ["b"], ["b", "space"], ["3"]]
