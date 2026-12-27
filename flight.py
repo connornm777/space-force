@@ -1,6 +1,7 @@
 """The flight screen: camera, map, instruments and pilot input."""
 import math
 import random
+from types import SimpleNamespace
 
 import numpy as np
 import pygame
@@ -23,13 +24,15 @@ from world import DT
 
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 PICK_PIXELS = 45    # how close to a tracked target the mouse must be to lead it or lock on
-JUMP_ZOOM = 0.2     # zoomed out at least this far during a warp jump, to see what is coming
+WARP_CIRCLE = 85    # radius on screen of the circle to click for a warp jump, when it opens
+WARP_LENS = 125     # and how far space is bent around both ends at most
+VIOLET, GOOD = (185, 140, 255), (110, 225, 130)
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse; guns lead flagged targets"),
         ("Weapon keys", "choose which weapons the mouse fires"),
         ("Missiles", "hold the click on a flagged target to lock, let go to launch"), ("Your part keys", "listed bottom left"),
-        ("T", "warp drive (default key, beta): click a destination; press again to break off"),
+        ("T", "warp drive (default key, beta): click a destination, then the middle of its circle"),
         ("R", "radar pulse (default key); flags enemy ships and rocks that will hit you"),
         ("Mouse wheel", "zoom"), ("Tab", "map on or off; drag to look around"),
         ("F5", "restart this flight"),
@@ -67,6 +70,8 @@ class Flight:
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
         self.picking = False                       # choosing where to warp to
+        self.shift = np.zeros(2)                   # how far the view is moved off the ship to show a warp jump, in pixels
+        self.hopped, self.flash = False, 0.0
         self.zoom = self.shown_zoom = self.world.start_zoom
         self.map_zoom = self.world.map_zoom
         if self.world.curved:                      # the map shows all of space at once
@@ -106,6 +111,12 @@ class Flight:
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.picking:
             self.picking = False
             warp.start(self.world, self.pointer())
+            if self.world.warp:                    # from the map, glide into the view of both ends
+                self.shift = self.shift + self.pan * self.shown_zoom
+                self.map, self.pan, self.trigger = False, np.zeros(2), False
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.world.warp:
+            x, y = self.world_px(self.world.warp.goal)
+            warp.click(self.world, np.array([e.pos[0] - x, y - e.pos[1]]) / WARP_CIRCLE)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and not self.map:
             self.trigger = True
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
@@ -189,9 +200,18 @@ class Flight:
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
         self.picking = self.picking and warp.drive(craft) is not None
-        target = self.map_zoom if self.map else self.zoom
-        if self.world.warp and self.world.warp.jumping:
-            target = min(target, JUMP_ZOOM)
+        target, shift = self.map_zoom if self.map else self.zoom, np.zeros(2)
+        self.flash = max(0.0, self.flash - 2 * dt)
+        jump = self.world.warp
+        if jump and craft:                         # show the ship and the destination together
+            apart = jump.goal - jump.origin
+            w, h = pygame.display.get_surface().get_size()
+            target = min(0.5 * w / max(abs(apart[0]), 1), 0.46 * h / max(abs(apart[1]), 1), 40.0)
+            if jump.hopped and not self.hopped:    # the ship changes place, the view stays
+                self.shift, self.flash = self.shift - apart * self.shown_zoom, 1.0
+            shift = apart * target * (-0.5 if jump.hopped else 0.5)
+        self.hopped = bool(jump and jump.hopped)
+        self.shift = self.shift + (shift - self.shift) * min(1.0, dt * 12)
         self.shown_zoom *= (target / self.shown_zoom) ** min(1.0, dt * 12)
 
     # ------------------------------------------------------------ drawing
@@ -200,12 +220,21 @@ class Flight:
         return (self.mid[0] + (p[0] - self.eye[0]) * self.shown_zoom,
                 self.mid[1] - (p[1] - self.eye[1]) * self.shown_zoom)
 
+    def world_px(self, p):
+        """Where a point of the world is on screen, also between two frames."""
+        w, h = pygame.display.get_surface().get_size()
+        rel = (p - self.centre()) * self.shown_zoom
+        return w / 2 + rel[0], h / 2 - rel[1]
+
+    def centre(self):
+        """The point in the world in the middle of the screen."""
+        return (self.world.player.pos if self.world.player else self.cam) + self.pan + self.shift / self.shown_zoom
+
     def pointer(self):
         """The point in the world under the mouse, moving with the ship."""
         x, y = pygame.mouse.get_pos()
         w, h = pygame.display.get_surface().get_size()
-        eye = (self.world.player.pos if self.world.player else self.cam) + self.pan
-        return eye + np.array([x - w / 2, h / 2 - y]) / self.shown_zoom
+        return self.centre() + np.array([x - w / 2, h / 2 - y]) / self.shown_zoom
 
     def visible(self, p, radius):
         x, y = self.px(p)
@@ -215,12 +244,16 @@ class Flight:
     def draw(self, surf):
         self.size = surf.get_size()
         self.mid = self.size[0] / 2, self.size[1] / 2
-        self.eye = self.cam + self.pan
+        self.eye = self.cam + self.pan + self.shift / self.shown_zoom
         surf.fill((4, 5, 12))
         if self.world.curved:
             self.draw_floor(surf)
         holes = [b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
                  and self.visible(b.pos, b.radius * 12)]
+        real, jump = len(holes), self.world.warp
+        if jump:                                   # both ends of a warp jump bend light as well
+            size = WARP_LENS / 2 * jump.bending() / self.shown_zoom
+            holes += [SimpleNamespace(pos=end, radius=size) for end in (jump.origin, jump.goal)]
         if self.world.fluid:
             self.draw_fluid(surf)
         for tile, drift, stars in self.stars if not (self.world.curved or self.world.fluid) else ():
@@ -232,7 +265,7 @@ class Flight:
                 for corner in corners:
                     surf.blit(tile, corner)
         if holes:
-            self.draw_bent_grid(surf, holes)
+            self.draw_bent_grid(surf, holes, 1.0 if real else min(1.0, 2.5 * jump.bending()), jump)
         for pulse in self.world.radar.pulses:
             fade = 1 - pulse["radius"] / radar.RANGE
             centre, radius = self.world.circle(pulse["origin"], pulse["radius"])
@@ -353,12 +386,13 @@ class Flight:
                 if 0 <= x < w and 0 <= y < h:
                     surf.set_at((int(x), int(y)), tuple(v // 2 for v in c))
 
-    def draw_bent_grid(self, surf, holes):
+    def draw_bent_grid(self, surf, holes, strength, jump):
         """A flat grid behind the holes, seen through the bent space around it."""
         gap = 50.0
-        while gap * self.shown_zoom < 45:
+        while gap * self.shown_zoom < (26 if jump else 45):
             gap *= 2
         half = np.array(self.size) / 2 / self.shown_zoom + gap
+        color = tuple(int(4 + (c - 4) * strength) for c in ((92, 70, 165) if jump else (30, 38, 66)))
         fixed = holes[0].pos if len(holes) == len(self.world.bodies) == 1 else np.zeros(2)
         lo, hi = self.eye - half - fixed, self.eye + half - fixed
         for axis in (0, 1):
@@ -367,7 +401,7 @@ class Flight:
                 line = np.empty((160, 2))
                 line[:, axis], line[:, 1 - axis] = (k + 0.5) * gap, along
                 screen = (line + fixed - self.eye) * (self.shown_zoom, -self.shown_zoom) + self.mid
-                pygame.draw.aalines(surf, (30, 38, 66), False, self.bend_all(holes, screen)[0].tolist())
+                pygame.draw.aalines(surf, color, False, self.bend_all(holes, screen)[0].tolist())
 
     def draw_hole(self, surf, b):
         x, y = self.px(b.pos)
@@ -468,36 +502,52 @@ class Flight:
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
 
     def draw_warp(self, surf):
-        """The line to the destination, and how far the drive is."""
-        craft, jump, violet = self.world.player, self.world.warp, (185, 140, 255)
+        """Picking a destination, the circle to click, and space folding at both ends."""
+        craft, jump = self.world.player, self.world.warp
+        if self.flash:                             # waves running out from both ends after the ship changed place
+            for end in (jump.origin, jump.goal) if jump else ():
+                for k in (1.0, 0.7, 0.4):
+                    r = (1 - self.flash) * 420 * k
+                    pygame.draw.circle(surf, tuple(int(c * self.flash) for c in VIOLET), self.px(end), max(1, r), 2)
         if craft is None or not (self.picking or jump):
             return
         w, h = self.size
-        goal = jump.goal if jump else self.pointer()
-        (x, y), (gx, gy) = self.px(craft.pos), self.px(goal)
-        reach = math.hypot(gx - x, gy - y)
-        if reach > 1:
-            far = min(1.0, 2 * (w + h) / reach)          # the end may be very far off screen
-            pygame.draw.line(surf, violet, (x, y), (x + (gx - x) * far, y + (gy - y) * far), 1)
-        if max(abs(gx), abs(gy)) < 20000:
-            pygame.draw.circle(surf, violet, (gx, gy), 10, 2)
-            pygame.draw.circle(surf, violet, (gx, gy), 2)
         if self.picking:
-            distance = math.hypot(*(goal - craft.pos))
-            share = warp.strain_at(warp.fastest(distance))
-            stress = craft.weld_loads(craft.warp_pull(np.array([0.0, 1.0]), share), np.zeros(len(craft.parts)))
-            worst = float(stress.max()) if len(stress) else 0.0
-            text(surf, f"{distance:,.0f} away, stress {worst * 100:.0f}%", (gx + 16, gy - 8), BAD if worst > 0.9 else violet, 20)
-            text(surf, "Warp drive (beta): click a destination", (w / 2, 64), violet, 26, "center")
-        elif jump.phase == "warming":
-            text(surf, f"Warp drive warming up  {jump.charge * 100:.0f}%", (w / 2, h * 0.24), violet, 26, "center")
-            pygame.draw.rect(surf, (40, 34, 62), (w / 2 - 120, h * 0.24 + 18, 240, 8))
-            pygame.draw.rect(surf, violet, (w / 2 - 120, h * 0.24 + 18, 240 * jump.charge, 8))
-        else:
-            for _ in range(int(60 * jump.speed / warp.TOP_SPEED) if jump.jumping else 0):      # streaks of light rushing past
-                sx, sy, long = random.uniform(0, w), random.uniform(0, h), random.uniform(60, 260)
-                pygame.draw.line(surf, random.choice(((90, 70, 150), (140, 130, 220))), (sx, sy), (sx - jump.way[0] * long, sy + jump.way[1] * long))
-            text(surf, f"WARP  {jump.speed:,.0f}", (w / 2, h * 0.24), violet, 30, "center")
+            goal = self.pointer()
+            pygame.draw.aaline(surf, VIOLET, self.px(craft.pos), self.px(goal))
+            gx, gy = self.px(goal)
+            pygame.draw.circle(surf, VIOLET, (gx, gy), 10, 2)
+            pygame.draw.circle(surf, VIOLET, (gx, gy), 2)
+            text(surf, f"{math.hypot(*(goal - craft.pos)):,.0f} away", (gx + 16, gy - 8), VIOLET, 20)
+            text(surf, "Warp drive (beta): click a destination", (w / 2, 64), VIOLET, 26, "center")
+            return
+        bend = jump.bending()
+        for end in (jump.origin, jump.goal):       # the edge of the fold, with rings falling into it
+            x, y = self.px(end)
+            rim = WARP_LENS * bend
+            pygame.draw.circle(surf, tuple(int(c * (0.35 + 0.65 * bend)) for c in VIOLET), (x, y), max(2, rim), 2)
+            for k in range(3):
+                t = (self.world.time * 0.9 + k / 3) % 1
+                pygame.draw.circle(surf, tuple(int(c * 0.6 * bend * t) for c in VIOLET), (x, y), max(2, rim * (3.2 - 2.2 * t)), 1)
+        gx, gy = self.px(jump.goal)
+        if jump.phase == "warming":
+            text(surf, f"Warp drive warming up  {jump.charge * 100:.0f}%", (w / 2, 64), VIOLET, 26, "center")
+            pygame.draw.rect(surf, (40, 34, 62), (w / 2 - 120, 82, 240, 8))
+            pygame.draw.rect(surf, VIOLET, (w / 2 - 120, 82, 240 * jump.charge, 8))
+            pygame.draw.circle(surf, (90, 90, 110), (gx, gy), WARP_CIRCLE, 1)
+        elif jump.phase == "aim":
+            drift = jump.drift() * WARP_CIRCLE
+            x, y, size = gx + drift[0], gy - drift[1], jump.size() * WARP_CIRCLE
+            way = jump.goal - craft.pos
+            loads = craft.weld_loads(craft.warp_pull(way / math.hypot(*way) @ craft.rotation(), 1.0), np.zeros(len(craft.parts)))
+            safe = warp.safe_miss(float(loads.max()) if len(loads) else 0.0) * WARP_CIRCLE
+            pygame.draw.circle(surf, BAD, (x, y), size, 3)
+            if safe > 2:
+                pygame.draw.circle(surf, GOOD, (x, y), min(safe, size - 3), 2)
+            for dx, dy in ((1, 0), (0, 1)):
+                pygame.draw.line(surf, INK, (x - 7 * dx, y - 7 * dy), (x + 7 * dx, y + 7 * dy))
+            text(surf, "Click the middle of the circle", (w / 2, 64), VIOLET, 26, "center")
+            text(surf, "Outside green, welds will snap", (w / 2, 90), DIM, 18, "center")
 
     def draw_body(self, surf, b):
         if b.hole:

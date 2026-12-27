@@ -1478,72 +1478,85 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
 
 # ---------------------------------------------------------------- warp drive
 
-def jump(goal, ship="voyager", setup=lambda w: None, break_off_at=math.inf):
-    """Fly one jump to goal(world) in orbit around Home. Returns the world and the highest stress."""
-    w = World(Design.load(ship).flight_parts(), "orbit")
+def jump(goal, miss, ship=None):
+    """Fly one jump to goal(world) in orbit around Home, clicking this far off centre. Returns the world and the highest stress."""
+    w = World(ship or Design.load("voyager").flight_parts(), "orbit")
     w.hostile_wait, w.populate = math.inf, lambda: None
-    setup(w)
     warp.start(w, goal(w))
     c, peak = Computer(), 0
-    for _ in range(int(40 / DT)):
+    for _ in range(int(20 / DT)):
         if w.warp is None or w.player is None:
             break
-        if w.warp.jumping and w.warp.speed > break_off_at:
-            warp.stop(w)
+        if w.warp.phase == "aim" and w.warp.age > 0.3:
+            warp.click(w, w.warp.drift() + (miss, 0))
         pilot(w, DT, "", c)
-        if w.player:
+        if w.player and len(w.player.stress):
             peak = max(peak, w.player.stress.max())
     return w, peak
 
 
-def test_warp_takes_you_there_and_long_jumps_strain_more():
-    near, far = (lambda w: w.player.pos + (0, 500)), (lambda w: w.home.pos + (0, 9000))
-    arrivals = []
-    for goal in (near, far):
-        w, peak = jump(goal)
-        assert w.events[-1] == "Arrived" and w.warp is None and w.player.strain is None
-        assert len(w.player.parts) == len(Design.load("voyager").parts)
-        assert np.hypot(*w.player.vel) < 80
-        arrivals.append((w.time, peak))
-    assert w.distance(w.player.pos, far(w)) < 5
-    assert 5 <= arrivals[0][0] < arrivals[1][0] < 14
-    assert arrivals[1][1] > 1.5 * arrivals[0][1] and arrivals[1][1] > 0.5
+NEAR, FAR = (lambda w: w.player.pos + (0, 500)), (lambda w: w.home.pos + (0, 9000))
 
 
-def test_warp_into_a_planet_or_rock_is_a_crash():
-    w, _ = jump(lambda w: w.home.pos - (0, 2000.0))
-    assert w.player is None and "Flew into Home at warp speed" in w.events
+def test_warp_strain_depends_on_the_click_and_not_the_distance():
+    def peak(goal, miss):
+        w, stress = jump(goal, miss)
+        assert "Arrived" in w.events[-1] and w.warp is None and w.player.strain is None
+        assert w.distance(w.player.pos, goal(w) if goal is FAR else w.player.pos) < 60 and np.hypot(*w.player.vel) < 80
+        return stress, len(w.player.parts)
+    whole = len(Design.load("voyager").parts)
+    (good, a), (far, b), (poor, c), (bad, d) = peak(NEAR, 0), peak(FAR, 0), peak(NEAR, 0.6), peak(NEAR, 0.92)
+    assert a == b == c == whole > d
+    assert far == pytest.approx(good, abs=0.05) and good < 0.2 < poor < 1
+
+
+def test_warp_passes_through_planets_and_rocks():
     w = World(Design.load("voyager").flight_parts(), "orbit")
     w.hostile_wait, w.populate = math.inf, lambda: None
-    goal = w.home.pos + (0, 5000.0)
+    goal = w.home.pos - (w.player.pos - w.home.pos) * 1.5      # right behind Home
+    rock = Asteroid(goal, (0, 0), 5)
     warp.start(w, goal)
-    c = Computer()
-    while not w.warp.jumping:
-        pilot(w, DT, "", c)
-    way = goal - w.player.pos
-    rock = Asteroid(w.player.pos + way / np.hypot(*way) * 700, (0, 0), 6)
-    w.asteroids = [rock]
-    while w.warp and w.player:
-        pilot(w, DT, "", c)
-    assert rock not in w.asteroids and "Hit an asteroid at warp speed" in w.events
-    assert w.player is None or len(w.player.parts) < 20
+    while w.warp.phase != "aim":
+        w.step()
+    warp.click(w, w.warp.drift())
+    while not w.warp.hopped:
+        w.asteroids = [rock]
+        rock.pos, rock.vel = goal.copy(), w.player.vel.copy()          # and a rock just where the ship comes out
+        w.step()
+    run(w, 1)
+    assert len(w.player.parts) == 20 and rock in w.asteroids and w.distance(w.player.pos, goal) < 60
 
 
-def test_tall_ships_break_in_a_long_warp():
-    tall = [Part("command", 0, 0), Part("battery", 0, -1), Part("warp", 0, -2)] + [Part("tank", 0, -k) for k in range(3, 14)]
-    craft, loads = full_thrust_stress(tall)
-    assert loads.max() > 1
+def test_missing_the_warp_circle_means_no_jump():
+    for miss in (1.2, None):
+        w = World(Design.load("voyager").flight_parts(), "orbit")
+        w.hostile_wait, w.populate = math.inf, lambda: None
+        warp.start(w, w.home.pos + (0, 5000.0))
+        while w.warp:
+            if miss and w.warp.phase == "aim":
+                warp.click(w, w.warp.drift() + (miss, 0))
+            w.step()
+        assert w.distance(w.player.pos, w.home.pos) < 1000 and len(w.player.parts) == 20
+        assert w.events[-1] == ("Missed the circle, no jump" if miss else "Too late, the circle closed")
 
 
-def test_warp_can_be_called_off_before_and_during_the_jump():
+def test_the_green_ring_tells_which_ships_hold():
+    tall = lambda: [Part("command", 0, 0), Part("battery", 0, -1), Part("warp", 0, -2)] + [Part("strut", 0, -k) for k in range(3, 20)]
+    craft = Craft(tall(), (0, 0))
+    safe = warp.safe_miss(craft.weld_loads(craft.warp_pull(np.array([0.0, 1.0]), 1.0), np.zeros(20)).max())
+    assert 0.05 < safe < 0.7
+    assert len(jump(FAR, safe * 0.85, tall())[0].player.parts) == 20
+    assert len(jump(FAR, safe * 1.25, tall())[0].player.parts) < 20
+
+
+def test_warp_can_be_called_off():
     w = World(Design.load("voyager").flight_parts(), "orbit")
+    warp.start(w, w.home.pos)
+    assert w.warp is None and "cannot warp into Home" in w.events[-1]
     warp.start(w, w.player.pos + (0, 5000.0))
     run(w, 1)
     warp.stop(w)
     assert w.warp is None and w.player.strain is None
-    w, peak = jump(lambda w: w.home.pos + (0, 9000), break_off_at=2500)
-    assert "Jump broken off" in w.events and w.warp is None
-    assert w.distance(w.player.pos, w.home.pos) < 6000
 
 
 def test_warp_needs_a_battery_and_flat_space():
