@@ -349,12 +349,7 @@ class World:
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
-            before, vel = craft.pos, craft.vel
             crushed, broken = craft.step(self, local)
-            if craft is self.player and self.warp and self.warp.jumping:
-                warp.carry(self, craft, before, vel, dt)
-                if craft not in self.crafts:       # it hit something
-                    continue
             if airborne and craft.landed and speed > 1:
                 self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
@@ -559,8 +554,6 @@ class World:
         if r < body.radius + 200:
             return
         belt = body.belt and body.belt[0] < r < body.belt[1]
-        if self.warp and self.warp.jumping and (not belt or random.random() > 0.3):
-            return                     # it goes by too fast to fill space with rocks
         if len(self.asteroids) >= (ASTEROID_MAX if belt else ASTEROID_MAX // 4):
             return
         a = random.uniform(0, 2 * math.pi)

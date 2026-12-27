@@ -126,8 +126,8 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "warp": PartType("Warp drive (beta)", "Its key lets you click a destination, on the map too. After warming up it takes you there in a "
-                     "straight line, very fast. Long jumps strain the ship badly, and it hits anything in the way.",
+    "warp": PartType("Warp drive (beta)", "Its key lets you click a destination, on the map too. Then click the middle of the circle "
+                     "that opens there. The further off you are, the harder the jump strains the ship.",
                      (120, 80, 200), 1.5, needs_power=True, key="t"),
 }
 

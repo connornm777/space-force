@@ -17,7 +17,7 @@ python main.py
 - With no part picked, click or drag a box to select parts, then press `E` and
   the key you want. Many parts can share a key and a part can have several keys.
   Pressing a key the selection already has takes it away.
-- The coloured bars are weld loads at full thrust (and top warp speed, with a warp drive), green to red. Past 100% a weld snaps.
+- The coloured bars are weld loads at full thrust (and in a warp jump clicked halfway off centre, with a warp drive), green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
 - **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
 
@@ -93,11 +93,12 @@ where the target should be and has to spot it from close by. Missiles start slow
 turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
 
-**Warp drive (beta).** Press `T`, then click where to go; the map (`Tab`) is handy for far places. The line shows the
-path, the distance and how much the jump will strain the ship. The drive warms up for five seconds while the ship turns
-to face the way, then you shoot off in a straight line. It does not steer around anything: a planet on the line is
-the end of you, and rocks and ships hit very hard. Longer jumps get faster and strain the welds more, so
-tall ships snap where short, wide ones hold. Press `T` again to call it off, which jolts the ship if it is already moving.
+**Warp drive (beta).** Press `T`, then click where to go; the map (`Tab`) is handy for far places. The view moves to
+show both ends, and space starts to bend around them. After two seconds of warming up a circle opens at the destination. It
+wanders and shrinks for five seconds while the game goes on. Click as near to its middle as you can: the further off you
+are, the harder the jump strains the ship. Inside the green ring your welds hold, outside it some will snap. The ring is small
+for tall ships and big for short, wide ones. A click outside the circle, or none at all, means no jump. Distance does not
+matter, and nothing on the way can be hit, but you cannot warp into a planet. `T` calls it off until the jump begins.
 You arrive with the speed you had before. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away

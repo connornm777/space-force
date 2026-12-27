@@ -83,7 +83,7 @@ class Computer:
         if turning:
             self.heading = None
             return turning
-        if world.warp and world.warp.phase == "warming":        # long ships are strongest nose first
+        if world.warp and not world.warp.jumping:        # long ships are strongest nose first
             return self.point(craft, world.warp.goal - craft.pos, (0, 1))
         speed = math.hypot(*craft.vel)
         if self.mode in ("along", "against") and speed > 1:
