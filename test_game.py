@@ -223,34 +223,6 @@ def quiet_hole_level(name="scout"):
     return w, w.bodies[0]
 
 
-def test_radar_echo_takes_the_round_trip():
-    w = empty_space(Craft(Design().flight_parts(), (0, 0)))
-    w.asteroids = [Asteroid(w.player.pos + (400, 0), (-20, 0), 4)]
-    w.press("r")
-    there_and_back = 2 * (400 - 20 * 0.85) / radar.SPEED
-    run(w, there_and_back - 0.1)
-    assert not w.radar.blips
-    run(w, 0.2)
-    assert len(w.radar.blips) == 1
-    assert abs(w.radar.blips[0][0][0] - 400 - w.player.pos[0] + 20 * 0.85) < 2       # where it was when the pulse got there
-
-
-def test_planets_echo_and_hide_things_but_black_holes_are_silent():
-    w = World(Design.load("scout").flight_parts(), "orbit")
-    w.populate = lambda: None
-    w.asteroids = []
-    w.press("r")
-    run(w, 3)
-    assert len(w.radar.blips) > 10
-    assert radar.hides(w.home, w.home.pos + (0, 850), w.home.pos - (0, 850))
-
-    w, hole = quiet_hole_level()
-    w.player.pos = hole.pos + (0, 400.0)
-    w.press("r")
-    run(w, 2.5)
-    assert not w.radar.blips and not w.radar.echoes
-
-
 def test_hole_grows_with_what_it_eats():
     w, hole = quiet_hole_level()
     before, light = hole.radius, hole.light_speed
@@ -485,7 +457,7 @@ def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     (tmp_path / "old.json").write_text(json.dumps(rows))
     d = Design.load("old")
     assert [(p.kind, p.keys) for p in d.parts.values()] == \
-           [("command", ["r"]), ("gun", ["t"]), ("strut", []), ("missile", ["3"]), ("gun", ["1"])]
+           [("command", []), ("gun", ["t"]), ("strut", []), ("missile", ["3"]), ("gun", ["1"])]
     assert len(d.connected()) == 5
 
 
@@ -502,7 +474,6 @@ def test_missile_needs_a_lock_and_fires_one_at_a_time():
     rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
     assert w.player.missile_count() == 6
-    w.press("r")
     run(w, 0.5)
     shoot_missile(w, rock, hold=0.1)
     assert not w.missiles                              # let go too early
@@ -518,7 +489,6 @@ def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
     foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
     w.crafts.append(foe)
     w.asteroids = [Asteroid(foe.pos + (4, 0), (0, 0), 2)]
-    w.press("r")
     run(w, 0.5)
     shoot_missile(w, w.asteroids[0])
     assert w.missiles[0].target.token is foe.parts[0]
@@ -532,7 +502,6 @@ def test_missile_homes_in_on_a_moving_hostile(monkeypatch, place, vel):
     w.hostile_wait = math.inf
     foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + place, 0, w.player.vel + vel)
     w.crafts.append(foe)
-    w.press("r")
     run(w, 2.5)
     shoot_missile(w, foe, key="3")
     assert len(w.missiles) == 1
@@ -544,7 +513,6 @@ def test_missile_gives_up_when_its_target_is_gone():
     w = armed(Part("missile", 0, 1, keys=["v"]))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
-    w.press("r")
     run(w, 0.5)
     shoot_missile(w, rock)
     w.asteroids = []
@@ -552,13 +520,14 @@ def test_missile_gives_up_when_its_target_is_gone():
     assert w.missiles[0].target is None and not w.missiles[0].burning
 
 
-def test_no_missile_lock_without_a_track():
+def test_no_missile_lock_on_what_radar_does_not_see():
     w = armed(Part("missile", 0, 1, keys=["v"]))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
+    w.radar_range = 0
     shoot_missile(w, rock)
     assert not w.missiles
-    w.press("r")
+    del w.radar_range
     run(w, 0.5)
     shoot_missile(w, rock)
     assert len(w.missiles) == 1
@@ -612,9 +581,45 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     click(False)
     f.update(DT)
     assert not w.targeting and not w.missiles        # nothing was locked
-    zoom = f.zoom
+    f.update(DT)
+    before = f.shown_zoom
     send(pygame.MOUSEWHEEL, x=0, y=1)
-    assert f.zoom > zoom
+    f.update(DT)
+    assert f.shown_zoom == pytest.approx(before) == w.zoom       # the wheel leaves the main view alone
+
+
+def test_clicking_the_radar_fires_at_that_place(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    pygame.init()
+    pygame.display.set_mode((1400, 860))
+    silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
+    f = Flight(lambda: Design.load("corsair").flight_parts(), "orbit", None, silent)
+    w = f.world
+    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (300.0, 200.0), 0, w.player.vel.copy())
+    w.crafts.append(foe)
+    (cx, cy), size, scale = f.dial()
+    spot = [int(cx + 300 * scale), int(cy - 200 * scale)]
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: tuple(spot))
+    button = lambda kind: f.handle(pygame.event.Event(kind, button=1, pos=tuple(spot)))
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
+    f.update(DT)
+    button(pygame.MOUSEBUTTONDOWN)
+    f.update(DT)
+    start, end = w.beams[0][0][0], w.beams[0][0][-1]
+    way = (end - start) / np.hypot(*(end - start))
+    assert way @ (np.array([300, 200]) / math.hypot(300, 200)) > 0.999
+    button(pygame.MOUSEBUTTONUP)
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_3))       # and missiles lock on there
+    button(pygame.MOUSEBUTTONDOWN)
+    for _ in range(40):
+        f.update(DT)
+    assert w.targeting.locked and w.targeting.track.thing is foe
+    button(pygame.MOUSEBUTTONUP)
+    f.update(DT)
+    assert len(w.missiles) == 1
+
 
 
 
@@ -631,7 +636,6 @@ def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed()
     w.crafts.append(Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 100.0)))
-    w.press("r")
     run(w, 1)
     w.hurt(w.crafts[1], 1, 5)
     run(w, 0.1)
@@ -642,16 +646,15 @@ def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch
     assert not w.radar.tracks
 
 
-def tracked_shot(pulse):
+def leading_shot(tracked):
     """Fire at a rock crossing in orbit, with the mouse on it. Did it hit?"""
-    w = World([Part("command", 0, 0, keys=["r"]), Part("gun", 0, 1, keys=["f"])], "orbit")
+    w = World([Part("command", 0, 0), Part("gun", 0, 1, keys=["f"])], "orbit")
     w.populate = lambda: None
     w.hostile_wait = math.inf
+    if not tracked:
+        w.radar_range = 0
     rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 2.5)
     w.asteroids = [rock]
-    if pulse:
-        w.radar.tracks[id(rock)] = radar.Track(rock)
-        w.radar.check = 1e9                 # it will not hit the ship, so radar would drop it
     run(w, 1)
     for n in range(240):
         w.hold(set(), None, rock.pos, "f" if n < 2 else None)
@@ -659,9 +662,9 @@ def tracked_shot(pulse):
     return rock not in w.asteroids
 
 
-def test_gun_leads_only_tracked_targets():
-    assert tracked_shot(pulse=True)
-    assert not tracked_shot(pulse=False)
+def test_gun_leads_only_what_is_on_radar():
+    assert leading_shot(tracked=True)
+    assert not leading_shot(tracked=False)
 
 
 def test_sounds_are_clean_and_loops_have_no_seam():
@@ -1000,8 +1003,8 @@ def test_old_right_hand_keys_move_left():
         rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": keys} for x, (k, keys) in enumerate(rows)]
         (parts.SAVE_DIR / "old.json").write_text(json.dumps(rows))
         return [p.keys for p in Design.load("old").parts.values()]
-    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [["r"], ["2"], ["3"], []]
-    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [["r"], ["t"], ["2"], ["p"]]
+    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [[], ["2"], ["3"], []]
+    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [[], ["t"], ["2"], ["p"]]
     ship = Design.load("old")
     ship.parts[2, 0].keys = ["l"]                # chosen on purpose, so it stays
     ship.save()
@@ -1320,47 +1323,35 @@ def test_rocks_bounce_in_curved_space_too():
 
 def test_stars_still_burn_rocks():
     w = levels.make_world(Design.load("scout").flight_parts(), "pocket")
+    w.populate = lambda: None
     w.asteroids = [Asteroid((0, 120.0), (0, -30), 3)]
     run(w, 3)
     assert not w.asteroids
 
 
-# ---------------------------------------------------------------- radar flags only what is dangerous
+# ---------------------------------------------------------------- the radar's warnings
 
-def test_radar_flags_only_rocks_that_will_hit():
+def test_radar_follows_everything_and_warns_of_rocks_that_will_hit():
     w = armed()
     here = w.player.pos
-    coming, passing, still = Asteroid(here + (0, 200.0), (0, -20), 4), Asteroid(here + (100.0, 100), (0, -20), 4), Asteroid(here - (150.0, 0), (0, 0), 4)
-    w.asteroids = [coming, passing, still]
-    w.press("r")
-    run(w, 1.5)
-    track, = w.radar.tracks.values()
-    assert track.thing is coming and track.impact == pytest.approx((200 - 4 - w.player.size - 2) / 20 - 1.5, abs=0.6)
-    assert len(w.radar.blips) == 1
+    coming, passing, far = Asteroid(here + (0, 200.0), (0, -20), 4), Asteroid(here + (100.0, 100), (0, -20), 4), Asteroid(here - (1500.0, 0), (0, 0), 4)
+    w.asteroids = [coming, passing, far]
+    run(w, 0.1)
+    tracks = {id(t.thing): t for t in w.radar.tracks.values()}
+    assert set(tracks) == {id(coming), id(passing)} and tracks[id(passing)].impact is None
+    assert tracks[id(coming)].impact == pytest.approx((200 - 4 - w.player.size - 2) / 20, abs=0.6)
     w.player.vel = np.array([15.0, 0])             # get out of the way
     run(w, 1)
-    assert not w.radar.tracks
+    assert tracks[id(coming)].impact is None
 
 
-def test_radar_reports_all_clear():
-    w = armed()
-    w.asteroids = [Asteroid(w.player.pos + (100.0, 100), (0, -20), 4)]
-    w.press("r")
-    run(w, 3)
-    assert w.events == ["Radar: all clear"]
-
-
-def test_enemies_arrive_unannounced_until_radar_finds_them(monkeypatch):
+def test_radar_shows_enemies_at_once(monkeypatch):
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed()
     hostiles.spawn(w, "raider")
-    run(w, 1)
-    assert not w.events and not w.radar.tracks and not any(n[0] == "alarm" for n in w.noises)
-    w.press("r")
-    run(w, 2.5)
-    assert w.events == ["Enemy ship detected"] and len(w.radar.tracks) == 1
-    run(w, radar.TRACK_TIME)
-    assert not w.radar.tracks
+    run(w, 0.1)
+    track, = w.radar.tracks.values()
+    assert track.ship and [n[0] for n in w.noises].count("contact") == 1
 
 
 @pytest.mark.parametrize("start", ["orbit", "hole", "twins", "hyperbolic", "fluid"])
@@ -1387,7 +1378,7 @@ def test_collision_forecast_agrees_with_what_happens(start):
     sure = [a for a in rocks if abs(closest[id(a)]) > (4 if start == "fluid" else 2.5)]
     hits = [a for a in sure if closest[id(a)] < 0]
     assert 3 < len(sure) - len(hits) and hits
-    assert all((id(a) in found and found[id(a)][0] < 9.5) == (a in hits) for a in sure)
+    assert all((id(a) in found and found[id(a)] < 9.5) == (a in hits) for a in sure)
 
 
 # ---------------------------------------------------------------- fluid space
@@ -1467,13 +1458,13 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
             for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
     (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
-    assert [p.keys for p in Design.load("older").parts.values()] == [["r"], ["b"], ["b", "space"], ["4"]]
+    assert [p.keys for p in Design.load("older").parts.values()] == [[], ["b"], ["b", "space"], ["4"]]
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 3}
             for x, (k, ks) in enumerate([("command", ["r"]), ("gun", ["f"]), ("laser", ["t"]), ("missile", ["v"]), ("gun", ["2"]),
                                          ("side", ["f"]), ("laser", ["1"])])]
     (parts.SAVE_DIR / "newer.json").write_text(json.dumps(rows))
-    keys = [p.keys[0] for p in Design.load("newer").parts.values()]
-    assert keys[:4] == ["r", "1", "2", "3"] and len(set(keys)) == 7 and not set(keys[4:]) & set("fvtzxc")
+    keys = [p.keys[0] for p in Design.load("newer").parts.values() if p.kind != "command"]
+    assert keys[:3] == ["1", "2", "3"] and len(set(keys)) == 6 and not set(keys[3:]) & set("fvtzxc")
 
 
 # ---------------------------------------------------------------- warp drive

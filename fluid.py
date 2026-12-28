@@ -12,7 +12,7 @@ import numpy as np
 
 import weapons
 from craft import perp
-from world import ASTEROID_RANGE, DT, Asteroid, Body, World
+from world import DT, Asteroid, Body, World
 
 COLUMNS, ROWS, CELL = 160, 112, 4.0
 TICK = 2                             # game steps per step of the fluid
@@ -26,14 +26,14 @@ PART_DRAG, ROCK_DRAG = 0.4, 4.0      # force per part and unit of speed; for roc
 SHOT_DRAG, MISSILE_DRAG = 0.25, 0.25
 CURRENT, LEE, SHALLOWS = 6.0, 45.0, 60.0      # speed of the steady current; none this close to the ground, and full this much higher
 EXHAUST = 0.5                        # share of an engine's push that the fluid close behind it takes up
-ROCKS = 34
+ROCKS, ROCK_RANGE = 34, 600.0
 TRACERS = 420                        # specks that show how the fluid moves
 
 
 class Fluid(World):
     fluid = own_aim = True
     look_step = 0.08               # shorter, as things slow down so quickly
-    start_zoom, map_zoom = 7.0, 0.8
+    map_zoom, radar_range = 0.8, 600.0
     clear_height, low_height, appear_at = 60.0, 30.0, 300.0
 
     def arrange(self, craft, start):
@@ -277,7 +277,7 @@ class Fluid(World):
     def add_rock(self, least):
         if len(self.asteroids) >= ROCKS or self.player is None:
             return
-        a, r = random.uniform(0, 2 * math.pi), ASTEROID_RANGE * math.sqrt(random.uniform(0, 1))
+        a, r = random.uniform(0, 2 * math.pi), ROCK_RANGE * math.sqrt(random.uniform(0, 1))
         pos = self.player.pos + r * np.array([math.cos(a), math.sin(a)])
         if r > least and self.altitude(pos, self.bodies[0]) > 15:
             self.asteroids.append(Asteroid(pos, self.current(pos[None])[0], random.uniform(1.5, 6)))
@@ -286,5 +286,5 @@ class Fluid(World):
         if self.player is None:
             return
         here = self.player.pos
-        self.asteroids = [a for a in self.asteroids if self.distance(a.pos, here) < 1.1 * ASTEROID_RANGE]
-        self.add_rock(0.75 * ASTEROID_RANGE)
+        self.asteroids = [a for a in self.asteroids if self.distance(a.pos, here) < 1.1 * ROCK_RANGE]
+        self.add_rock(0.75 * ROCK_RANGE)

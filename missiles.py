@@ -1,9 +1,8 @@
 """Homing missiles. Hold the mouse on a target until it locks, let go to launch one.
 
-Only things that radar is tracking can be locked. After launch the missile follows
-the track for as long as it lasts, then the orbit its target was last seen on, and
-its own seeker once it is close. So a ship that changes orbit after its track runs
-out can still slip away from a long shot. Missiles are slow enough to shoot down.
+Anything on the radar can be locked. After launch the missile follows its target for as
+long as radar sees it, then the orbit it was last seen on, and its own seeker once it is
+close. Missiles are slow enough to shoot down.
 """
 import math
 
