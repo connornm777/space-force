@@ -12,6 +12,7 @@ import numpy as np
 
 import weapons
 from craft import perp
+from rail import Slug
 from world import DT, Asteroid, Body, World
 
 COLUMNS, ROWS, CELL = 160, 112, 4.0
@@ -23,7 +24,7 @@ EDGE = 12                            # cells at the rim that swallow waves inste
 SHIFT = 6                            # cells the player may get from the middle before the grid moves along
 
 PART_DRAG, ROCK_DRAG = 0.4, 4.0      # force per part and unit of speed; for rocks, slowing per second times radius
-SHOT_DRAG, MISSILE_DRAG = 0.25, 0.25
+SHOT_DRAG, MISSILE_DRAG, SLUG_DRAG = 0.25, 0.25, 0.08
 CURRENT, LEE, SHALLOWS = 6.0, 45.0, 60.0      # speed of the steady current; none this close to the ground, and full this much higher
 EXHAUST = 0.5                        # share of an engine's push that the fluid close behind it takes up
 ROCKS, ROCK_RANGE = 34, 600.0
@@ -186,11 +187,13 @@ class Fluid(World):
             return PART_DRAG * len(thing.parts) / thing.mass
         if hasattr(thing, "fuel"):
             return MISSILE_DRAG
+        if isinstance(thing, Slug):
+            return SLUG_DRAG
         return 0.4 if getattr(thing, "ship", False) else ROCK_DRAG / thing.size
 
     def sinks(self, thing):
-        """Ships feel the planet's gravity. Rocks and missiles float."""
-        return hasattr(thing, "parts") or getattr(thing, "ship", False)
+        """Ships and slugs feel the planet's gravity. Rocks and missiles float."""
+        return isinstance(thing, Slug) or hasattr(thing, "parts") or getattr(thing, "ship", False)
 
     def coast(self, thing, dt):
         push = self.slowing(thing) * (self.flow(thing.pos[None])[0] - thing.vel)
@@ -229,8 +232,9 @@ class Fluid(World):
         super().move_bullets(dt)
 
     def shatter(self, a, push, scores=True):
-        super().shatter(a, push, scores)
+        pieces = super().shatter(a, push, scores)
         self.shock(a.pos, 0.06 * a.size, 2 + a.size)
+        return pieces
 
     def predict(self, craft, steps=205, longest=20.0):
         """See World.predict. It knows the steady current but no waves, which come and go."""

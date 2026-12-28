@@ -271,7 +271,7 @@ class Hyperbolic(World):
             thing.pos, thing.vel = move(thing.pos), xy(z(thing.vel) * stretch)
             if hasattr(thing, "angle"):
                 thing.angle += math.atan2(stretch.imag, stretch.real)
-        for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles,
+        for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles, *self.slugs,
                       *(m.target for m in self.missiles if m.target)):
             carry(thing)
         for b in self.bodies:
@@ -290,6 +290,7 @@ class Hyperbolic(World):
         self.bullets = [b for b in self.bullets if near(b)]
         self.missiles = [m for m in self.missiles if near(m)]
         self.asteroids = [a for a in self.asteroids if near(a)]
+        self.slugs = [s for s in self.slugs if near(s)]
         self.crafts = [c for c in self.crafts if c is self.player or near(c)]
         self.sparks = [s for s in self.sparks if self.scale(s) > EDGE]
         for m in self.missiles:

@@ -75,14 +75,14 @@ def fire(world, dt):
                     shine(world, craft, i, share * dt)
 
 
-def intercept(world, start, vel, thing):
+def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
     """Where to point a gun at `start`, moving at `vel`, so its bullet meets the thing.
 
     Bullets fly straight and keep the gun's own speed, while the target falls along
     its orbit. Returns a point to aim at, or None if no bullet lasts long enough.
     """
     if world.own_aim:
-        return world.intercept(start, vel, thing)
+        return world.intercept(start, vel, thing) if bullet_speed == BULLET_SPEED else None
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0
     before = math.hypot(*aim)                      # how far the bullet still trails the target
@@ -90,7 +90,7 @@ def intercept(world, start, vel, thing):
         world.coast(ghost, step)
         t += step
         last, aim = aim, ghost.pos - start - vel * t
-        gap = math.hypot(*aim) - BULLET_SPEED * t
+        gap = math.hypot(*aim) - bullet_speed * t
         if gap <= 0:
             part = before / max(before - gap, 1e-9)
             return start + last + (aim - last) * part
@@ -98,10 +98,10 @@ def intercept(world, start, vel, thing):
     return None
 
 
-def gun_aim(world, craft, here):
+def gun_aim(world, craft, here, speed=BULLET_SPEED):
     """Guns shoot at the mouse, or lead the target if it is on something radar is tracking."""
     track = world.radar.pick(craft.aim, world.pick_radius) if craft is world.player else None
-    lead = intercept(world, here, craft.velocity_at(here), track.thing) if track else None
+    lead = intercept(world, here, craft.velocity_at(here), track.thing, speed) if track else None
     return craft.aim if lead is None else lead
 
 
@@ -248,8 +248,8 @@ def run_fields(world, dt):
             if may_hit(craft, world, b.hostile):   # a ship's own shots pass freely
                 kick = push_out(craft, b, 0.0, FIELD_BULLET_SHARE * BULLET_SPEED ** 2 / 2 / FIELD_DEPTH, dt)
                 craft.vel = craft.vel - kick * BULLET_MASS / craft.mass
-        for thing in world.asteroids + world.crafts:
-            if thing is not craft:
+        for thing in world.asteroids + world.crafts + world.slugs:
+            if thing is not craft and getattr(thing, "shooter", None) is not craft.command:
                 kick = push_out(craft, thing, thing.radius, FIELD_FORCE / thing.mass, dt)
                 craft.vel = craft.vel - kick * thing.mass / craft.mass
 

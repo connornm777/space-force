@@ -33,7 +33,8 @@ python main.py
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
 | Missile launcher | Launches homing missiles, one at a time. Holds 1. |
 | Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
-| Ammo store | 500 rounds, shared by every gun on the ship. |
+| Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Needs an ammo store. |
+| Ammo store | 500 rounds for guns and 5 slugs for rail guns, shared by the whole ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
@@ -61,12 +62,12 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `G` force field, `T` warp drive,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` warp drive,
 `B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
 
-**Weapons.** Guns, lasers and missiles are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles and rail guns are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -89,6 +90,13 @@ without a lock launches nothing. If the target leaves radar range, the missile h
 where the target should be and has to spot it from close by. Missiles start slowly and
 turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
+
+**Rail gun.** With it selected, hold the mouse button to arm it and let go to fire. Arming fully takes four seconds, and the
+longer you hold, the faster the slug. A pale line shows the path it would take. The damage is not a number: the slug has mass
+and speed, and whatever it meets has to take up its momentum. At full speed it smashes through several parts in a row, and
+the shock snaps welds all over a ship. Your own ship gets the same push backwards, so mount the gun near the middle line.
+Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
+hits something, which may be you. The radar shows them as pale blue dots.
 
 **Warp drive (beta).** Press `T`, then click where to go; the map (`Tab`) is handy for far places. The view moves to
 show both ends, and space starts to bend around them. After two seconds of warming up a circle opens at the destination. It
@@ -154,6 +162,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `warp.py` | The warp drive |
+| `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |

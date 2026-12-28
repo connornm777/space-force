@@ -75,6 +75,8 @@ def make_effects(rng):
     n = lambda *a: hiss(rng, *a)
     return {
         "gun": gun_shot(rng, 92), "gun 2": gun_shot(rng, 98), "gun 3": gun_shot(rng, 87),
+        "rail": 0.7 * np.tanh(2.5 * (fade(tone(1.8, 130, 30), 0.4) + 0.7 * fade(n(1.8, 40, 900), 0.25))) + 0.4 * fade(n(1.8, 1500, 9000), 0.02)
+                + 0.15 * ring(1.8, (410, 977, 1530), 0.4),
         "empty": 0.3 * fade(n(0.05, 1500, 6000), 0.008),
         "hit": 0.4 * fade(n(0.2, 500, 4000), 0.03) + 0.4 * ring(0.2, (520, 1130, 1870), 0.06),
         "crunch": 0.6 * fade(n(0.6, 100, 2500), 0.12) + 0.3 * ring(0.6, (180, 410, 770), 0.18),
@@ -116,6 +118,7 @@ def make_loops(rng):
         "jets": 0.45 * n(4, 900, 6000),
         "ion": 0.14 * (sine(220) + 0.6 * sine(331) + 0.3 * sine(662)) * (0.85 + 0.15 * slow(26)),
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
+        "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
         "warp": 0.2 * (sine(73.5) + 0.7 * sine(110.25) + 0.4 * sine(185)) * (0.65 + 0.35 * slow(20)) + 0.1 * n(4, 200, 1500),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
@@ -248,6 +251,8 @@ def flight_loops(world, ear):
     loops["space"] = 0.6
     if world.player and len(world.player.stress):
         loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
+    if world.player:
+        loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if world.warp:
         loops["warp"] = 0.7 * world.warp.charge if world.warp.phase == "warming" else 1.0
     boss = world.boss and world.boss.craft(world)

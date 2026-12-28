@@ -55,7 +55,17 @@ def update(world, dt):
             world.hostile_wait = WAIT
     for c in enemies(world):
         if not (world.boss and c.command is world.boss.core):      # it looks after itself
-            steer(world, c, target)
+            if any(p.weapon or p.type.thrust for p in c.parts):
+                steer(world, c, target)
+            else:
+                give_up(world, c)
+
+
+def give_up(world, c):
+    """Nothing left to fight or fly with: the rest is just wreckage, and counts as a win."""
+    idle(c)
+    c.command.used = True
+    world.count_kill()
 
 
 def idle(c):

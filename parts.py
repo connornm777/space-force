@@ -26,16 +26,16 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 4                         # saved with every part; the oldest designs have none
+LAYOUT = 5                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
-LEFT_KEYS = "45bgr"
+LEFT_KEYS = "5bgr"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
 
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles"}    # fired with the mouse
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -80,6 +80,7 @@ class PartType:
     charge: float = 0.0    # battery capacity
     ammo: int = 0          # gun rounds it holds
     missiles: int = 0
+    slugs: int = 0         # rail gun projectiles
     needs_power: bool = False
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
@@ -119,10 +120,13 @@ PART_TYPES = {
                         (165, 160, 110), 1.0, missiles=1, key="3"),
     "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
                      (140, 110, 90), 1.0, missiles=4),
-    "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship. Land to restock.",
-                     (125, 115, 75), 0.8, ammo=500),
+    "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship, and 5 slugs for rail guns. Land to restock.",
+                     (125, 115, 75), 0.8, ammo=500, slugs=5),
     "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="2"),
+    "rail": PartType("Rail gun", "Its key selects it. Hold the click to arm it, let go to fire. A heavy slug that wrecks what it meets, "
+                     "with a huge kick. Needs an ammo store. Fired early, the slug is slow and can stay in orbit.",
+                     (95, 125, 165), 2.5, strength=2.5, crush=3000, key="4"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
@@ -145,6 +149,7 @@ class Part:
     charge: float = -1.0
     ammo: float = -1.0
     missiles: float = -1.0
+    slugs: float = -1.0
     damage: float = 0.0    # destroyed at 1
     tough: float = 1.0     # divides the damage it takes
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
@@ -152,6 +157,9 @@ class Part:
     firing: float = 0.0    # throttle of an engine that is burning
     used: bool = False
     cooldown: float = 0.0
+    armed: float = 0.0     # how far a rail gun is charged, up to 1
+    recoil: tuple = None   # (force, seconds left) after a rail gun was fired
+    warned: bool = False   # the pilot was told that there are no slugs
 
     def __post_init__(self):
         if self.fuel < 0:
@@ -162,6 +170,8 @@ class Part:
             self.ammo = self.type.ammo
         if self.missiles < 0:
             self.missiles = self.type.missiles
+        if self.slugs < 0:
+            self.slugs = self.type.slugs
 
     @property
     def type(self):
@@ -180,7 +190,7 @@ class Part:
     @property
     def runs_on(self):
         return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "gun": "ammo",
-                "missile": "missiles"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
+                "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
     def weapon(self):
@@ -272,6 +282,8 @@ class Design:
             move_keys(parts, NOW_FLIGHT_KEYS)
         if before < 4:
             number_weapons(parts)
+        if before < 5:
+            move_keys([p for p in parts if p.kind != "rail"], "4")
         return cls(name, parts)
 
     @staticmethod
@@ -369,6 +381,12 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "gun":
         box(dark, -0.45, -0.5, 0.45, -0.2)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.36, 0))))
+    elif k == "rail":
+        box(dark, -0.4, -0.5, 0.4, 0.0)
+        for x in (-0.24, 0.1):                # two rails, which light up as it is armed
+            box(light, x, -0.45, x + 0.14, 0.75)
+        if part.armed:
+            box(tuple(int(a + (b - a) * part.armed) for a, b in zip(dark, (190, 235, 255))), -0.1, -0.4, 0.1, -0.4 + 1.1 * part.armed)
     elif k == "missile":
         box(dark, -0.4, -0.5, 0.4, 0.3)
         poly(light, (-0.15, -0.35), (0.15, -0.35), (0.15, 0.25), (0, 0.5), (-0.15, 0.25))
