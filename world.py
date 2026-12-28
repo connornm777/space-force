@@ -138,6 +138,7 @@ class World:
         self.score, self.time, self.events = 0, 0.0, []
         self.kills, self.broken = 0, 0     # hostile ships and asteroids destroyed
         self.boss = None
+        self.fort = None           # a base on the ground, see fort.py
         self.noises = []       # (sound, place, loudness) since the screen last played them
         self.radar, self.spawn_wait = Radar(), 0.0
         craft = Craft(parts, (0, 0))
@@ -344,6 +345,8 @@ class World:
         hostiles.update(self, dt)
         if self.boss:
             self.boss.update(self, dt)
+        if self.fort:
+            self.fort.update(self, dt)
         if self.mission:
             self.mission.update(self, dt)
         warp.update(self, dt)
@@ -398,12 +401,12 @@ class World:
         self.sparks = [s for s in self.sparks[-300:] if s[4] > 0]
         if self.player:
             boss = self.boss and self.boss.craft(self)
-            self.crafts = [c for c in self.crafts if c in (self.player, boss) or
+            self.crafts = [c for c in self.crafts if c in (self.player, boss) or c.anchor is not None or
                            ((c.command or c.age < 120) and self.distance(c.pos, self.player.pos) <
                             (hostiles.LOSE_AT if c.command else 3000))]
             if len(self.crafts) > 40:      # drop the oldest wreckage first
-                piloted = [c for c in self.crafts if c.command]
-                self.crafts = piloted + [c for c in self.crafts if not c.command][-30:]
+                kept = [c for c in self.crafts if c.command or c.anchor is not None]
+                self.crafts = kept + [c for c in self.crafts if c not in kept][-30:]
 
     def swallow(self, hole, craft, lost):
         """Parts that crossed the horizon are gone and add to the hole."""
@@ -441,7 +444,7 @@ class World:
                 self.player.turn, self.player.aim, self.player.push = craft.turn, craft.aim, craft.push
             else:
                 self.events.append("Command module lost")
-        elif craft.command and not any(c.command for c in pieces):
+        elif craft.command and craft.anchor is None and not any(c.command for c in pieces):
             self.count_kill(announce=not (self.boss and self.boss.core in craft.parts))
         return pieces
 
@@ -481,6 +484,8 @@ class World:
 
     def coast(self, thing, dt):
         """Move something under gravity alone. Returns the time that passed for it."""
+        if getattr(thing, "anchored", False):
+            return dt
         local = dt * self.clock_ratio(thing.pos)
         b = self.nearest_body(thing.pos)
         rel = thing.pos - b.pos

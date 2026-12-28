@@ -113,9 +113,15 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are eight, from landing on
+**Missions.** They are in the level menu. There are nine, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
+
+**Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
+destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
+if you keep going as you are. A red line shows where each one aims. It turns bright when the aim is
+fixed, about a second before the shot, and that is the time to change course. The planet blocks
+their view, so coming in low from behind it means facing one gun at a time.
 
 **The mothership.** It fires guns and lasers, launches homing missiles you can shoot
 down, and sends out raiders. Its force field turns away shots that are not aimed at its
@@ -167,5 +173,6 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
 | `mothership.py` | The mothership boss |
+| `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |

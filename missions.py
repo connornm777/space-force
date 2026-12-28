@@ -157,6 +157,10 @@ MISSIONS = [
                   lambda w: np.zeros(2)),
              Goal(lambda w: f"Get 1,000 away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > 1000)],
             ships=["scout", "two-stage"]),
+    Mission("siege", "Siege of Anvil", "Destroy the base's three buildings. Rail guns shoot from far away, so keep "
+            "changing course, or sneak in low behind the planet.", "fort",
+            [Goal(lambda w: f"Destroy the base: {3 - len(w.fort.buildings)} of 3 buildings", lambda w: not w.fort.buildings,
+                  lambda w: w.fort.nearest(w))], ships=["corsair", "longbow"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],

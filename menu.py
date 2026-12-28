@@ -59,6 +59,14 @@ def picture(key):
         for r in range(150, 10, -18):
             disc(60, 112, r, tuple(int(c * (1.9 - r / 160)) for c in (18, 62, 88)), 5)
         pygame.draw.polygon(s, INK, [(60, 88), (74, 128), (60, 120), (46, 128)])
+    elif key == "fort":
+        disc(88, 300, 180, (140, 105, 95))
+        pygame.draw.rect(s, (150, 160, 175), (68, 104, 40, 18))
+        pygame.draw.rect(s, (110, 120, 135), (80, 90, 16, 16))
+        pygame.draw.line(s, (120, 150, 195), (30, 134), (16, 108), 7)
+        pygame.draw.line(s, (120, 150, 195), (146, 134), (160, 108), 7)
+        pygame.draw.line(s, (235, 80, 70), (160, 106), (118, 20), 2)
+        pygame.draw.polygon(s, INK, [(110, 8), (122, 26), (104, 26)])
     elif key == "hyperbolic":
         for tile, dark in zip(hyperbolic.OUTLINES, hyperbolic.DARK):
             shape = [(88 + 80 * w.real, 88 + 80 * w.imag) for w in tile]
@@ -97,7 +105,7 @@ class LevelMenu:
         view = pygame.Rect(0, TOP, w, h - TOP - BOTTOM)
         surf.set_clip(view)
         y = TOP - self.scroll
-        for title, items in (("Free flight", levels.LEVELS), ("Missions", missions.MISSIONS)):
+        for title, items in (("Free flight", [level for level in levels.LEVELS if level.free]), ("Missions", missions.MISSIONS)):
             text(surf, title, (left, y + 6), INK, 26)
             if title == "Missions":
                 text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (left + 100, y + 10), DIM)
