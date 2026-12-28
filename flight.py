@@ -9,6 +9,7 @@ import pygame
 import controls
 import missiles
 import missions
+import rail
 import sound
 import warp
 import weapons
@@ -31,7 +32,8 @@ ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a mar
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse, or at that spot on the radar"),
         ("Weapon keys", "choose which weapons the mouse fires"),
-        ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Your part keys", "listed bottom left"),
+        ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
+        ("Your part keys", "listed bottom left"),
         ("T", "warp drive (default key, beta): click a destination, then the middle of its circle"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
@@ -109,12 +111,14 @@ class Flight:
             self.held.clear()
             self.trigger = False
             self.world.targeting = None
+            rail.disarm(self.world.player)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.picking:
             self.picking = False
             warp.start(self.world, self.pointer())
             if self.world.warp:                    # from the map, glide into the view of both ends
                 self.shift = self.shift + self.pan * self.shown_zoom
                 self.map, self.pan, self.trigger = False, np.zeros(2), False
+                rail.disarm(self.world.player)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.world.warp:
             x, y = self.world_px(self.world.warp.goal)
             warp.click(self.world, np.array([e.pos[0] - x, y - e.pos[1]]) / WARP_CIRCLE)
@@ -165,7 +169,8 @@ class Flight:
     def choose_weapons(self, key):
         if key in self.weapon_groups() and key != self.chosen_weapons():
             self.armed, self.picking = key, False
-            self.world.targeting = None        # changing weapons never launches a missile
+            self.world.targeting = None        # changing weapons never fires anything
+            rail.disarm(self.world.player)
             self.speaker.play("click")
 
     def update(self, dt):
@@ -300,6 +305,11 @@ class Flight:
             color = (255, 110, 90) if b.hostile else (255, 240, 130)
             streak = (b.vel - (world.player.vel if world.player else 0) * world.scale(b.pos)) * 0.012
             pygame.draw.line(surf, color, self.px(b.pos - streak), self.px(b.pos), max(1, int(0.15 * self.shown_zoom)))
+        for s in self.world.slugs:
+            if self.visible(s.pos, 40):
+                streak = (s.vel - (world.player.vel if world.player else 0) * world.scale(s.pos)) * 0.03
+                pygame.draw.line(surf, (90, 150, 190), self.px(s.pos - streak), self.px(s.pos), max(1, int(s.radius * self.shown_zoom)))
+                pygame.draw.circle(surf, (225, 245, 255), self.px(s.pos), max(2, s.radius * self.shown_zoom))
         for points, hostile in self.world.beams:
             line = [self.px(p) for p in points]
             if max(abs(v) for p in line for v in p) < 60000:
@@ -320,7 +330,9 @@ class Flight:
         for m in self.world.missiles:
             self.draw_missile(surf, m)
         self.draw_warp(surf)
+        self.slug_path = self.aim_rail()
         self.draw_hud(surf)
+        self.draw_arming(surf)
         self.draw_targeting(surf)
 
     def draw_fluid(self, surf):
@@ -481,6 +493,30 @@ class Flight:
             pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
         pygame.draw.polygon(surf, BAD if m.hostile else WARN if guided else INK,
                             [(x + c, y - s), (x - c - s * 0.4, y + s - c * 0.4), (x - c + s * 0.4, y + s + c * 0.4)])
+
+    def aim_rail(self):
+        """Where the slug of the gun being armed would go if it were fired now."""
+        craft = self.world.player
+        gun = max((i for i, p in enumerate(craft.parts) if p.armed), key=lambda i: craft.parts[i].armed, default=None) if craft else None
+        if gun is None or craft.aim is None:
+            return []
+        slug, _ = rail.loaded(self.world, craft, gun)
+        return [slug.pos, *self.world.predict(slug, 205)[0]]
+
+    def draw_arming(self, surf):
+        """The slug's path ahead, and a ring around the mouse that closes as the gun is armed."""
+        if not self.slug_path:
+            return
+        dots = [self.px(p) for p in self.slug_path]
+        for a, b in zip(dots, dots[1:]):
+            if max(map(abs, a + b)) < 20000 and not self.via_radar:
+                pygame.draw.aaline(surf, (120, 170, 205), a, b)
+        armed = max(p.armed for p in self.world.player.parts)
+        x, y = pygame.mouse.get_pos()
+        color = BAD if armed >= 1 else (170, 220, 255)
+        pygame.draw.circle(surf, (50, 60, 80), (x, y), 20, 3)
+        pygame.draw.arc(surf, color, (x - 20, y - 20, 40, 40), math.pi / 2, math.pi / 2 + 2 * math.pi * armed, 3)
+        text(surf, "ARMED" if armed >= 1 else f"Speed {rail.TOP_SPEED * armed:.0f}", (x, y + 26), color, 18, "midtop")
 
     def draw_targeting(self, surf):
         """Brackets that close in on the target under the mouse and turn red once it is locked."""
@@ -651,7 +687,7 @@ class Flight:
             cx, cy = self.px(centre)
             flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
-            if p.kind in ("gun", "laser"):
+            if p.kind in ("gun", "laser", "rail"):
                 aim = up / z
                 if craft.aim is not None:
                     aim = (weapons.gun_aim(self.world, craft, centre) if p.kind == "gun" else craft.aim) - centre
@@ -719,6 +755,12 @@ class Flight:
                 dial.fill(BAD if b.hostile else INK, (*p, 1, 1))
         for points, hostile in world.beams:
             pygame.draw.aalines(dial, BAD if hostile else GOOD, False, [spot(p) for p in points])
+        for a, b in zip(self.slug_path, self.slug_path[1:]):
+            if near(spot(a), 60):
+                pygame.draw.aaline(dial, (110, 160, 195), spot(a), spot(b))
+        for s in world.slugs:
+            if near(spot(s.pos), 0):
+                pygame.draw.circle(dial, (150, 215, 255), spot(s.pos), 2)
         for m in world.missiles:
             if near(spot(m.pos), 0):
                 pygame.draw.circle(dial, BAD if m.hostile else WARN, spot(m.pos), 1.5)
@@ -826,6 +868,10 @@ class Flight:
             if any(p.type.missiles for p in craft.parts):
                 text(surf, "Missiles", (16, y), DIM)
                 text(surf, craft.missile_count(), (90, y), INK if craft.missile_count() else BAD)
+                y += 20
+            if any(p.kind == "rail" for p in craft.parts):
+                text(surf, "Slugs", (16, y), DIM)
+                text(surf, craft.slug_count(), (90, y), INK if craft.slug_count() else BAD)
                 y += 20
             weapon_keys, chosen, x = self.weapon_groups(), self.chosen_weapons(), 90
             if weapon_keys:

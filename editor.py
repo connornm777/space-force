@@ -368,11 +368,11 @@ class Editor:
         for kind, t in PART_TYPES.items():
             if kind == "command":
                 continue
-            y += 27
-            r = self.buttons.add(surf, (12, y, LEFT - 24, 25), f"       {t.name}",
+            y += 24
+            r = self.buttons.add(surf, (12, y, LEFT - 24, 22), f"       {t.name}",
                                  lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
                                  self.tool == kind, align="left")
-            draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 21, self.rot if self.tool == kind else 0))
+            draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 18, self.rot if self.tool == kind else 0))
         y += 38
         half = (LEFT - 30) // 2
         self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
@@ -383,12 +383,14 @@ class Editor:
                          self.show_stress)
         y += 44
         text(surf, "Ships", (14, y), INK, 26)
+        if y + 54 + 32 * len(self.names) > h - 4:
+            text(surf, "wheel scrolls the list", (LEFT - 12, y + 4), DIM, 16, "topright")
         y += 26
         self.buttons.add(surf, (12, y, half, 28), "New", self.new)
         self.buttons.add(surf, (18 + half, y, half, 28), "Save", self.save)
         for name in self.names[self.scroll:]:
             y += 32
-            if y > h - 32:
+            if y > h - 30:
                 break
             self.buttons.add(surf, (12, y, LEFT - 24, 28), name, lambda name=name: self.open(name), name == self.design.name)
 

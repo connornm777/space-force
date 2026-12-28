@@ -7,6 +7,7 @@ import numpy as np
 
 import hostiles
 import missiles
+import rail
 import missions
 import warp
 import weapons
@@ -129,7 +130,7 @@ class World:
         mission = None if isinstance(start, str) else start
         start = mission.start if mission else start
         self.asteroids, self.bullets, self.sparks = [], [], []
-        self.beams, self.missiles, self.blasts = [], [], []
+        self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
         self.warp = None           # warp jump in progress, see warp.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
@@ -295,6 +296,7 @@ class World:
             return
         if self.warp and self.warp.jumping:          # nothing answers in the middle of a jump
             keys, turn, fire, push = (), None, None, (0.0, 0.0)
+            rail.disarm(self.player)
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
@@ -360,6 +362,7 @@ class World:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)
                     p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
                     p.missiles = min(p.type.missiles, p.missiles + p.type.missiles * RESTOCK_RATE * dt)
+                    p.slugs = min(p.type.slugs, p.slugs + p.type.slugs * RESTOCK_RATE * dt)
                     p.wheel = 0.0          # the ground takes up the stored spin
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
@@ -377,8 +380,10 @@ class World:
                 self.break_up(craft, crushed, broken)
         self.move_asteroids(dt)
         weapons.fire(self, dt)
+        rail.fire(self, dt)
         weapons.run_fields(self, dt)
         self.move_bullets(dt)
+        rail.move(self, dt)
         missiles.move(self, dt)
         for b in self.blasts:
             b[1] += dt
@@ -437,11 +442,14 @@ class World:
             else:
                 self.events.append("Command module lost")
         elif craft.command and not any(c.command for c in pieces):
-            self.kills += 1
-            self.score += KILL_SCORE
-            if not (self.boss and self.boss.core in craft.parts):
-                self.events.append("Hostile ship destroyed")
+            self.count_kill(announce=not (self.boss and self.boss.core in craft.parts))
         return pieces
+
+    def count_kill(self, announce=True):
+        self.kills += 1
+        self.score += KILL_SCORE
+        if announce:
+            self.events.append("Hostile ship destroyed")
 
     def burst(self, pos, vel, n):
         for _ in range(n):
@@ -450,6 +458,7 @@ class World:
                                 random.uniform(0.3, 1.0)])
 
     def shatter(self, a, push, scores=True):
+        """Break an asteroid. Returns the pieces."""
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
         self.noise("rock-big" if a.size > 3 else "rock-small", a.pos)
@@ -457,15 +466,18 @@ class World:
         self.broken += scores
         if a.size > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
-            for s in (-1, 1):
-                self.asteroids.append(Asteroid(a.pos + side * s * a.radius * 0.6,
-                                               a.vel + side * s * random.uniform(2, 6), a.size * 0.62))
+            pieces = [Asteroid(a.pos + side * s * a.radius * 0.6, a.vel + side * s * random.uniform(2, 6), a.size * 0.62)
+                      for s in (-1, 1)]
+            self.asteroids += pieces
+            return pieces
+        return []
 
     def wear_down(self, a, amount, push, scores=True):
-        """Damage an asteroid. It splits once the total reaches its toughness."""
+        """Damage an asteroid. It splits once the total reaches its toughness. Returns the pieces."""
         a.damage += amount / a.toughness
         if a.damage >= 1:
-            self.shatter(a, push, scores)
+            return self.shatter(a, push, scores)
+        return []
 
     def coast(self, thing, dt):
         """Move something under gravity alone. Returns the time that passed for it."""

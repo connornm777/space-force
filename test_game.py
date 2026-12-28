@@ -22,6 +22,7 @@ import missiles
 import missions
 import parts
 import radar
+import rail
 import sound
 import warp
 import weapons
@@ -484,6 +485,7 @@ def test_missile_needs_a_lock_and_fires_one_at_a_time():
 
 
 def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
+    monkeypatch.setattr(hostiles, "give_up", lambda *args: None)
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed(Part("missile", 0, 1, keys=["v"]))
     foe = Craft([Part("command", 0, 0)], w.player.pos + (0, 25))
@@ -633,6 +635,7 @@ def test_clicking_the_radar_fires_at_that_place(monkeypatch):
 
 
 def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch):
+    monkeypatch.setattr(hostiles, "give_up", lambda *args: None)
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed()
     w.crafts.append(Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (0, 100.0)))
@@ -681,7 +684,7 @@ def test_every_noise_the_world_makes_has_a_sound():
     import re
     from pathlib import Path
     made = set(sound.make_effects(np.random.default_rng(1)))
-    for file in ("world", "weapons", "missiles", "missions", "mothership", "hostiles", "radar"):
+    for file in ("world", "weapons", "missiles", "missions", "mothership", "hostiles", "radar", "rail"):
         for call in re.findall(r"noise\((.*)", (Path(sound.__file__).parent / f"{file}.py").read_text()):
             if not call.startswith("self"):
                 assert set(re.findall(r'"([a-z-]+)"', call)) <= made, call
@@ -838,7 +841,7 @@ def test_completed_missions_are_remembered_and_lead_to_the_next(tmp_path, monkey
 
 # ---------------------------------------------------------------- flight computer
 
-SHIPS = ["scout", "two-stage", "heavy-lifter", "corsair"]
+SHIPS = ["scout", "two-stage", "heavy-lifter", "corsair", "longbow"]
 
 
 def in_space(name, **state):
@@ -1458,7 +1461,7 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
             for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
     (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
-    assert [p.keys for p in Design.load("older").parts.values()] == [[], ["b"], ["b", "space"], ["4"]]
+    assert [p.keys for p in Design.load("older").parts.values()] == [[], ["b"], ["b", "space"], ["5"]]
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 3}
             for x, (k, ks) in enumerate([("command", ["r"]), ("gun", ["f"]), ("laser", ["t"]), ("missile", ["v"]), ("gun", ["2"]),
                                          ("side", ["f"]), ("laser", ["1"])])]
@@ -1572,3 +1575,109 @@ def test_a_missile_can_be_dodged():
             pilot(w, DT, stick if w.distance(w.missiles[0].pos, w.player.pos) < 170 else "", c)
         return w.player is None or len(w.player.parts) < 13 or any(q.damage > 0.05 for q in w.player.parts)
     assert hurt("") and not hurt("forward")
+
+
+# ---------------------------------------------------------------- rail gun
+
+def rail_shot(seconds, aim=(0, 400.0)):
+    """Arm the longbow's rail gun for so long in orbit and let go. Returns the world and the ship's velocity before."""
+    w = World(Design.load("longbow").flight_parts(), "orbit")
+    w.populate, w.hostile_wait = (lambda: None), math.inf
+    for _ in range(int(seconds / DT)):
+        w.hold(set(), 0, w.player.pos + aim, "4")
+        w.step()
+    before = w.player.vel.copy()
+    w.hold(set(), 0, w.player.pos + aim, None)
+    w.step()
+    return w, before
+
+
+def test_rail_gun_arms_slowly_and_kicks_with_the_slugs_momentum():
+    w, before = rail_shot(rail.ARM_TIME + 0.1)
+    slug, = w.slugs
+    assert np.hypot(*(slug.vel - before)) == pytest.approx(rail.TOP_SPEED, rel=0.02)
+    assert w.player.slug_count() == 4
+    gravity = w.gravity(w.player.pos[None])[0]
+    run(w, rail.RECOIL_TIME + 0.1)
+    kick = w.player.vel - before - gravity * (rail.RECOIL_TIME + 0.1)
+    assert kick[1] == pytest.approx(-rail.SLUG_MASS * rail.TOP_SPEED / w.player.mass, rel=0.05)
+    assert len(w.player.parts) == len(Design.load("longbow").parts)
+    half, before = rail_shot(rail.ARM_TIME / 2)
+    assert np.hypot(*(half.slugs[0].vel - before)) == pytest.approx(rail.TOP_SPEED / 2, rel=0.03)
+    assert not rail_shot(0.05)[0].slugs
+
+
+def test_slugs_stay_in_orbit():
+    w = World(Design.load("scout").flight_parts(), "orbit")
+    w.populate, w.hostile_wait = (lambda: None), math.inf
+    r = w.home.radius + 400
+    slug = rail.Slug(w.home.pos - (0, r), np.array([w.home.orbit_speed(r), 0]))
+    w.slugs = [slug]
+    run(w, 60)
+    assert w.slugs == [slug] and np.hypot(*(slug.pos - w.home.pos)) == pytest.approx(r, rel=0.02)
+    assert np.hypot(*(slug.pos - w.home.pos + (0, r))) > 200
+
+
+def slug_at(target, speed, offset=0.0):
+    w = armed()
+    w.player.pos = w.player.pos + (0, -300.0)
+    target.pos = w.player.pos + (0, 400.0)
+    (w.asteroids if isinstance(target, Asteroid) else w.crafts).append(target)
+    w.slugs = [rail.Slug(target.pos + (offset, -60.0), np.array([0.0, speed]))]
+    return w
+
+
+def test_a_fast_slug_wrecks_ships_and_a_slow_one_does_not(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    raider = lambda: Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), (0, 0))
+    w = slug_at(raider(), 600.0)
+    run(w, 1)
+    assert not hostiles.enemies(w) and w.kills == 1
+    foe = raider()
+    whole = len(foe.parts)
+    w = slug_at(foe, 8.0)
+    run(w, 10)
+    assert len(hostiles.enemies(w)[0].parts) == whole
+
+
+def test_slug_hits_keep_momentum():
+    foe = Craft([Part("armor", x, y) for x in range(3) for y in range(3)], (0, 0))
+    w = slug_at(foe, 100.0)
+    run(w, 0.55)
+    w.step()
+    run(w, 0.3)
+    wreck = [c for c in w.crafts if c is not w.player]
+    total = sum(c.mass * c.vel[1] for c in wreck) + sum(s.mass * s.vel[1] for s in w.slugs)
+    assert total <= rail.SLUG_MASS * 100 * 1.001 and total > 0.85 * rail.SLUG_MASS * 100
+
+
+def test_slug_grinds_up_big_rocks_and_loses_speed():
+    w = slug_at(Asteroid((0, 0), (0, 0), 7), 600.0)
+    run(w, 0.5)
+    assert not w.asteroids and 0 < w.slugs[0].vel[1] < 200
+
+
+def test_ammo_stores_hold_five_slugs_and_none_means_no_shot():
+    assert Craft([Part("command", 0, 0), Part("ammo", 0, 1), Part("ammo", 0, 2)], (0, 0)).slug_count() == 10
+    w = armed(Part("rail", 0, 1, keys=["4"]))
+    for fire in ("4", None):
+        for _ in range(60):
+            w.hold(set(), None, w.player.pos + (0, 100.0), fire)
+            w.step()
+    assert not w.slugs and any("No slugs" in e for e in w.events)
+
+
+def test_choosing_another_weapon_does_not_fire_the_rail_gun(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((800, 600))
+    silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
+    f = Flight(lambda: Design.load("longbow").flight_parts(), "orbit", None, silent)
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_4))
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0)))
+    for _ in range(30):
+        f.update(DT)
+    assert max(p.armed for p in f.world.player.parts) > 0.1
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
+    f.update(DT)
+    assert not f.world.slugs and not any(p.armed for p in f.world.player.parts)

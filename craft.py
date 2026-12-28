@@ -125,7 +125,8 @@ class Craft:
 
     @property
     def command(self):
-        return next((p for p in self.parts if p.kind == "command"), None)
+        """The working command module, if there is one. A used one was given up, see hostiles.give_up."""
+        return next((p for p in self.parts if p.kind == "command" and not p.used), None)
 
     def update_mass(self):
         self.mass_i = self.dry + [p.fuel for p in self.parts]
@@ -222,6 +223,16 @@ class Craft:
                 p.missiles = max(0.0, p.missiles - 1)
                 return True
         return False
+
+    def slug_count(self):
+        return sum(int(p.slugs + 1e-6) for p in self.parts)
+
+    def take_slug(self):
+        """Use one slug. False if there are none."""
+        store = next((p for p in self.parts if p.slugs > 1 - 1e-6), None)
+        if store:
+            store.slugs = max(0.0, store.slugs - 1)
+        return store is not None
 
     def charge(self):
         return sum(p.charge for p in self.batteries)
@@ -428,6 +439,13 @@ class Craft:
         self.vel = self.vel + impulse / self.mass
         self.spin += float(cross(arm, impulse)) / self.inertia / self.scale ** 2
         self.impact[i] += impulse / CONTACT_TIME / self.scale
+
+    def shove(self, i, force, dt):
+        """Push part i with a steady force (world) for dt."""
+        arm = self.world_parts()[i] - self.pos
+        self.vel = self.vel + force * dt / self.mass
+        self.spin += float(cross(arm, force)) * dt / self.inertia / self.scale ** 2
+        self.impact[i] += force / self.scale
 
     def step(self, world, dt):
         """Advance by dt. Returns (indices of crushed parts, indices of broken welds)."""
