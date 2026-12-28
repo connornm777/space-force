@@ -23,7 +23,7 @@ python main.py
 
 | Part | What it does |
 | --- | --- |
-| Command module | Required. Turns the ship, runs the flight computer and sends radar pulses (`R` by default). Lose it and the flight is over. |
+| Command module | Required. Turns the ship, runs the flight computer and carries the radar. Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
 | Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
 | Side thruster | For sliding and turning. Burns a quarter of the fuel for the same push. |
@@ -61,7 +61,7 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `G` force field, `R` radar, `T` warp drive,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `G` force field, `T` warp drive,
 `B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
@@ -70,7 +70,7 @@ thrusters stop at a quarter of the battery if lasers or a force field need the r
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
-`Tab` map, wheel zoom,
+`Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
@@ -78,17 +78,14 @@ Land gently on a planet or moon to refuel, recharge, restock and repair.
 module turns the ship with a reaction wheel that spins up the opposite way. When
 the wheel is full (see the Wheel bar) only thrusters can turn you further.
 
-**Radar.** You can see everything, but not what is dangerous. Send a pulse, and when the echoes
-get back radar flags two things only: enemy ships, and rocks or wreckage that will hit you if you both keep
-going as you are. It draws their trajectories (for a rock, as seen from your ship, so the line ends at you), and shows how many seconds are left until a rock hits.
-A rock is let go as soon as it is going to miss; a ship is tracked for 15 seconds. A yellow cross shows
-where to aim at a flagged target, and guns aim at the cross by themselves while the mouse is on the target.
-Nothing tells you that enemies have arrived, so pulse now and then. Planets block the view behind them.
-The dial at bottom right shows recent echoes.
+**Radar.** The dial at bottom right is always on and sees far more than the main view, which has a fixed zoom. It draws
+rocks, planets, black holes and wreckage as white outlines and enemy ships as red flying saucers. Rocks that will hit you if you
+both keep going as you are turn yellow, and in the main view they show the seconds left. The dashed blue line is your own path.
+Click on the radar to fire the chosen weapons at that spot, also at things you cannot see in the main view.
+Point near something, there or in the main view, and guns aim where the shot will meet it. A yellow cross shows that place.
 
-**Missiles.** With missiles selected, hold the mouse button on a target that radar has
-flagged. When the brackets turn red it is locked: let go to launch. Letting go
-without a lock launches nothing. If the track runs out in flight, the missile heads for
+**Missiles.** With missiles selected, hold the mouse button on a target, in the main view or on the radar. When the brackets turn red it is locked: let go to launch. Letting go
+without a lock launches nothing. If the target leaves radar range, the missile heads for
 where the target should be and has to spot it from close by. Missiles start slowly and
 turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
@@ -102,7 +99,7 @@ matter, and nothing on the way can be hit, but you cannot warp into a planet. `T
 You arrive with the speed you had before. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
-from a planet, two at most and without warning. Radar marks them in red. Hits wear parts down until
+from a planet, two at most. Radar shows them in red. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
@@ -153,7 +150,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |
-| `radar.py` | Radar pulses, collision forecasts and tracks |
+| `radar.py` | What radar follows, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `warp.py` | The warp drive |

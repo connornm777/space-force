@@ -12,12 +12,12 @@ from hyperbolic import Hyperbolic
 from twins import Twins
 from world import ASTEROID_RANGE, Asteroid, Body, World
 
-RING, RING_ROCKS = (1000.0, 1200.0), 150
+RING, RING_ROCKS = (1000.0, 1200.0), 220
 
 
 class Ring(World):
     """A planet with a ring so full of rocks that you fly through it, not past it."""
-    start_zoom, map_zoom = 6.0, 0.2
+    map_zoom = 0.2
 
     def arrange(self, craft, start):
         self.home = None
@@ -49,7 +49,7 @@ class Ring(World):
 
 class Pocket(World):
     """A handful of planets small enough to run around, close enough to jump between."""
-    start_zoom, map_zoom = 6.0, 0.22
+    map_zoom = 0.22
 
     def arrange(self, craft, start):
         self.home = None

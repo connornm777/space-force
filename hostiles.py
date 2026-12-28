@@ -11,7 +11,7 @@ from weapons import BULLET_SPEED
 
 FIRST_WAIT, WAIT = 25.0, 40.0      # seconds until the first one, then between them
 MOST = 2
-APPEAR_AT = 480.0
+APPEAR_AT = 850.0
 LOSE_AT = 1600.0                   # give up when the player gets this far away
 CLOSE, FAR = 55.0, 110.0           # distance they like to keep
 GUN_REACH, LASER_REACH = 260.0, 155.0

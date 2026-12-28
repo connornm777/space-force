@@ -17,7 +17,8 @@ FORGET = 3500.0
 
 class Twins(World):
     own_light = True
-    start_zoom, map_zoom = 0.2, 0.16
+    map_zoom = 0.16
+    radar_range = 2000.0           # to see both holes while still far out
 
     def arrange(self, craft, start):
         self.home = None

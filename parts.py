@@ -89,7 +89,7 @@ class PartType:
 
 PART_TYPES = {
     "command": PartType("Command module", "The pilot. Lose it and you lose. Its reaction wheel turns the ship, and it carries the radar.",
-                        (225, 228, 235), 2.0, crush=2500, key="r"),
+                        (225, 228, 235), 2.0, crush=2500),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
     "thruster": PartType("Thruster", "Main engine. Pushes the way it points. Blocked while a part sits right behind its nozzle.",
@@ -114,7 +114,7 @@ PART_TYPES = {
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=60, key="1"),
-    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target that radar has flagged until it "
+    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
                         "locks, then let go to launch one. Holds 1.",
                         (165, 160, 110), 1.0, missiles=1, key="3"),
     "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
@@ -189,7 +189,7 @@ class Part:
 
     @property
     def action(self):
-        return "radar pulse" if self.kind == "command" else self.type.name.lower()
+        return self.type.name.lower()
 
     @property
     def facing(self):
@@ -205,7 +205,7 @@ class Design:
         command = self.parts.get((0, 0))
         if command is None or command.kind != "command":
             command = self.parts[0, 0] = Part("command", 0, 0)
-        command.keys = command.keys or [PART_TYPES["command"].key]
+        command.keys = []
 
     def place(self, kind, x, y, rot=0):
         if (x, y) in self.parts:

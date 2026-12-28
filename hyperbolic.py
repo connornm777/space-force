@@ -81,7 +81,8 @@ class Planet(Body):
 
 class Hyperbolic(World):
     curved = own_light = own_aim = True
-    start_zoom = 7.0              # far enough out to see that something is off
+    radar_range = math.inf         # all of space fits on the dial
+    zoom = 7.0                    # far enough out to see that something is off
     clear_height = 70.0           # hostile ships come once the player is this far above a planet
     low_height = 25.0             # and climb when they are below this themselves
     appear_at = 240.0
@@ -270,7 +271,6 @@ class Hyperbolic(World):
             thing.pos, thing.vel = move(thing.pos), xy(z(thing.vel) * stretch)
             if hasattr(thing, "angle"):
                 thing.angle += math.atan2(stretch.imag, stretch.real)
-        scan = self.radar
         for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles,
                       *(m.target for m in self.missiles if m.target)):
             carry(thing)
@@ -282,14 +282,6 @@ class Hyperbolic(World):
             b[0] = move(b[0])
         self.noises = [(name, move(p), loud) for name, p, loud in self.noises]
         self.beams = [(np.array([move(p) for p in points]), hostile) for points, hostile in self.beams]
-        for pulse in scan.pulses:
-            pulse["origin"] = move(pulse["origin"])
-            pulse["surface"] = [(d, move(p)) for d, p in pulse["surface"]]
-        for seen in scan.echoes + scan.blips:
-            seen[0] = move(seen[0])
-        for t in scan.tracks.values():
-            if t.ship:                     # those of rocks are measured from the player already
-                t.path = [move(p) for p in t.path]
         self.move_floor(a)
 
     def rescale(self):

@@ -15,7 +15,7 @@ from radar import Radar
 from weapons import PART_RADIUS
 
 DT = 1 / 60
-ASTEROID_RANGE, ASTEROID_MAX = 600.0, 36
+ASTEROID_RANGE, ASTEROID_MAX = 1000.0, 90
 REFUEL_RATE = 0.8          # per tank per second while landed
 GENERATOR = 5.0            # battery charge per second from the command module
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
@@ -118,7 +118,8 @@ class World:
     own_light = False          # whether it works out the paths of lasers itself, in light_path
     own_aim = False            # whether it works out where to aim guns itself, in intercept
     fluid = False              # whether it is filled with something that slows things down, see fluid.py
-    start_zoom, map_zoom = 14.0, 0.12
+    zoom, map_zoom = 8.0, 0.12          # pixels per unit; the pilot can only change the map's
+    radar_range = 1000.0
     look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
     appear_at = hostiles.APPEAR_AT
@@ -276,8 +277,6 @@ class World:
                 continue
             if p.kind == "booster":
                 p.on = True
-            elif p.kind == "command":
-                self.radar.ping(self)
             elif p.kind == "field":
                 p.on = not p.on
                 self.noise("field-on" if p.on else "field-off", craft.pos)
@@ -548,16 +547,18 @@ class World:
         if self.player is None:
             return
         here = self.player.pos
-        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - here)) < ASTEROID_RANGE * 1.1]
+        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - here)) < ASTEROID_RANGE * 1.15]
         body = self.nearest_body(here)
         r = np.hypot(*(here - body.pos))
-        if r < body.radius + 200:
+        fresh = self.time < 1                    # fill everything at once, later they come in from out of sight
+        if r < body.radius + 200 and not fresh:
             return
         belt = body.belt and body.belt[0] < r < body.belt[1]
         if len(self.asteroids) >= (ASTEROID_MAX if belt else ASTEROID_MAX // 4):
             return
         a = random.uniform(0, 2 * math.pi)
-        pos = here + random.uniform(0.7, 1.0) * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)])
+        far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
+        pos = here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)])
         body = self.nearest_body(pos)
         rel = pos - body.pos
         r = np.hypot(*rel)
