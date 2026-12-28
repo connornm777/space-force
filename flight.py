@@ -7,6 +7,7 @@ import numpy as np
 import pygame
 
 import controls
+import fort
 import missiles
 import missions
 import rail
@@ -308,8 +309,8 @@ class Flight:
         for s in self.world.slugs:
             if self.visible(s.pos, 40):
                 streak = (s.vel - (world.player.vel if world.player else 0) * world.scale(s.pos)) * 0.03
-                pygame.draw.line(surf, (90, 150, 190), self.px(s.pos - streak), self.px(s.pos), max(1, int(s.radius * self.shown_zoom)))
-                pygame.draw.circle(surf, (225, 245, 255), self.px(s.pos), max(2, s.radius * self.shown_zoom))
+                pygame.draw.line(surf, (215, 70, 50) if s.hostile else (90, 150, 190), self.px(s.pos - streak), self.px(s.pos), max(1, int(s.radius * self.shown_zoom)))
+                pygame.draw.circle(surf, (255, 215, 195) if s.hostile else (225, 245, 255), self.px(s.pos), max(2, s.radius * self.shown_zoom))
         for points, hostile in self.world.beams:
             line = [self.px(p) for p in points]
             if max(abs(v) for p in line for v in p) < 60000:
@@ -329,6 +330,7 @@ class Flight:
                                    max(1, int(r * (0.6 - age))))
         for m in self.world.missiles:
             self.draw_missile(surf, m)
+        self.draw_sights(surf)
         self.draw_warp(surf)
         self.slug_path = self.aim_rail()
         self.draw_hud(surf)
@@ -493,6 +495,21 @@ class Flight:
             pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
         pygame.draw.polygon(surf, BAD if m.hostile else WARN if guided else INK,
                             [(x + c, y - s), (x - c - s * 0.4, y + s - c * 0.4), (x - c + s * 0.4, y + s + c * 0.4)])
+
+    def sights(self):
+        """The aim of enemy rail guns that are arming, as (from, to, color). It turns bright once the aim is fixed."""
+        out = []
+        for muzzle, aim, armed, locked in self.world.fort.sights(self.world) if self.world.fort else ():
+            way = (aim - muzzle) / max(math.hypot(*(aim - muzzle)), 1e-6)
+            color = (255, 90, 70) if locked else (int(60 + 80 * armed), 28, 30)
+            out.append((muzzle, muzzle + way * fort.REACH * 1.2, color))
+        return out
+
+    def draw_sights(self, surf):
+        for a, b, color in self.sights():
+            ends = self.px(a), self.px(b)
+            if surf.get_rect().clipline(*ends):
+                pygame.draw.aaline(surf, color, *ends)
 
     def aim_rail(self):
         """Where the slug of the gun being armed would go if it were fired now."""
@@ -758,9 +775,11 @@ class Flight:
         for a, b in zip(self.slug_path, self.slug_path[1:]):
             if near(spot(a), 60):
                 pygame.draw.aaline(dial, (110, 160, 195), spot(a), spot(b))
+        for a, b, color in self.sights():
+            pygame.draw.aaline(dial, color, spot(a), spot(b))
         for s in world.slugs:
             if near(spot(s.pos), 0):
-                pygame.draw.circle(dial, (150, 215, 255), spot(s.pos), 2)
+                pygame.draw.circle(dial, BAD if s.hostile else (150, 215, 255), spot(s.pos), 2)
         for m in world.missiles:
             if near(spot(m.pos), 0):
                 pygame.draw.circle(dial, BAD if m.hostile else WARN, spot(m.pos), 1.5)
@@ -768,7 +787,12 @@ class Flight:
             p = spot(c.pos)
             if c is craft or not near(p):
                 continue
-            if c.command:                                  # a flying saucer
+            if c.anchor is not None:                       # a building, or its ruin, standing on the ground
+                k, cos, sin = 5.0 if c.command else 2.5, math.cos(c.angle), math.sin(c.angle)
+                gun = any(p.kind == "rail" for p in c.parts)
+                shape = [(-0.3, 0), (0.3, 0), (0.2, 2.2), (-0.2, 2.2)] if gun else [(-1, 0), (1, 0), (1, 1), (0, 1.7), (-1, 1)]
+                outline(BAD if c.command else DIM, p, [(k * (x * cos - y * sin), k * (x * sin + y * cos)) for x, y in shape])
+            elif c.command:                                # a flying saucer
                 k = max(5.0, 0.6 * c.radius * scale)
                 outline(BAD, p, [(-1.5 * k, 0), (-0.6 * k, 0.55 * k), (-0.35 * k, k), (0.35 * k, k), (0.6 * k, 0.55 * k),
                                  (1.5 * k, 0), (0.6 * k, -0.5 * k), (-0.6 * k, -0.5 * k)])

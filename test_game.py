@@ -14,6 +14,7 @@ from controls import Controls
 from craft import MAX_COMPRESSION, Craft, full_thrust_stress
 from flight import Flight
 from parts import Design, Part
+import fort
 import hostiles
 import fluid
 import hyperbolic
@@ -1261,7 +1262,7 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     press(pygame.K_TAB)
     assert game.screen is game.menu
     game.frame([], DT)
-    names = [level.key for level in levels.LEVELS] + missions.MISSIONS
+    names = [level.key for level in levels.LEVELS if level.free] + missions.MISSIONS
     cards = game.menu.buttons.items[:len(names)]
     for (rect, _), start in zip(cards, names):
         game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
@@ -1681,3 +1682,91 @@ def test_choosing_another_weapon_does_not_fire_the_rail_gun(monkeypatch):
     f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
     f.update(DT)
     assert not f.world.slugs and not any(p.armed for p in f.world.player.parts)
+
+
+# ---------------------------------------------------------------- the base on Anvil
+
+def siege(at=2350.0, angle=1.2, ship="corsair"):
+    w = mission("siege", ship)
+    w.populate = lambda: None
+    w.player.pos = at * np.array([math.cos(angle), math.sin(angle)])
+    w.player.vel = np.zeros(2)
+    return w
+
+
+def test_base_stands_still_and_survives_its_own_guns():
+    w = siege()
+    w.fort.fired = True
+    standing = [c for c in w.crafts if c.anchor is not None]
+    places, sizes = [c.pos.copy() for c in standing], [len(c.parts) for c in standing]
+    assert len(standing) == len(fort.BUILDINGS) + len(fort.GUNS)
+    fired = 0
+    for _ in range(int(20 / DT)):
+        w.player.pos, w.player.vel = 2350 * np.array([math.cos(1.2), math.sin(1.2)]), np.zeros(2)
+        w.player.pos = w.player.pos + (0, 300 * math.sin(w.time))       # never where they expect it
+        before = len(w.slugs)
+        w.step()
+        fired += len(w.slugs) > before
+    assert fired >= 3
+    assert [len(c.parts) for c in standing] == sizes and all(c in w.crafts for c in standing)
+    assert all(np.allclose(c.pos, p, atol=1e-6) for c, p in zip(standing, places))
+
+
+def test_base_guns_hit_a_ship_that_coasts_from_far_away(monkeypatch):
+    monkeypatch.setattr(fort, "SCATTER", 0.0)
+    w = siege()
+    w.fort.fired = True
+    parts = len(w.player.parts)
+    while w.player and len(w.player.parts) == parts and w.time < 15:
+        w.step()
+    assert w.time < 14
+
+
+def test_first_shot_of_the_base_is_a_near_miss(monkeypatch):
+    monkeypatch.setattr(fort, "SCATTER", 0.0)
+    w = siege()
+    nearest = math.inf
+    while w.time < 11:
+        w.step()
+        w.slugs = w.slugs[:1]
+        for s in w.slugs:
+            nearest = min(nearest, math.hypot(*(s.pos - w.player.pos)))
+    assert 25 < nearest < 70 and any("Rail guns are aiming" in e for e in w.events)
+
+
+def test_planet_hides_the_ship_from_the_base_guns():
+    w = siege(700.0, -math.pi / 2)
+    w.player.vel = np.array([w.bodies[0].orbit_speed(700.0), 0.0])
+    run(w, 6)
+    assert not w.slugs and not w.fort.sights(w)
+
+
+def test_siege_is_won_by_the_buildings_and_silences_the_guns():
+    w = siege()
+    run(w, 5)
+    assert w.fort.sights(w) and not w.mission.done
+    for e in list(w.fort.buildings):
+        craft = e.craft(w)
+        w.break_up(craft, [craft.parts.index(e.core)], ())
+    run(w, 0.1)
+    assert w.mission.done and w.kills == 3 and len(w.fort.guns) == 4
+    run(w, 5)
+    assert not w.fort.sights(w) and not w.slugs
+
+
+def test_a_gun_without_its_barrel_counts_as_destroyed():
+    w = siege()
+    gun = w.fort.guns[0]
+    craft = gun.craft(w)
+    w.break_up(craft, [next(i for i, p in enumerate(craft.parts) if p.kind == "rail")], ())
+    w.step()
+    assert gun not in w.fort.guns and w.kills == 1
+    ruin = [c for c in w.crafts if any(p is gun.core for p in c.parts)]
+    assert ruin and ruin[0].anchor is not None
+
+
+def test_guns_and_missiles_aim_at_buildings_without_expecting_them_to_fall():
+    w = siege(700.0, math.pi / 2)
+    building = w.fort.buildings[0].craft(w)
+    lead = weapons.intercept(w, w.player.pos, w.player.vel, building)
+    assert np.allclose(lead, building.pos, atol=0.5)

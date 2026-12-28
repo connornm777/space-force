@@ -54,7 +54,7 @@ def update(world, dt):
         if spawn(world):
             world.hostile_wait = WAIT
     for c in enemies(world):
-        if not (world.boss and c.command is world.boss.core):      # it looks after itself
+        if c.anchor is None and not (world.boss and c.command is world.boss.core):      # it looks after itself
             if any(p.weapon or p.type.thrust for p in c.parts):
                 steer(world, c, target)
             else:

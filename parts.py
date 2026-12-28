@@ -160,6 +160,7 @@ class Part:
     armed: float = 0.0     # how far a rail gun is charged, up to 1
     recoil: tuple = None   # (force, seconds left) after a rail gun was fired
     warned: bool = False   # the pilot was told that there are no slugs
+    footing: bool = False  # bolted to the ground, see fort.py
 
     def __post_init__(self):
         if self.fuel < 0:

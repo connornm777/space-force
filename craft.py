@@ -112,6 +112,7 @@ class Craft:
         self.aim = None                        # where weapons point
         self.field_hits = None                 # see weapons.run_fields
         self.landed = False
+        self.anchor = self.pos if any(p.footing for p in parts) else None      # where it stands, if on foundations
         self.age = 0.0
         self.xy = np.array([(p.x, p.y) for p in parts], float)
         self.dry = np.array([p.type.mass for p in parts])
@@ -467,16 +468,25 @@ class Craft:
         crush = np.sqrt((self.impact ** 2).sum(1))
         self.landed = False
         body = world.nearest_body(self.pos)
-        if not body.deadly and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
+        if self.anchor is None and not body.deadly and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
             ground, twist = self.ground_forces(body, R)
             F += ground @ R
             T += twist
             crush = np.maximum(crush, np.sqrt((ground ** 2).sum(1)))
 
+        if self.anchor is not None:                    # the ground holds it still through its foundations
+            footing = np.array([p.footing for p in self.parts])
+            every = F + self.impact @ R
+            hold = -every.sum(0) / footing.sum()
+            F = F + footing[:, None] * hold
+            T = T - footing * (cross(self.r, F + self.impact @ R).sum() + T.sum()) / footing.sum()
         pull = self.warp_pull(self.strain[0] @ R, self.strain[1]) if self.strain else 0.0
         self.stress = self.weld_loads(F + self.impact @ R + pull, T)
         self.impact[:] = 0
 
+        if self.anchor is not None:
+            self.pos, self.vel, self.spin = self.anchor, np.zeros(2), 0.0
+            return np.flatnonzero(crush > self.crush), np.flatnonzero(self.stress > 1)
         self.vel = self.vel + R @ F.sum(0) / self.mass * dt * self.scale
         self.spin += (cross(self.r, F).sum() + T.sum()) / self.inertia * dt
         self.pos = self.pos + self.vel * dt

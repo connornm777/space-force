@@ -25,7 +25,7 @@ CHIP_PER_ENERGY = BULLET_CHIP / (0.5 * BULLET_MASS * BULLET_SPEED ** 2)
 
 
 class Slug:
-    mass, size = SLUG_MASS, SLUG_SIZE
+    mass, size, hostile = SLUG_MASS, SLUG_SIZE, False
 
     def __init__(self, pos, vel, shooter=None):
         self.pos, self.vel, self.radius = pos, vel, SLUG_SIZE
@@ -57,12 +57,12 @@ def fire(world, dt):
                 push, left = p.recoil
                 craft.shove(i, push, dt)
                 p.recoil = (push, left - dt) if left > dt else None
-            if craft is not world.player or craft.aim is None:
+            if craft.aim is None:
                 p.armed = 0.0
             elif p.on and p.cooldown <= 0:
                 if craft.slug_count():
                     p.armed = min(1.0, p.armed + dt / ARM_TIME)
-                elif not p.warned:
+                elif not p.warned and craft is world.player:
                     world.events.append("No slugs. Ammo stores hold 5 each")
                     world.noise("deny", craft.pos)
                 p.warned = True
@@ -70,6 +70,7 @@ def fire(world, dt):
                 p.warned = False
                 if p.armed >= LEAST and craft.take_slug():
                     slug, way = loaded(world, craft, i)
+                    slug.hostile = craft is not world.player
                     world.slugs = world.slugs[1 - MOST:] + [slug]
                     world.noise("rail", slug.pos, 0.35 + 0.65 * p.armed)
                     p.recoil = -way * SLUG_MASS * TOP_SPEED * p.armed * craft.scale / RECOIL_TIME, RECOIL_TIME

@@ -26,6 +26,7 @@ class Contact:
         self.token = token(thing)
         self.pos, self.vel, self.radius = thing.pos.copy(), thing.vel.copy(), thing.radius
         self.size = thing.size
+        self.anchored = getattr(thing, "anchor", None) is not None
         self.ship = bool(getattr(thing, "command", None))
         self.age = 0.0
 

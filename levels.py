@@ -8,6 +8,7 @@ import numpy as np
 import missions
 from craft import perp
 from fluid import Fluid
+from fort import Fort
 from hyperbolic import Hyperbolic
 from twins import Twins
 from world import ASTEROID_RANGE, Asteroid, Body, World
@@ -66,12 +67,26 @@ class Pocket(World):
         craft.pos = pad.pos + (0, pad.radius - (craft.r[:, 1].min() - 0.5))
 
 
+class Stronghold(World):
+    """A bare planet with an enemy base on it. Radar sees far enough to show the guns before they fire."""
+    map_zoom, radar_range = 0.15, 2500.0
+
+    def arrange(self, craft, start):
+        self.home = None
+        planet = Body("Anvil", np.zeros(2), 500, 4, math.inf, (140, 105, 95))
+        self.bodies = [planet]
+        self.fort = Fort(self, planet, math.pi / 2)
+        out = np.array([math.cos(0.65), math.sin(0.65)])
+        craft.pos, craft.vel = out * 2350, perp(out) * planet.orbit_speed(2350)
+
+
 @dataclass(eq=False)
 class Level:
     key: str
     name: str
     brief: str
     world: type = World
+    free: bool = True                # whether it can be flown without a mission
 
 
 LEVELS = [
@@ -83,6 +98,7 @@ LEVELS = [
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
     Level("fluid", "Fluid space", "Everything drags and makes waves, and the waves push back.", Fluid),
     Level("hyperbolic", "Hyperbolic space", "Straight lines drift apart, and there is far too much room.", Hyperbolic),
+    Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),
 ]
 
 
