@@ -27,6 +27,7 @@ import parts
 import radar
 import rail
 import sound
+import tractor
 import droplet
 import warp
 import weapons
@@ -2369,3 +2370,82 @@ def test_an_orbit_counts_only_if_it_stays_above_the_ground_and_closes():
         assert missions.in_orbit(w) == good
     w.player.vel = np.array([speed, 0.0])
     assert missions.lowest_point(w) == pytest.approx(500, abs=1)
+
+
+# ---------------------------------------------------------------- tractor beam
+
+def beaming(*things, beams=1, charge=None):
+    """A ship with tractor beams, in empty space with these asteroids."""
+    w = armed(*(Part("tractor", x, 0, keys=["6"]) for x in (1, -1)[:beams]))
+    w.asteroids = list(things)
+    for a in things:
+        a.pos = a.pos + w.player.pos
+    if charge is not None:
+        w.player.batteries[0].charge = charge
+    return w
+
+
+@pytest.mark.parametrize("size", [1.5, 4.0, 7.0])
+def test_tractor_beam_pulls_a_rock_in_and_stops_it_at_the_ship(size):
+    rock = Asteroid((0, 90.0), (6.0, 0), size)
+    w = beaming(rock)
+    parts_before, total = len(w.player.parts), rock.mass * rock.vel + w.player.mass * w.player.vel
+    for _ in range(int(9 / DT)):
+        w.hold(set(), 0, rock.pos, "6")
+        w.step()
+    gap = np.hypot(*(rock.pos - w.player.pos)) - size - w.player.radius
+    assert 0 < gap < 5 and np.hypot(*(rock.vel - w.player.vel)) < 1
+    assert len(w.player.parts) == parts_before
+    assert rock.mass * rock.vel + w.player.mass * w.player.vel == pytest.approx(total, abs=1e-6)
+    w.hold(set(), 0, rock.pos, None)
+    w.step()
+    assert w.tractor is None                                # it only pulls while the button is held
+
+
+def test_tractor_beam_holds_a_rock_in_place_while_the_ship_moves():
+    rock = Asteroid((0, 60.0), (8.0, 3.0), 3.0)
+    w = beaming(rock)
+    tractor.hold(w, rock.pos)
+    w.player.vel = w.player.vel + (0, 5.0)
+    before = w.player.charge()
+    run(w, 5, turn=0)
+    assert rock.pos - w.player.pos == pytest.approx([0, 60], abs=1)
+    assert before - w.player.charge() == pytest.approx(5 * tractor.HOLD_POWER, rel=0.05)
+    tractor.hold(w, rock.pos)
+    assert w.tractor is None                                # the second click lets go
+
+
+def test_tractor_beam_needs_charge_and_reach():
+    rock = Asteroid((0, 60.0), (0, 0), 3.0)
+    w = beaming(rock, charge=6.0)
+    run(w, 2, turn=0, aim=(0, 60), fire="6")
+    assert w.tractor is None and any("Battery empty" in e for e in w.events)
+    far = Asteroid((0, tractor.REACH + 40.0), (0, 0), 3.0)
+    w = beaming(far)
+    run(w, 1, turn=0, aim=(0, tractor.REACH + 40), fire="6")
+    assert w.tractor is None and not far.vel.any()
+
+
+def test_tractor_beam_works_with_the_mouse_on_a_ship(monkeypatch):
+    f, screen = flying("whaler", monkeypatch, (700, 430 - 290))
+    w = f.world
+    foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (0, 45.0), 0.0, w.player.vel.copy())
+    w.crafts.append(foe)
+    w.boss = SimpleNamespace(core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
+    send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
+    send(pygame.KEYDOWN, key=pygame.K_3)
+    send(pygame.MOUSEBUTTONDOWN, button=1, pos=(700, 140))
+    for _ in range(60):
+        f.update(DT)
+        f.draw(screen)
+    assert w.tractor and w.tractor.pulling and math.hypot(*(foe.pos - w.player.pos)) < 40
+    send(pygame.MOUSEBUTTONDOWN, button=3, pos=(700, 140))
+    send(pygame.MOUSEBUTTONUP, button=1, pos=(700, 140))
+    place = foe.pos - w.player.pos
+    send(pygame.KEYDOWN, key=pygame.K_1)                                                               # the guns are free now
+    for _ in range(60):
+        f.update(DT)
+    f.draw(screen)
+    assert w.tractor and not w.tractor.pulling and math.hypot(*(foe.pos - w.player.pos - place)) < 6
+    send(pygame.MOUSEBUTTONDOWN, button=3, pos=(700, 140))
+    assert w.tractor is None

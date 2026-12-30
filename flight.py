@@ -10,6 +10,7 @@ import controls
 import fort
 import droplet
 import harpoon
+import tractor
 import missiles
 import missions
 import rail
@@ -37,6 +38,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
+        ("Tractor beam", "hold the click to pull something in, right click to hold it in place or let go"),
         ("T", "warp drive (default key, beta): a bubble for a few seconds, click where to go, touch nothing"),
         ("Mouse wheel", "zoom, out to as far as the radar sees"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
@@ -143,7 +145,7 @@ class Flight:
             else:
                 self.trigger = True
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
-            harpoon.release(self.world)
+            self.let_go()
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
         elif e.type == pygame.MOUSEWHEEL and self.map:
@@ -182,6 +184,19 @@ class Flight:
             self.world.targeting = None        # changing weapons never fires anything
             rail.disarm(self.world.player)
             self.speaker.play("click")
+
+    def let_go(self):
+        """The right button: works the tractor beam if that is chosen, otherwise lets go of whatever is held."""
+        world, key = self.world, self.chosen_weapons()
+        if world.player is None or world.warp:
+            return
+        if any(key in p.keys for p in tractor.beams(world.player)):
+            self.via_radar = self.over_radar()
+            self.set_pick_radius()
+            tractor.hold(world, self.pointer())
+        else:
+            harpoon.release(world)
+            world.tractor = None
 
     def seek(self):
         """Send the droplet, or a ship in a warp bubble, to where the mouse is."""
@@ -349,6 +364,7 @@ class Flight:
                 self.draw_craft(surf, craft)
         for hook in world.hooks:
             self.draw_hook(surf, hook)
+        self.draw_tractor(surf)
         for x, y, _, _, life in self.world.sparks:
             if self.visible((x, y), 1):
                 pygame.draw.circle(surf, (255, int(120 + 120 * life), 60), self.px((x, y)), max(1, 0.12 * self.shown_zoom))
@@ -659,6 +675,31 @@ class Flight:
                 for k in range(1, 9):
                     pygame.draw.circle(surf, WARN, self.px(hook.pos + fling * 0.2 * k), 2)
             text(surf, "Hold click to wind in, right click to let go", (self.size[0] / 2, 118), WARN, 20, "center")
+
+    def draw_tractor(self, surf):
+        """A cone of light with rings that run in while it pulls, and stand still while it holds."""
+        beam, craft = self.world.tractor, self.world.player
+        if beam is None or craft is None or beam.pos is None:
+            return
+        end, r = np.array(self.px(beam.pos), float), max(4.0, (beam.radius + 0.6) * self.shown_zoom)
+        spots = craft.world_parts()
+        for i, p in enumerate(craft.parts):
+            if p.kind != "tractor":
+                continue
+            start = np.array(self.px(spots[i]), float)
+            gap = end - start
+            dist = max(math.hypot(*gap), 1.0)
+            way = gap / dist
+            side = np.array([-way[1], way[0]])
+            for s in (-1, 1):
+                pygame.draw.aaline(surf, (60, 130, 170), start, end + side * s * r)
+            for k in range(8):
+                share = (k + (-self.world.time * 1.5 % 1 if beam.pulling else 0.5)) / 8
+                at, wide = start + gap * share, side * r * share
+                pygame.draw.line(surf, tuple(int(c * (0.4 + 0.5 * beam.effort)) for c in (120, 215, 255)), at - wide, at + wide, 2)
+        pygame.draw.circle(surf, (140, 220, 255), end, r, 2)
+        text(surf, "Right click to let go" if beam.place is not None else "Right click to hold it in place",
+             (self.size[0] / 2, 142), WARN, 20, "center")
 
     def draw_body(self, surf, b):
         if b.hole:

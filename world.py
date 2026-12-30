@@ -7,6 +7,7 @@ import numpy as np
 
 import droplet
 import harpoon
+import tractor
 import hostiles
 import missiles
 import rail
@@ -137,6 +138,7 @@ class World:
         self.course = None         # where the droplet or a warp bubble is flying, see droplet.py
         self.warp = None           # the warp bubble around the player's ship, see warp.py
         self.hooks = []            # harpoons in flight or holding something
+        self.tractor = None        # the tractor beam, while it has hold of something
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -364,6 +366,7 @@ class World:
         if self.mission:
             self.mission.update(self, dt)
         harpoon.update(self, dt)
+        tractor.update(self, dt)
         if self.player is None:
             self.warp = None
         for craft in list(self.crafts):

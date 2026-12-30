@@ -40,6 +40,7 @@ python main.py
 | Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Holds 2 slugs. |
 | Slug store | Holds 10 more slugs, shared by every rail gun on the ship. |
 | Harpoon | Hooks asteroids, ships and planets on a chain, to pull, fling and swing. |
+| Tractor beam | Pulls asteroids, ships and wrecks in, or holds them in place. Uses the battery. |
 | Ammo store | 1000 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Plasma cannon | Slow, wide bolts that go right through ships and burn every part on the way. Uses the battery. |
@@ -76,7 +77,7 @@ that; *Automatic* gives it a number again.
 
 **Always by hand.** Separators, force fields and warp drives always use their own keys.
 
-**Weapons.** Guns, lasers, missiles, rail guns, harpoons and plasma cannons are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles, rail guns, harpoons, tractor beams and plasma cannons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -123,7 +124,12 @@ you had before. It costs 150 battery charge, and a full battery holds 200. It do
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
 To fling something, get it circling you, wind it in to make it faster, and let go: the yellow dots show where it would fly.
 Hooked to a planet, you swing around that spot, and winding in lets you down to the ground.
-Other weapons can be used while the chain holds. The starter ship `whaler` has a harpoon and a gyroscope.
+Other weapons can be used while the chain holds. The starter ship `whaler` has a harpoon, tractor beams and a gyroscope.
+
+**Tractor beam.** Select it, then hold the click on an asteroid, ship or wreck up to 200 away to pull it in. It stops just
+short of the ship. Right click holds the thing in place beside you, also after you select another weapon, until you right click again.
+It pushes the ship as hard as the catch, so a big rock moves you more. Each beam uses 12 charge a second to pull and 6 to
+hold, and several on one ship add up. It cannot grip planets or anything bolted to one.
 
 **Battering ram.** Put it at the very front and fly into things. It takes hard knocks and passes on only a tenth of them, so the ship you hit
 breaks and yours holds. Asteroids crack or split. Hitting at 30 or so works well; much faster gets risky, because the wreckage can hit
@@ -196,7 +202,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `droplet.py` | A secret |
-| `harpoon.py` | The harpoon and its chain |
+| `harpoon.py`, `tractor.py` | The harpoon and its chain, and the tractor beam |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |

@@ -38,8 +38,9 @@ REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "d
 # How the hangar sorts the parts.
 SECTIONS = {"Engines": ("thruster", "side", "ion", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
             "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field"),
-            "Weapons": ("gun", "laser", "missile", "rail", "harpoon", "plasma"), "Weapon storage": ("ammo", "rack", "slugs")}
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon", "plasma": "plasma"}    # fired with the mouse
+            "Weapons": ("gun", "laser", "missile", "rail", "harpoon", "tractor", "plasma"), "Weapon storage": ("ammo", "rack", "slugs")}
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon", "tractor": "tractor beam",
+           "plasma": "plasma"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -150,6 +151,9 @@ PART_TYPES = {
     "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid, a ship or a planet, hold the click to wind in "
                         "the chain, right click to let go. Swing the catch around and fling it.",
                         (150, 150, 120), 1.2, strength=2.5, crush=3000, key="5"),
+    "tractor": PartType("Tractor beam", "Its key selects it. Hold the click on an asteroid, ship or wreck to pull it in. Right click holds it in "
+                        "place, right click again lets go. Runs on the battery.",
+                        (80, 150, 200), 1.0, strength=1.5, needs_power=True, key="6"),
     "plasma": PartType("Plasma cannon", "Its key selects it, then click to fire at the mouse. A slow, wide bolt that goes right through ships and "
                        "burns every part on its way. Runs on the battery.",
                        (190, 90, 210), 1.4, strength=1.5, needs_power=True, key="6"),
@@ -219,7 +223,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"ion": "battery", "laser": "battery", "field": "battery", "plasma": "battery", "warpdrive": "battery", "gun": "ammo",
+        return {"ion": "battery", "laser": "battery", "field": "battery", "plasma": "battery", "tractor": "battery", "warpdrive": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -435,6 +439,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(c, -0.28, -0.4, 0.28, 0.08)
         box(light, -0.05, 0.0, 0.05, 0.4)
         poly(light, (-0.2, 0.2), (0, 0.5), (0.2, 0.2), (0.0, 0.32))
+    elif k == "tractor":
+        box(dark, -0.45, -0.5, 0.45, -0.15)
+        poly(c, (-0.22, -0.15), (-0.42, 0.42), (-0.2, 0.42), (0.0, 0.0), (0.2, 0.42), (0.42, 0.42), (0.22, -0.15))
+        pygame.draw.circle(surf, (190, 235, 255), to_screen(0, 0.15), max(1, math.dist(to_screen(0, 0), to_screen(0.13, 0))))
     elif k == "separator":
         box(c, -0.5, -0.5, 0.5, 0.5)
         box((120, 100, 40) if part.used else (245, 205, 50), -0.5, 0.25, 0.5, 0.5)
