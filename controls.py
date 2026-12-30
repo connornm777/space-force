@@ -11,7 +11,6 @@ ACTIONS = {                          # name: (what it does, usual key)
     "along": ("Point along your path", "c"),
     "hover": ("Hover: hold still over the ground", "f"),
     "against": ("Point against your path", "v"),
-    "radar": ("Radar: switch between near and far", "r"),
 }
 MANEUVERS = ("steady", "stop", "along", "hover", "against")
 LAYOUT = "3"                         # saved with the keys. Usual keys of older layouts move to the new ones
