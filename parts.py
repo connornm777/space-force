@@ -33,9 +33,12 @@ NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole", "drive": "strut", "booster": "thruster"}
+REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "drive": "strut", "wormhole": "strut", "booster": "thruster"}
 
-GROUPS = ("thruster", "tank", "gyro", "gun")      # the hangar's part list leaves a gap before these
+# How the hangar sorts the parts. Weapons stand next to each other, each with what holds more for it underneath.
+SECTIONS = {"Engines": ("thruster", "side", "ion"), "Fuel and power": ("tank", "battery", "solar"),
+            "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field")}
+ARMS = {"gun": "ammo", "laser": "battery", "missile": "rack", "rail": "slugs", "harpoon": None}
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon"}    # fired with the mouse
 
 
@@ -89,6 +92,7 @@ class PartType:
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
     crush: float = 1500.0  # direct hit force that destroys it
+    cushion: float = 0.0   # force it soaks up before any reaches the ship; stacked ones add up
     jolt: float = 1.0      # share of a knock that it passes on, to itself and the welds behind it
     key: str = ""          # key given to a newly placed part
 
@@ -108,7 +112,7 @@ PART_TYPES = {
                     (100, 120, 190), 0.6, thrust=45, needs_power=True),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
-    "battery": PartType("Battery", "Powers lasers, ion thrusters, force fields and wormholes. Solar panels and landing refill it.",
+    "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. Solar panels and landing refill it.",
                         (70, 150, 95), 0.8, charge=200),
     "solar": PartType("Solar panel", "Slowly charges the batteries, enough to keep one ion thruster running. Light, but breaks easily.",
                       (60, 90, 170), 0.3, crush=700, solar=4.0),
@@ -124,6 +128,9 @@ PART_TYPES = {
     "ram": PartType("Battering ram", "Fly it into things. Its shock absorbers take most of the knock, so what you hit breaks and your "
                     "ship does not. Works as armor too. Put it at the very front, and hit hard.",
                     (190, 120, 60), 4.0, strength=3.0, crush=9000, jolt=0.1),
+    "shock": PartType("Shock absorber", "Soaks up hard landings and crashes before they strain the ship. It has to be the part that gets hit. "
+                      "Two in a row soak up twice as much. Put some under the ship as landing gear.",
+                      (200, 170, 70), 0.6, strength=2.5, crush=2000, cushion=1500.0),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=150, key="1"),
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
@@ -146,9 +153,6 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "wormhole": PartType("Wormhole generator", "Hold its key to shoot both ends of a wormhole at the mouse, one slow and one fast. "
-                     "Let go to open it, then fly in. For travelling far.",
-                     (120, 80, 200), 1.5, needs_power=True, key="t"),
 }
 
 
@@ -176,6 +180,7 @@ class Part:
     armed: float = 0.0     # how far a rail gun is charged, up to 1
     recoil: tuple = None   # (force, seconds left) after a rail gun was fired
     warned: bool = False   # the pilot was told that there are no slugs
+    squash: float = 0.0    # how far a shock absorber is pressed in, up to 1
     droplet: bool = False  # the hidden ship, see droplet.py
     footing: bool = False  # bolted to the ground, see fort.py
 
@@ -207,7 +212,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "gun": "ammo",
+        return {"ion": "battery", "laser": "battery", "field": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -402,6 +407,13 @@ def draw_part(surf, part, to_screen, flame=0.0):
             box(light, x - 0.05, -0.5, x + 0.05, -0.1)
         poly(c, (-0.5, -0.1), (0.5, -0.1), (0.5, 0.1), (0, 0.5), (-0.5, 0.1))
         poly(light, (-0.5, 0.0), (0, 0.4), (0.5, 0.0), (0.5, 0.1), (0, 0.5), (-0.5, 0.1))
+    elif k == "shock":
+        foot = -0.5 + 0.42 * part.squash           # its foot points down, and moves up as it is pressed in
+        box(dark, -0.45, 0.32, 0.45, 0.5)
+        turns = [(0.26 * (-1) ** n, 0.32 + (foot + 0.14 - 0.32) * n / 6) for n in range(7)]
+        width = max(2, int(math.dist(to_screen(0, 0), to_screen(0.09, 0))))
+        pygame.draw.lines(surf, c, False, [to_screen(*p) for p in turns], width)
+        box(light, -0.45, foot, 0.45, foot + 0.14)
     elif k == "armor":
         box(c, -0.5, -0.5, 0.5, 0.5)
         box(dark, -0.36, -0.36, 0.36, 0.36)
@@ -419,12 +431,6 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "laser":
         box(dark, -0.45, -0.5, 0.45, -0.1)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
-    elif k == "wormhole":
-        box(dark, -0.48, -0.48, 0.48, 0.48)
-        size = math.dist(to_screen(0, 0), to_screen(0.4, 0))
-        pygame.draw.circle(surf, light, to_screen(0, 0), max(2, size))
-        pygame.draw.circle(surf, (30, 16, 60), to_screen(0, 0), max(1, size * 0.7))
-        poly((200, 170, 255), (0, 0.3), (0.12, 0), (0, -0.3), (-0.12, 0))
     elif k == "field":
         box(dark, -0.45, -0.5, 0.45, 0.5)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))

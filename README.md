@@ -31,6 +31,7 @@ python main.py
 | Gyroscope | Takes up the ship's spin, so it turns harder and stays steady without burning fuel. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
+| Shock absorber | Soaks up hard landings and crashes, so the welds are spared. Layers add up. Good as landing gear, as on `voyager`. |
 | Battering ram | For flying into other ships. Soaks up the knock. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
 | Missile launcher | Launches homing missiles, one at a time. Holds 2. |
@@ -41,9 +42,8 @@ python main.py
 | Ammo store | 1000 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers lasers, ion thrusters, force fields and wormholes. Does not charge by itself. |
+| Battery | Powers lasers, ion thrusters and force fields. Does not charge by itself. |
 | Solar panel | Slowly charges the batteries. Breaks easily. |
-| Wormhole generator | Shoots out the two ends of a wormhole, for travelling far. Takes a quarter of a full battery. |
 
 ## Flight
 
@@ -66,15 +66,16 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field, `T` wormhole,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field,
 `B` separators. All sit under the left hand, and all can be changed.
 
-**Always by hand.** Separators, force fields and wormholes always use their own keys.
+**Always by hand.** Separators and force fields always use their own keys.
 
 **Weapons.** Guns, lasers, missiles, rail guns and harpoons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
+The mouse wheel zooms, out to as far as the radar sees.  
 `Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
@@ -86,7 +87,7 @@ much stronger ones. When they are full (see the Wheel bar) only thrusters can tu
 **Guns.** Bullets are real things that fall under gravity, and they hurt by how fast they hit. Flying away from
 a shot softens it, and flying into one makes it worse.
 
-**Radar.** The dial at bottom right is always on and sees far more than the main view, which has a fixed zoom. It draws
+**Radar.** The dial at bottom right is always on and sees far more than the main view. It draws
 rocks, planets, black holes and wreckage as white outlines and enemy ships as red flying saucers. Rocks that will hit you if you
 both keep going as you are turn yellow, and in the main view they show the seconds left. The dashed blue line is your own path.
 Click on the radar to fire the chosen weapons at that spot, also at things you cannot see in the main view.
@@ -104,16 +105,6 @@ and speed, and whatever it meets has to take up its momentum. At full speed it s
 the shock snaps welds all over a ship. Your own ship gets the same push backwards, so mount the gun near the middle line.
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
-
-**Radar range.** `R` switches the radar between near and far. Near is for dodging and shooting. Far sees ten times further, for
-finding your way: small asteroids are left out, and clicking there fires nothing.
-
-**Wormhole.** Hold `T` and both ends shoot off towards the mouse, a slow one that stays near and a fast one that keeps speeding up. Let go
-and they stop and open. Two seconds reach about 1,000 away, six about 11,000. Then fly into the near end. Ships, asteroids and shots
-can go through both ways. The near end sucks in a little, and only close by; the far end pushes out. An end that meets a planet stops above
-the ground, and a black hole swallows the wormhole. It stays open for 15 seconds. Time running out does no harm, unless part of a ship is
-inside either end when it closes: those parts are cut away. Hostile ships may follow you through. Opening one takes 50 battery
-charge. It does not work in hyperbolic space. The starter ship `voyager` has a generator.
 
 **Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
@@ -187,7 +178,6 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `droplet.py` | A secret |
-| `wormhole.py` | Wormholes |
 | `harpoon.py` | The harpoon and its chain |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |

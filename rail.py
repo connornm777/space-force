@@ -134,7 +134,7 @@ def through_part(world, slug, craft, i):
     if speed < STUCK:
         return True
     to_stop = speed * slug.mass * craft.mass / (slug.mass + craft.mass)
-    push = rel / speed * min(to_stop, 1.05 * craft.crush[i] * CONTACT_TIME)
+    push = rel / speed * min(to_stop, 1.05 * craft.withstands(i, rel) * CONTACT_TIME)
     slug.vel = slug.vel - push / slug.mass * scale
     craft.hit(i, push * scale)
     world.burst(spot, craft.vel, 8)

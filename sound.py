@@ -12,7 +12,6 @@ import numpy as np
 import pygame
 
 import parts
-import wormhole
 
 RATE = 44100
 HEARING = 60.0             # distance at which a sound has dropped to half
@@ -121,7 +120,6 @@ def make_loops(rng):
         "ion": 0.14 * (sine(220) + 0.6 * sine(331) + 0.3 * sine(662)) * (0.85 + 0.15 * slow(26)),
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
-        "wormhole": 0.2 * (sine(73.5) + 0.7 * sine(110.25) + 0.4 * sine(185)) * (0.65 + 0.35 * slow(20)) + 0.1 * n(4, 200, 1500),
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
@@ -258,8 +256,6 @@ def flight_loops(world, ear):
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if any(h.holding and h.part.on for h in world.hooks):
         loops["winch"] = 0.7
-    if world.wormhole:
-        loops["wormhole"] = 0.5 if world.wormhole.flying else 1 - 0.7 * world.wormhole.left / (wormhole.FORMING + wormhole.OPEN_TIME)
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

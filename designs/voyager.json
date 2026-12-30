@@ -1,7 +1,7 @@
 [
   {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 6},
   {"kind": "tank", "x": 0, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 6},
-  {"kind": "wormhole", "x": 0, "y": -2, "rot": 0, "keys": ["t"], "toggle": false, "layout": 6},
+  {"kind": "strut", "x": 0, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 6},
   {"kind": "tank", "x": 0, "y": -3, "rot": 0, "keys": [], "toggle": false, "layout": 6},
   {"kind": "thruster", "x": 0, "y": -4, "rot": 0, "keys": [], "toggle": false, "layout": 6, "manual": false},
   {"kind": "battery", "x": -1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 6},
@@ -20,5 +20,9 @@
   {"kind": "side", "x": -2, "y": -1, "rot": 2, "keys": [], "toggle": false, "layout": 6, "manual": false},
   {"kind": "side", "x": 2, "y": -1, "rot": 2, "keys": [], "toggle": false, "layout": 6, "manual": false},
   {"kind": "solar", "x": 3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 6},
-  {"kind": "solar", "x": -3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 6}
+  {"kind": "solar", "x": -3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 6},
+  {"kind": "shock", "x": -1, "y": -4, "rot": 0, "keys": [], "toggle": false, "layout": 6},
+  {"kind": "shock", "x": -1, "y": -5, "rot": 0, "keys": [], "toggle": false, "layout": 6},
+  {"kind": "shock", "x": 1, "y": -4, "rot": 0, "keys": [], "toggle": false, "layout": 6},
+  {"kind": "shock", "x": 1, "y": -5, "rot": 0, "keys": [], "toggle": false, "layout": 6}
 ]

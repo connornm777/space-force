@@ -12,7 +12,6 @@ import missiles
 import rail
 import missions
 import weapons
-import wormhole
 from craft import CONTACT_TIME, SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
 from weapons import PART_RADIUS
@@ -121,7 +120,7 @@ class World:
     own_light = False          # whether it works out the paths of lasers itself, in light_path
     own_aim = False            # whether it works out where to aim guns itself, in intercept
     fluid = False              # whether it is filled with something that slows things down, see fluid.py
-    zoom, map_zoom = 6.5, 0.12          # pixels per unit; the pilot can only change the map's
+    zoom, map_zoom = 6.5, 0.12          # pixels per unit, until the pilot changes them
     radar_range = 1000.0
     look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
@@ -134,7 +133,6 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
-        self.wormhole = None       # the one in flight or open, see wormhole.py
         self.course = None         # where the droplet is flying, see droplet.py
         self.hooks = []            # harpoons in flight or holding something
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
@@ -186,9 +184,8 @@ class World:
         return self.toward(a, b)[1]
 
     def away(self, pos):
-        """How far something is from the player, or from an end of the wormhole if that is closer."""
-        ends = [end.pos for end in self.wormhole.ends] if self.wormhole else []
-        return min(self.distance(pos, p) for p in [self.player.pos, *ends])
+        """How far something is from the player."""
+        return self.distance(pos, self.player.pos)
 
     def circle(self, centre, radius):
         return centre, radius
@@ -227,13 +224,6 @@ class World:
             return 1.0
         here = b.clock(math.hypot(*(self.player.pos - b.pos)))
         return min(MAX_CLOCK_RATIO, b.clock(math.hypot(*(pos - b.pos))) / here)
-
-    def orbit_at(self, pos):
-        """The velocity of a round orbit there, clockwise like everything else."""
-        body = self.nearest_body(pos)
-        rel = pos - body.pos
-        r = max(math.hypot(*rel), 1e-6)
-        return -perp(rel / r) * body.orbit_speed(r)
 
     def limit_speed(self, thing):
         """Nothing near a black hole outruns light."""
@@ -365,7 +355,6 @@ class World:
             self.fort.update(self, dt)
         if self.mission:
             self.mission.update(self, dt)
-        wormhole.update(self, dt)
         harpoon.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
@@ -600,13 +589,6 @@ class World:
         far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
         self.add_orbiting(here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)]))
 
-    def seed_rocks(self, place):
-        """Put some asteroids near a place far from the pilot, which would be empty otherwise."""
-        if self.home and self.distance(place, self.player.pos) > ASTEROID_RANGE:
-            for _ in range(8):
-                a = random.uniform(0, 2 * math.pi)
-                self.add_orbiting(place + random.uniform(60, 400) * np.array([math.cos(a), math.sin(a)]))
-
     def add_orbiting(self, pos):
         """Add an asteroid in orbit there, unless that is too close to the ground."""
         body = self.nearest_body(pos)
@@ -665,7 +647,7 @@ class World:
                 arm = float(cross(point - d.pos, n))
                 j = self.impulse(c, point, n, d.velocity_at(point), 1 / d.mass + arm ** 2 / d.inertia / d.scale ** 2)
                 if j:
-                    j = min(j, self.ram_limit(c, i, d, m), self.ram_limit(d, m, c, i))
+                    j = min(j, self.ram_limit(c, i, d, m, n), self.ram_limit(d, m, c, i, -n))
                     self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
                     d.hit(m, n * j)
@@ -674,11 +656,11 @@ class World:
                 d.pos = d.pos + n * depth * (1 - share)
 
     @staticmethod
-    def ram_limit(c, i, d, m):
+    def ram_limit(c, i, d, m, way):
         """A ram loses no more speed to a part than it takes to crush that part, and drives on into the next one."""
         if c.parts[i].kind != "ram" or d.parts[m].kind == "ram":
             return math.inf
-        return 1.1 * d.crush[m] * CONTACT_TIME * d.scale
+        return 1.1 * d.withstands(m, way) * CONTACT_TIME * d.scale
 
     @staticmethod
     def impulse(c, point, n, other_vel, other_inv_mass):
