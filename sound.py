@@ -94,8 +94,6 @@ def make_effects(rng):
         "locked": 0.3 * join(*[fade(tone(0.08, 1700), 0.06)] * 3),
         "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
         "contact": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
-        "warp-go": 0.6 * fade(tone(1.8, 45, 420), 0.9, 0.02) + 0.45 * fade(n(1.8, 60, 3500), 0.5),
-        "warp-end": 0.5 * fade(tone(1.2, 380, 40), 0.5, 0.01) + 0.4 * fade(n(1.2, 40, 900), 0.35),
         "hole-go": 0.55 * fade(tone(1.4, 70, 900), 0.8, 0.02) + 0.4 * fade(n(1.4, 100, 2500), 0.4),
         "hole-out": 0.55 * fade(tone(1.0, 700, 45), 0.4, 0.01) + 0.4 * fade(n(1.0, 60, 1500), 0.25),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
@@ -123,7 +121,6 @@ def make_loops(rng):
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
         "wormhole": 0.2 * (sine(73.5) + 0.7 * sine(110.25) + 0.4 * sine(185)) * (0.65 + 0.35 * slow(20)) + 0.1 * n(4, 200, 1500),
-        "warp": 0.22 * (sine(61.75) + 0.7 * sine(123.25) + 0.35 * sine(247)) * (0.8 + 0.2 * slow(40)) + 0.18 * n(4, 60, 1200),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
@@ -258,9 +255,7 @@ def flight_loops(world, ear):
     if world.player:
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if world.wormhole:
-        loops["wormhole"] = 0.5 if world.wormhole.flying else 1 - 0.7 * world.wormhole.left / (wormhole.FORMING + wormhole.OPEN_TIME)
-    if world.warp:
-        loops["warp"] = world.warp.strength()
+        loops["wormhole"] = 1 - 0.7 * world.wormhole.left / (wormhole.FORMING + wormhole.OPEN_TIME)
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

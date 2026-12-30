@@ -31,6 +31,7 @@ python main.py
 | Solid booster | Strongest. Own fuel for 10 seconds, cannot be shut off. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
+| Battering ram | For flying into other ships. Soaks up the knock. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
 | Missile launcher | Launches homing missiles, one at a time. Holds 1. |
 | Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
@@ -38,9 +39,8 @@ python main.py
 | Ammo store | 500 rounds for guns and 5 slugs for rail guns, shared by the whole ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers lasers, ion thrusters, force fields, wormholes and the warp drive. The command module slowly recharges it. |
-| Wormhole generator | Shoots out the two ends of a wormhole. Takes half a full battery. |
-| Warp drive (beta) | Very fast travel in a straight line, and very risky. Runs on the battery. |
+| Battery | Powers lasers, ion thrusters, force fields and wormholes. The command module slowly recharges it. |
+| Wormhole generator | Opens a wormhole with two clicks, far end first. Takes half a full battery. |
 
 ## Flight
 
@@ -63,7 +63,7 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` wormhole, `5` warp drive,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` wormhole,
 `B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
@@ -102,21 +102,19 @@ hits something, which may be you. The radar shows them as pale blue dots.
 **Radar range.** `R` switches the radar between near and far. Near is for dodging and shooting. Far sees ten times further, for
 finding your way and aiming wormholes: small asteroids are left out, and clicking there fires no other weapon.
 
-**Warp drive (beta).** Point the nose at open space and press `5`. After 3 seconds of charging the ship shoots off in a bubble, faster and
-faster, up to about 18 times orbit speed. The turn and slide keys only bend the course a little, and with a delay. `5` again shuts it down, which
-takes 2.5 seconds, and then you have the speed from before the warp. If the bubble touches anything, your ship is destroyed and the other thing
-is not. A red warning counts down to whatever is in the way. Engines, weapons and force fields do nothing in warp. It takes 30
-battery charge to start and 8 per second, and shuts down when the battery is empty. It does not work in hyperbolic space.
+**Wormhole.** Press `T` to select it, then click twice: first where the far end goes, then where the near end goes. Both clicks work in
+the main view, on the radar at either range, and on the map (`Tab`). Pressing `T` again before the second click calls it off.
+The near end sucks in ships, asteroids and shots around it, and the far end spits them out. Click the near end right on a hostile ship
+and it moves along with that ship and swallows it.
+If you click the far end on a planet, star or black hole, it sits on the surface and throws whatever comes out straight at the ground.
+That wrecks ships, yours too, so to travel somewhere, click beside the planet: the far end is then in orbit.
+The wormhole stays open for 15 seconds. Time running out does no harm, unless part of a ship is inside either end when it closes: those
+parts are cut away. Hostile ships may follow you through. Your own ship only feels the pull close by. Opening one takes 50 battery
+charge. It does not work in hyperbolic space. The starter ship `voyager` has a generator.
 
-**Wormhole.** It works like a gun. Press `T` to select it, then hold the click: both ends of a wormhole shoot out
-towards the mouse. One is slow and stays close, the other gets faster and faster. Let go, and they stop there and open for
-15 seconds. The longer you hold, the further it reaches: about 1,000 after 2 seconds, 11,000 after 6. After 9 seconds, or
-when the fast end reaches a planet, they open by themselves. The map (`Tab`) and the radar show both ends.
-The near end sucks in ships, asteroids and shots around it, and the far end spits them out, so you can use it to get rid of enemies or to
-shoot rocks at them. Your own ship only feels it close by. Anything fast enough can also go in at the far end, and hostile ships will follow you. Time running out does you no harm,
-unless part of your ship is inside either end when it closes: those parts are cut away. The same goes for everyone else.
-Both ends drift along the orbit you were on, or stay put if you were hovering or on the ground. Firing takes 50 battery
-charge. It does not work in hyperbolic space. The starter ship `voyager` has both this and the warp drive.
+**Battering ram.** Put it at the very front and fly into things. It takes hard knocks and passes on only a tenth of them, so the ship you hit
+breaks and yours holds. Asteroids crack or split. Hitting at 30 or so works well; much faster gets risky, because the wreckage can hit
+the rest of your ship. The starter ship `rhino` has three.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar shows them in red. Hits wear parts down until
@@ -179,7 +177,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `radar.py` | What radar follows, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
-| `warp.py` | The warp drive |
+| `droplet.py` | A secret |
 | `wormhole.py` | Wormholes |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |

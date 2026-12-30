@@ -73,6 +73,10 @@ class Twins(World):
         """For an orbit around both, from far enough away to see them as one."""
         return math.sqrt(sum(b.mu for b in self.bodies) / r)
 
+    def orbit_at(self, pos):
+        r = max(math.hypot(*pos), 1e-6)
+        return -perp(pos / r) * self.orbit_speed(r)
+
     # ------------------------------------------------------------ gravity, clocks and light
 
     def nearest_body(self, pos):
