@@ -303,6 +303,12 @@ class Craft:
             return self.charge() > 1 and not self.ions_rest
         return any(t.fuel > 1e-6 for t in self.tanks.get(self.fuel_group[i], ()))
 
+    def burn_time(self):
+        """Seconds the main thrusters that can fire now last at full thrust, before any stage is dropped."""
+        running = [i for i, p in enumerate(self.parts) if p.kind == "thruster" and not self.blocked[i]]
+        fuel = sum(t.fuel for g in {self.fuel_group[i] for i in running} for t in self.tanks.get(g, ()))
+        return fuel / sum(self.parts[i].type.thrust / self.parts[i].type.exhaust for i in running) if running else 0.0
+
     def steer_engines(self, dt):
         """Set the throttle of every automatic engine for the push and turn wanted.
         Returns the torque of the reaction wheel."""

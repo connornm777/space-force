@@ -24,6 +24,6 @@
   {"kind": "missile", "x": -2, "y": -1, "rot": 0, "keys": ["3"], "toggle": false, "layout": 4},
   {"kind": "rack", "x": 2, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 4},
   {"kind": "rack", "x": -2, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 4},
-  {"kind": "rcs", "x": 1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false},
-  {"kind": "rcs", "x": -1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false}
+  {"kind": "side", "x": 1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false},
+  {"kind": "side", "x": -1, "y": 1, "rot": 2, "keys": [], "toggle": false, "layout": 4, "manual": false}
 ]
