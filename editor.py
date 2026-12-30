@@ -7,14 +7,12 @@ import pygame
 import levels
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
-from parts import ARMS, DIRS, ENGINES, PART_TYPES, SECTIONS, Design, Part, draw_part
+from parts import DIRS, ENGINES, PART_TYPES, SECTIONS, Design, Part, draw_part
 from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
 
 LEFT, RIGHT = 220, 290
 WAYS = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
 HOME_GRAVITY = 6.0
-SHORT = {"gun": "Gun", "laser": "Laser", "missile": "Missile", "rail": "Rail", "harpoon": "Harpoon",
-         "ammo": "Ammo", "battery": "Battery", "rack": "Missiles", "slugs": "Slugs"}      # names under the weapon pictures
 MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
              "left meta", "right meta", "caps lock"}
 
@@ -371,10 +369,6 @@ class Editor:
             text(surf, self.note, (area.centerx, 16), WARN, 22, "midtop")
         surf.set_clip(None)
 
-    def part_button(self, surf, rect, kind, label=""):
-        return self.buttons.add(surf, rect, label, lambda: (self.set("tool", kind), self.set("selected", [])),
-                                self.tool == kind, align="left")
-
     def draw_left(self, surf):
         h = surf.get_height()
         pygame.draw.rect(surf, PANEL, (0, 0, LEFT, h))
@@ -383,44 +377,38 @@ class Editor:
         y = 40
         self.buttons.add(surf, (12, y, LEFT - 24, 26), "Select (Esc)", lambda: self.set("tool", None),
                          self.tool is None)
-        y += 32
+        y += 31
         for title, kinds in SECTIONS.items():
             text(surf, title, (14, y), DIM, 17)
-            y += 14
+            y += 13
             for kind in kinds:
-                r = self.part_button(surf, (12, y, LEFT - 24, 22), kind, f"       {PART_TYPES[kind].name}")
-                draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 18, self.rot if self.tool == kind else 0))
-                y += 23
-            y += 4
-        text(surf, "Weapons, with their storage below", (14, y), DIM, 17)
-        y += 14
-        wide = (LEFT - 20) // len(ARMS)
-        for n, (weapon, store) in enumerate(ARMS.items()):
-            for row, kind in enumerate((weapon, store)):
-                if kind:
-                    r = self.part_button(surf, (11 + n * wide, y + row * 48, wide - 2, 46), kind)
-                    draw_part(surf, Part(kind, 0, 0), cell_mapper((r.centerx, r.y + 18), 23, self.rot if self.tool == kind else 0))
-                    text(surf, SHORT[kind], (r.centerx, r.bottom - 3), INK, 13, "midbottom")
-        y += 104
+                r = self.buttons.add(surf, (12, y, LEFT - 24, 20), f"       {PART_TYPES[kind].name}",
+                                     lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
+                                     self.tool == kind, align="left")
+                draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
+                y += 21
+            y += 3
+        y += 4
         half = (LEFT - 30) // 2
-        self.buttons.add(surf, (12, y, half, 30), "Rotate (R)", self.rotate)
-        self.buttons.add(surf, (18 + half, y, half, 30), "Mirror (Q)", lambda: self.set("mirror", not self.mirror), self.mirror)
-        y += 36
-        self.buttons.add(surf, (12, y, half, 30), "Undo", self.undo_last)
-        self.buttons.add(surf, (18 + half, y, half, 30), "Stress", lambda: self.set("show_stress", not self.show_stress),
+        self.buttons.add(surf, (12, y, half, 26), "Rotate (R)", self.rotate)
+        self.buttons.add(surf, (18 + half, y, half, 26), "Mirror (Q)", lambda: self.set("mirror", not self.mirror), self.mirror)
+        y += 30
+        self.buttons.add(surf, (12, y, half, 26), "Undo", self.undo_last)
+        self.buttons.add(surf, (18 + half, y, half, 26), "Stress", lambda: self.set("show_stress", not self.show_stress),
                          self.show_stress)
-        y += 44
-        text(surf, "Ships", (14, y), INK, 26)
-        if y + 54 + 32 * len(self.names) > h - 4:
-            text(surf, "wheel scrolls the list", (LEFT - 12, y + 4), DIM, 16, "topright")
-        y += 26
-        self.buttons.add(surf, (12, y, half, 28), "New", self.new)
-        self.buttons.add(surf, (18 + half, y, half, 28), "Save", self.save)
+        y += 34
+        text(surf, "Ships", (14, y + 3), INK, 26)
+        self.buttons.add(surf, (80, y, 60, 26), "New", self.new)
+        self.buttons.add(surf, (LEFT - 72, y, 60, 26), "Save", self.save)
+        y += 2
+        if y + 28 + 28 * len(self.names) > h - 18:
+            h -= 16
+            text(surf, "wheel scrolls the list", (LEFT / 2, h + 12), DIM, 16, "midbottom")
         for name in self.names[self.scroll:]:
-            y += 32
-            if y > h - 30:
+            y += 28
+            if y > h - 26:
                 break
-            self.buttons.add(surf, (12, y, LEFT - 24, 28), name, lambda name=name: self.open(name), name == self.design.name)
+            self.buttons.add(surf, (12, y, LEFT - 24, 26), name, lambda name=name: self.open(name), name == self.design.name)
 
     def draw_right(self, surf):
         w, h = surf.get_size()

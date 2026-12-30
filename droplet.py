@@ -43,7 +43,7 @@ def seek(world, point):
     world.course = Course(point, track.thing if track else None)
 
 
-def steer(craft, world, course, dt):
+def steer(craft, world, course, dt, acceleration=ACCELERATION, top=TOP_SPEED):
     """Speeds up all the way to the point, then brakes and stays where it stops. Returns the new velocity."""
     still, scale = world.still(craft.pos), craft.scale
     course.follow(world)
@@ -51,17 +51,17 @@ def steer(craft, world, course, dt):
         rel = craft.vel - still
         speed = math.hypot(*rel) / scale
         course.resting = speed < ARRIVED
-        return still + rel * max(0.0, 1 - SWERVE * ACCELERATION * dt / max(speed, 1e-6))
+        return still + rel * max(0.0, 1 - SWERVE * acceleration * dt / max(speed, 1e-6))
     way, dist, theirs = world.toward(craft.pos, course.pos, course.vel)
     rel = craft.vel / scale - theirs
     along = float(rel @ way)
     aside = rel - along * way
     drift = math.hypot(*aside)
-    aside = aside * max(0.0, 1 - SWERVE * ACCELERATION * dt / max(drift, 1e-6))
-    if along > 0 and along * drift / (SWERVE * ACCELERATION) > 0.5 * dist:      # it would be past before it is on line
-        along -= SWERVE * ACCELERATION * dt
+    aside = aside * max(0.0, 1 - SWERVE * acceleration * dt / max(drift, 1e-6))
+    if along > 0 and along * drift / (SWERVE * acceleration) > 0.5 * dist:      # it would be past before it is on line
+        along -= SWERVE * acceleration * dt
     else:
-        along = max(along, min(along + ACCELERATION * (SWERVE if along < 0 else 1) * dt, TOP_SPEED))
+        along = max(along, min(along + acceleration * (SWERVE if along < 0 else 1) * dt, top))
     if along * dt >= dist:
         course.passed, course.thing = True, None
     off = math.atan2(way[1], way[0]) - math.pi / 2 - craft.angle

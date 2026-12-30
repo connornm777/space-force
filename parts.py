@@ -26,7 +26,7 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 6                         # saved with every part; the oldest designs have none
+LAYOUT = 7                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
 LEFT_KEYS = "5bgy"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
@@ -35,10 +35,10 @@ NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys befo
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "drive": "strut", "wormhole": "strut", "booster": "thruster"}
 
-# How the hangar sorts the parts. Weapons stand next to each other, each with what holds more for it underneath.
-SECTIONS = {"Engines": ("thruster", "side", "ion"), "Fuel and power": ("tank", "battery", "solar"),
-            "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field")}
-ARMS = {"gun": "ammo", "laser": "battery", "missile": "rack", "rail": "slugs", "harpoon": None}
+# How the hangar sorts the parts.
+SECTIONS = {"Engines": ("thruster", "side", "ion", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
+            "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field"),
+            "Weapons": ("gun", "laser", "missile", "rail", "harpoon"), "Weapon storage": ("ammo", "rack", "slugs")}
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon"}    # fired with the mouse
 
 
@@ -120,7 +120,7 @@ PART_TYPES = {
                      "without burning fuel. Works from anywhere on the ship. When it is full, thrusters have to help.",
                      (150, 130, 200), 1.8, strength=1.5, torque=180.0, spin_room=900.0),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
-                          (70, 74, 84), 0.3, strength=0.6, key="b"),
+                          (70, 74, 84), 0.3, strength=0.6, key="space"),
     "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
@@ -153,6 +153,9 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
+    "warpdrive": PartType("Warp drive (beta)", "Its key wraps the ship in a bubble for 4 seconds. Click where to go and it races there. Uses most of a "
+                          "full battery. Touching anything destroys the ship. The key again bursts the bubble early.",
+                          (70, 170, 215), 1.5, needs_power=True, key="t"),
 }
 
 
@@ -212,7 +215,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"ion": "battery", "laser": "battery", "field": "battery", "gun": "ammo",
+        return {"ion": "battery", "laser": "battery", "field": "battery", "warpdrive": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -315,6 +318,10 @@ class Design:
             move_keys([p for p in parts if p.kind != "rail"], "4")
         if before < 6:                              # R now switches the radar
             move_keys([p for p in parts if p.usable], "r")
+        if before < 7 and not any("space" in p.keys for p in parts):      # separators went from B to Space
+            for p in parts:
+                if p.kind == "separator":
+                    p.keys = ["space" if k == "b" else k for k in p.keys]
         return cls(name, parts)
 
     @staticmethod
@@ -431,6 +438,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "laser":
         box(dark, -0.45, -0.5, 0.45, -0.1)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
+    elif k == "warpdrive":
+        box(dark, -0.5, -0.5, 0.5, 0.5)
+        for y in (-0.38, -0.08, 0.22):              # arrowheads
+            poly(c if y < 0.2 else (200, 240, 255), (-0.36, y - 0.08), (0, y + 0.2), (0.36, y - 0.08), (0.36, y + 0.04), (0, y + 0.32), (-0.36, y + 0.04))
     elif k == "field":
         box(dark, -0.45, -0.5, 0.45, 0.5)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))

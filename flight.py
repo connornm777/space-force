@@ -1,6 +1,7 @@
 """The flight screen: camera, map, instruments and pilot input."""
 import math
 import random
+from types import SimpleNamespace
 
 import numpy as np
 import pygame
@@ -13,6 +14,7 @@ import missiles
 import missions
 import rail
 import sound
+import warp
 import weapons
 from computer import SIDES, Computer
 from fluid import CELL, COLUMNS, ROWS
@@ -26,7 +28,7 @@ DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over p
 PICK_PIXELS = 45    # how close to a target the mouse must be to lead it or lock on
 RADAR_PICK = 14     # the same on the radar, where everything is small
 CLOSEST = 16.0      # pixels per unit when zoomed in all the way
-GOOD = (110, 225, 130)
+GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse, or at that spot on the radar"),
@@ -34,6 +36,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
+        ("T", "warp drive (default key, beta): a bubble for a few seconds, click where to go, touch nothing"),
         ("Mouse wheel", "zoom, out to as far as the radar sees"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
@@ -92,7 +95,8 @@ class Flight:
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
         self.shown_zoom = self.zoom = self.world.zoom
-        self.pressed = 0.0                         # how long the button has been held, when flying the droplet
+        self.pressed = 0.0                         # how long the button has been held, when flying the droplet or in warp
+        self.warping = False
         self.via_radar = False                     # whether the button went down on the radar
         self.map_zoom = self.world.map_zoom
         if self.world.curved:                      # the map shows all of space at once
@@ -131,9 +135,9 @@ class Flight:
             rail.disarm(self.world.player)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (self.over_radar() or not self.map):
             self.via_radar = self.over_radar()
-            if self.world.player and self.world.player.droplet:
+            if self.world.player and (self.world.player.droplet or self.world.warp):
                 self.set_pick_radius()
-                droplet.seek(self.world, self.pointer())
+                self.seek()
                 self.trigger, self.pressed = True, 0.0
             else:
                 self.trigger = True
@@ -178,6 +182,13 @@ class Flight:
             rail.disarm(self.world.player)
             self.speaker.play("click")
 
+    def seek(self):
+        """Send the droplet, or a ship in a warp bubble, to where the mouse is."""
+        if self.world.warp:                        # to the place itself, not into what is there
+            self.world.course = droplet.Course(self.pointer())
+        else:
+            droplet.seek(self.world, self.pointer())
+
     def set_pick_radius(self):
         self.world.pick_radius = RADAR_PICK / self.dial()[2] if self.on_radar() else PICK_PIXELS / self.shown_zoom
 
@@ -190,13 +201,18 @@ class Flight:
         self.set_pick_radius()
         if self.world.course:
             self.pressed += dt
-            if stick - {None, "steady"}:             # flown by hand again
+            if stick - {None, "steady"} and not self.world.warp:             # flown by hand again
                 self.world.course = None
             elif self.trigger and self.pressed > 0.25:        # the button is held: keep after the mouse
-                droplet.seek(self.world, self.pointer())
+                self.seek()
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
+            if self.world.warp:
+                self.computer.mode = self.computer.heading = None
+            elif self.warping:                                # the click that steered it must not fire a weapon now
+                self.trigger = False
+            self.warping = self.world.warp is not None
             push, turn = self.computer.fly(self.world, stick)
             self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None, push)
             self.world.step()
@@ -214,6 +230,8 @@ class Flight:
             self.path_age += 1
             if self.path_age > 8 or self.world.curved:
                 self.path, self.path_age = self.world.predict(craft, 120 if self.world.curved else 205), 0
+            if self.world.warp:
+                self.path, self.path_age = ([], None), 99
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
@@ -279,6 +297,9 @@ class Flight:
             self.draw_floor(surf)
         holes = [b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
                  and self.visible(b.pos, b.radius * 12)]
+        bubble = self.world.warp
+        if bubble and self.world.player:           # it bends light too
+            holes.append(SimpleNamespace(pos=self.world.player.pos, radius=0.8 * (self.world.player.radius + warp.GAP) * bubble.strength()))
         if self.world.fluid:
             self.draw_fluid(surf)
         if not (self.world.curved or self.world.fluid):
@@ -334,6 +355,7 @@ class Flight:
                                    max(1, int(r * (0.6 - age))))
         for m in self.world.missiles:
             self.draw_missile(surf, m)
+        self.draw_warp(surf)
         self.draw_sights(surf)
         course = world.course
         if course and not course.passed:
@@ -571,6 +593,30 @@ class Flight:
                 pygame.draw.lines(surf, color, False, [(x + sx * k * 0.5, y + sy * k), (x + sx * k, y + sy * k),
                                                        (x + sx * k, y + sy * k * 0.5)], 2)
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
+
+    def draw_warp(self, surf):
+        """The bubble, light streaking past it, and what the pilot needs to know."""
+        run, craft, (w, h) = self.world.warp, self.world.player, self.size
+        if run is None or craft is None:
+            return
+        (x, y), r, power = self.px(craft.pos), (craft.radius + warp.GAP) * self.shown_zoom * run.strength(), run.strength()
+        speed = math.hypot(*craft.vel)
+        way = np.array([craft.vel[0], -craft.vel[1]]) / max(speed, 1e-6)
+        side = np.array([-way[1], way[0]])
+        dice, reach, fast = random.Random(3), math.hypot(w, h), min(1.0, speed / warp.TOP_SPEED)
+        for _ in range(int(50 * power * fast)):    # streaks of light, parting around the bubble
+            off, start, pace = dice.uniform(-0.5, 0.5) * reach, dice.random(), dice.uniform(0.6, 1.4)
+            along = (0.5 - (start + pace * self.world.time * 2) % 1) * reach
+            off = math.copysign(math.hypot(off, 1.2 * r * math.exp(-(along / (3 * r + 1)) ** 2)), off)
+            a = np.array([x, y]) + way * along + side * off
+            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * speed * 0.12 * pace)
+        for k in range(4):
+            glow = power * (1 - k / 4)
+            pygame.draw.circle(surf, tuple(int(c * glow) for c in WARP_BLUE), (x, y), max(1, r + 3 * k), 2)
+        text(surf, "In warp. Click where to go" if not self.world.course else "In warp. Touch nothing", (w / 2, 118), WARP_BLUE, 26, "center")
+        text(surf, f"{max(0.0, run.left):.1f}", (w / 2, 150), WARP_BLUE, 44, "center")
+        if run.danger:
+            text(surf, f"{run.danger[0].removeprefix('an ').removeprefix('a ').upper()} AHEAD", (w / 2, 186), BAD, 40, "center")
 
     def draw_hook(self, surf, hook):
         """The chain, and once it holds something, which way that would fly if let go now."""

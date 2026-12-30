@@ -87,6 +87,8 @@ def make_effects(rng):
         "rock-small": 0.6 * fade(n(0.4, 250, 3000), 0.08),
         "rock-big": 0.7 * fade(n(1.0, 60, 1400), 0.25) + 0.25 * fade(tone(1.0, 80, 40), 0.3),
         "boom": 0.75 * fade(n(1.6, 40, 1100), 0.4) + 0.3 * fade(tone(1.6, 95, 32), 0.45),
+        "warp-go": 0.6 * fade(tone(1.8, 45, 420), 0.9, 0.02) + 0.45 * fade(n(1.8, 60, 3500), 0.5),
+        "warp-end": 0.5 * fade(tone(1.2, 380, 40), 0.5, 0.01) + 0.4 * fade(n(1.2, 40, 900), 0.35),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
         "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
@@ -120,6 +122,7 @@ def make_loops(rng):
         "ion": 0.14 * (sine(220) + 0.6 * sine(331) + 0.3 * sine(662)) * (0.85 + 0.15 * slow(26)),
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
+        "warp": 0.22 * (sine(61.75) + 0.7 * sine(123.25) + 0.35 * sine(247)) * (0.8 + 0.2 * slow(40)) + 0.18 * n(4, 60, 1200),
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
@@ -256,6 +259,8 @@ def flight_loops(world, ear):
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if any(h.holding and h.part.on for h in world.hooks):
         loops["winch"] = 0.7
+    if world.warp:
+        loops["warp"] = world.warp.strength()
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)
