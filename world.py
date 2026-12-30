@@ -299,7 +299,7 @@ class World:
         fired = []
         if any(p.kind == "warpdrive" and key in p.keys for p in craft.parts):
             warp.switch(self)
-        if self.warp:                      # nothing else works in there
+        if self.warp and not self.warp.warming:      # nothing else works in there
             return
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
@@ -321,7 +321,9 @@ class World:
         if self.player is None:
             return
         if self.warp:
-            keys, turn, fire, push = (), None, None, None
+            fire = None                    # clicks steer the bubble, also while it warms up
+            if not self.warp.warming:
+                keys, turn, push = (), None, None
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
@@ -378,7 +380,9 @@ class World:
         if self.player is None:
             self.warp = None
         for craft in list(self.crafts):
-            if craft is self.player and self.warp:
+            if craft is self.player and self.warp and self.warp.warming:
+                self.warp.warm(self, craft, dt)
+            if craft is self.player and self.warp and not self.warp.warming:
                 craft.recharge(sum(p.type.solar for p in craft.parts) * dt)
                 self.warp.move(self, craft, dt)
                 continue

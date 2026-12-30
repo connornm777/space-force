@@ -117,10 +117,14 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
 
-**Warp drive (beta).** `T` wraps the ship in a bubble for 4 seconds. Click a place, in the main view or on the radar, and the ship races
-through it at up to 700, then brakes. Hold the click to follow the mouse. Engines and weapons rest meanwhile, and `T` again bursts the
-bubble early. Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Afterwards you have the speed
-you had before. It costs 150 battery charge, and a full battery holds 200. It does not work in hyperbolic space. The starter ship `voyager` has one.
+**Warp drive (beta).** `T` starts it. It warms up for 2.5 seconds while you still fly as usual, then wraps the ship in a bubble for 4 seconds.
+Click a place, in the main view or on the radar, also while it warms up, and the ship races there at up to 700. Close places are approached
+more slowly. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
+place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click
+close by to slow down first. Compact, well braced ships with the drive in the middle turn hardest, and the hangar shows the limit.
+Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Engines and weapons rest in the bubble. `T` again calls it off.
+Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. It does not work in
+hyperbolic space. The starter ship `voyager` has one.
 
 **Harpoon.** Select it, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
