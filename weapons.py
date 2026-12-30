@@ -12,6 +12,10 @@ HOSTILE_GUN = 1.2                          # hostile guns take this much longer 
 BULLET_SPEED, BULLET_LIFE = 220.0, 12.0
 BULLET_MASS = GUN_KICK / BULLET_SPEED
 BULLET_DAMAGE = 0.14                       # share of an ordinary part destroyed by a hit at BULLET_SPEED, see force_of
+PLASMA_SPEED, PLASMA_LIFE, PLASMA_SIZE = 110.0, 8.0, 0.8       # half as fast as bullets, and wide
+PLASMA_DELAY, PLASMA_COST = 1.2, 15.0      # seconds between bolts, battery charge for each
+PLASMA_MASS, PLASMA_DAMAGE, PLASMA_CHIP = 0.05, 0.45, 25.0     # damage to every part and every asteroid on the way
+PLASMA_COOLING = 0.85                      # share of its heat it keeps after each part it burns
 MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
 
@@ -24,14 +28,31 @@ FIELD_DEPTH = 14.0                         # thickness of the force field, start
 FIELD_POWER = 8.0                          # battery use per second
 # A bullet has to climb this much of its own energy to get in. One aimed at the middle manages it,
 # slowed down; one that would pass further out than about a third of the ship's radius is turned away.
-FIELD_BULLET_SHARE = 0.88
+FIELD_BULLET_SHARE = 0.93
+FIELD_PLASMA_SHARE = 0.4                   # the same for plasma, which is harder to stop
 FIELD_FORCE = 800.0                        # push on asteroids and ships
+FIELD_DRAG = 63.0                          # rail gun slugs lose a fifth of their speed on the way in: 14 / 63 of it, compounding
+FIELD_BLAST = 0.7                          # share of an explosion that gets through
 
 
 class Bullet:
+    speed, mass, damage, chip, size = BULLET_SPEED, BULLET_MASS, BULLET_DAMAGE, BULLET_CHIP, 0.1
+    field_share, touched = FIELD_BULLET_SHARE, None
+
     def __init__(self, pos, vel, hostile):
         self.pos, self.vel, self.hostile = pos, vel, hostile
         self.life = BULLET_LIFE
+
+
+class Plasma(Bullet):
+    """A bolt that nothing but the ground stops. It burns each thing on its way once."""
+    speed, mass, damage, chip, size = PLASMA_SPEED, PLASMA_MASS, PLASMA_DAMAGE, PLASMA_CHIP, PLASMA_SIZE
+    field_share = FIELD_PLASMA_SHARE
+
+    def __init__(self, pos, vel, hostile):
+        super().__init__(pos, vel, hostile)
+        self.heat = 1.0
+        self.life, self.touched = PLASMA_LIFE, set()       # the parts, asteroids and missiles it has burnt
 
 
 def closest(rel, path):
@@ -41,10 +62,10 @@ def closest(rel, path):
     return np.sqrt(((rel - t[..., None] * path) ** 2).sum(-1)), t
 
 
-def force_of(world, vel, target_vel, pos):
+def force_of(world, vel, target_vel, pos, speed=BULLET_SPEED):
     """How hard a bullet hits compared with a usual shot. It goes with its energy as seen from the target, so running
     away from a shot softens it and flying into one makes it worse."""
-    return ((vel - target_vel) ** 2).sum() / (BULLET_SPEED * world.scale(pos)) ** 2
+    return ((vel - target_vel) ** 2).sum() / (speed * world.scale(pos)) ** 2
 
 
 def may_hit(craft, world, hostile):
@@ -61,11 +82,22 @@ def fire(world, dt):
             p.cooldown -= dt
             if p.cooldown > 0:
                 continue
-            if p.kind != "gun" or craft.aim is None or not p.on:
+            if p.kind not in ("gun", "plasma") or craft.aim is None or not p.on:
                 continue
             here = craft.world_parts()[i]
-            aim = gun_aim(world, craft, here) - here
+            aim = gun_aim(world, craft, here, PLASMA_SPEED if p.kind == "plasma" else BULLET_SPEED) - here
             aim = aim / max(math.hypot(*aim), 1e-6)
+            if p.kind == "plasma":
+                p.cooldown = PLASMA_DELAY
+                if craft.charge() < PLASMA_COST:
+                    world.noise("empty", here)
+                    continue
+                craft.draw_power(PLASMA_COST)
+                world.noise("plasma", here)
+                world.bullets.append(Plasma(here + aim * craft.scale, craft.velocity_at(here) + aim * PLASMA_SPEED * craft.scale,
+                                            craft is not world.player))
+                craft.hit(i, -aim * PLASMA_MASS * PLASMA_SPEED * craft.scale)
+                continue
             p.cooldown = GUN_DELAY * (1 if craft is world.player else HOSTILE_GUN)
             if not craft.use_ammo(1):
                 world.noise("empty", here)
@@ -89,7 +121,7 @@ def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
     Returns a point to aim at, or None if no bullet lasts long enough.
     """
     if world.own_aim:
-        return world.intercept(start, vel, thing) if bullet_speed == BULLET_SPEED else None
+        return world.intercept(start, vel, thing, bullet_speed) if bullet_speed in (BULLET_SPEED, PLASMA_SPEED) else None
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0
     straight = vel + aim / max(math.hypot(*aim), 1e-6) * bullet_speed
@@ -201,19 +233,28 @@ def move_bullets(world, dt):
         rel = np.array([a.pos for a in rocks]) - pos[:, None]
         path = (vel[:, None] - np.array([a.vel for a in rocks])) * dt
         near, when = closest(rel, path)
-        for k, m in np.argwhere(near < np.array([a.radius for a in rocks])):
-            if k not in spent and rocks[m] in world.asteroids:
-                spent.add(k)
+        wide = np.array([0.0 if b.touched is None else b.size * world.scale(b.pos) for b in world.bullets])
+        for k, m in np.argwhere(near < np.array([a.radius for a in rocks]) + wide[:, None]):
+            b = world.bullets[k]
+            if k not in spent and rocks[m] in world.asteroids and not (b.touched and rocks[m] in b.touched):
+                if b.touched is None:
+                    spent.add(k)
                 world.burst(pos[k] + vel[k] * dt * when[k, m], rocks[m].vel, 4)
                 world.noise("hit", rocks[m].pos)
-                world.wear_down(rocks[m], BULLET_CHIP * force_of(world, vel[k], rocks[m].vel, pos[k]), vel[k], scores=not world.bullets[k].hostile)
+                pieces = world.wear_down(rocks[m], b.chip * force_of(world, vel[k], rocks[m].vel, pos[k], b.speed), vel[k], scores=not b.hostile)
+                if b.touched is not None:
+                    b.touched.update([rocks[m], *pieces])
     for m in world.missiles:
         if m.age > MISSILE_SAFE:
             near, _ = closest(m.pos - pos, (vel - m.vel) * dt)
             for k in np.flatnonzero(near < MISSILE_SIZE * world.scale(m.pos)):
-                if k not in spent and not (world.bullets[k].hostile and m.hostile):
-                    spent.add(k)
-                    m.health -= BULLET_DAMAGE * force_of(world, vel[k], m.vel, m.pos)
+                b = world.bullets[k]
+                if k not in spent and not (b.hostile and m.hostile) and not (b.touched and m in b.touched):
+                    if b.touched is None:
+                        spent.add(k)
+                    else:
+                        b.touched.add(m)
+                    m.health -= b.damage * force_of(world, vel[k], m.vel, m.pos, b.speed)
     for craft in list(world.crafts):
         close = np.sqrt(((craft.pos - pos) ** 2).sum(-1)) < craft.radius + 8
         for k in np.flatnonzero(close):
@@ -221,8 +262,10 @@ def move_bullets(world, dt):
             if k in spent or craft not in world.crafts or not may_hit(craft, world, b.hostile):
                 continue
             near, t = closest(craft.world_parts() - b.pos, (b.vel - craft.vel) * dt)
-            touched = np.flatnonzero(near < (PART_RADIUS + 0.1) * craft.scale)
-            if len(touched):
+            touched = np.flatnonzero(near < (PART_RADIUS + b.size) * craft.scale)
+            if b.touched is not None:
+                burn(world, b, craft, [craft.parts[i] for i in touched if craft.parts[i] not in b.touched])
+            elif len(touched):
                 spent.add(k)
                 i = int(touched[t[touched].argmin()])
                 craft.hit(i, (b.vel - craft.vel) * BULLET_MASS)
@@ -237,6 +280,22 @@ def move_bullets(world, dt):
         if k not in spent and b.life > 0 and math.hypot(*(b.pos - body.pos)) > body.radius:
             alive.append(b)
     world.bullets = alive
+
+
+def burn(world, bolt, craft, parts):
+    """Plasma goes through all of these parts of a ship."""
+    if not parts:
+        return
+    bolt.touched.update(parts)
+    amount = bolt.damage * bolt.heat * force_of(world, bolt.vel, craft.vel, bolt.pos, bolt.speed)
+    bolt.heat *= PLASMA_COOLING ** len(parts)
+    world.noise("sizzle", bolt.pos)
+    for part in parts:                              # the ship may come apart as we go
+        now = next((c for c in world.crafts if part in c.parts), None)
+        if now:
+            i = now.parts.index(part)
+            world.burst(now.world_parts()[i], now.vel, 2)
+            world.hurt(now, i, amount)
 
 
 def run_fields(world, dt):
@@ -256,11 +315,15 @@ def run_fields(world, dt):
         craft.field_hits = []
         for b in world.bullets:
             if may_hit(craft, world, b.hostile):   # a ship's own shots pass freely
-                kick = push_out(craft, b, 0.0, FIELD_BULLET_SHARE * BULLET_SPEED ** 2 / 2 / FIELD_DEPTH, dt)
-                craft.vel = craft.vel - kick * BULLET_MASS / craft.mass
+                kick = push_out(craft, b, 0.0, b.field_share * b.speed ** 2 / 2 / FIELD_DEPTH, dt)
+                craft.vel = craft.vel - kick * b.mass / craft.mass
         for thing in world.asteroids + world.crafts + world.slugs:
             if thing is not craft and getattr(thing, "shooter", None) is not craft.command:
                 kick = push_out(craft, thing, thing.radius, FIELD_FORCE / thing.mass, dt)
+                if kick.any() and thing in world.slugs:
+                    rel = thing.vel - craft.vel
+                    slowed = -rel * (1 - math.exp(-math.hypot(*rel) / craft.scale * dt / FIELD_DRAG))
+                    thing.vel, kick = thing.vel + slowed, kick + slowed
                 craft.vel = craft.vel - kick * thing.mass / craft.mass
 
 

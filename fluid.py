@@ -226,7 +226,7 @@ class Fluid(World):
             vel = np.array([b.vel for b in self.bullets])
             pos = np.array([b.pos for b in self.bullets])
             change = SHOT_DRAG * dt * (self.flow(pos) - vel)
-            self.shove(pos, -change * 40 * weapons.BULLET_MASS)      # far more than their real wake, so that it shows
+            self.shove(pos, -change * 40 * np.array([[b.mass] for b in self.bullets]))      # far more than their real wake, so that it shows
             for b, c in zip(self.bullets, change):
                 b.vel = b.vel + c
         weapons.move_bullets(self, dt)
@@ -262,7 +262,7 @@ class Fluid(World):
         pull = slow * (self.current(pos) - vel) - sinks * body.mu / r ** 3 * pos
         return pull, np.ones(len(pos)), r[:, 0] < body.radius
 
-    def intercept(self, start, vel, thing):
+    def intercept(self, start, vel, thing, speed=weapons.BULLET_SPEED):
         """See weapons.intercept. Here bullets slow down on the way."""
         from radar import Contact
         ghost, step, t, before = Contact(thing), 0.1, 0.0, None
@@ -270,7 +270,7 @@ class Fluid(World):
             self.coast(ghost, step)
             t += step
             shot = (ghost.pos - start) * SHOT_DRAG / (1 - math.exp(-SHOT_DRAG * t)) - vel
-            spare = math.hypot(*shot) - weapons.BULLET_SPEED
+            spare = math.hypot(*shot) - speed
             if spare <= 0:
                 if before:
                     shot = before[0] + (shot - before[0]) * before[1] / (before[1] - spare)
