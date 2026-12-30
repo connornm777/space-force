@@ -12,6 +12,7 @@ import numpy as np
 import pygame
 
 import parts
+import warp
 
 RATE = 44100
 HEARING = 60.0             # distance at which a sound has dropped to half
@@ -254,7 +255,7 @@ def flight_loops(world, ear):
     if world.player:
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if world.warp:
-        loops["warp"] = 0.7 * world.warp.charge if world.warp.phase == "warming" else 1.0
+        loops["warp"] = 1 - 0.7 * world.warp.left / (warp.FORMING + warp.OPEN_TIME)
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

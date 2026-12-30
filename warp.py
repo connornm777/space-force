@@ -1,158 +1,142 @@
-"""The warp drive (beta): folds space so that a ship here comes out there, passing nothing in between.
+"""The warp drive (beta): opens a wormhole that the ship has to fly through.
 
-The pilot picks a destination and the drive warms up. Then a circle opens around the destination. It
-wanders and closes, and the pilot has to click as near to its middle as possible before it is gone.
-The further out the click, the harder the jump pulls at the ship, however long the jump is. Outside
-the circle nothing happens. Afterwards the ship has the velocity it had before.
+The pilot picks the far end, on the radar or the map, and then the near end, close to the ship. The near
+end drifts along with the ship, so it only takes a short burn to reach it. Whoever flies into it comes out of the
+far end with the velocity they had. But the wormhole is tied to the drive that made it: if the ship is not
+through when it closes, it takes the ship with it. There is no calling it off.
 """
 import math
 
 import numpy as np
 
-WARM_UP, POWER = 2.0, 35.0           # seconds, and battery use per second meanwhile
-AIM_TIME = 5.0                       # how long the circle stays open
-CLOSED = 0.35                        # its size at the end, as a share of its first size
-JUMP_TIME = 1.4                      # the ship changes place halfway through
-SHORTEST = 100.0                     # no jumps over less than this
-CLEAR = 5.0                          # room needed between the destination and the ground
-EASIEST, MISS_STRAIN = 0.05, 2.2     # strain of a perfect click, and what is added at the rim of the full circle
-
-
-def strain_at(miss):
-    """How hard the jump pulls on the ship. miss: distance from the middle, 1 at the rim of the full circle."""
-    return EASIEST + MISS_STRAIN * miss ** 2
-
-
-def safe_miss(load):
-    """How far out a click may be before a weld snaps, if strain 1 loads the worst weld this much."""
-    return math.sqrt(max(0.0, 0.95 / max(load, 1e-6) - EASIEST) / MISS_STRAIN)
+POWER = 50.0                         # battery charge it takes to open one
+FORMING, OPEN_TIME = 1.0, 15.0       # seconds until it can be entered, and then until it collapses
+SHORTEST = 100.0                     # least distance from the ship to the far end
+REACH = 120.0                        # how far from the ship the near end can be put
+MOUTH, ROOM = 9.0, 3.0               # its radius, and the least room it leaves around the ship
+CLEAR = 5.0                          # gap needed to the ground at both ends, and to the ship at the near one
+SLOW = 8.0                           # a ship slower than this is standing or hovering, so the near end stays put
+FLING = 14.0                         # speed at which the pieces of a destroyed ship fly apart
 
 
 def drive(craft):
     return craft and next((p for p in craft.parts if p.kind == "warp"), None)
 
 
-class Warp:
-    """One jump, from picking the destination until it is over."""
+def mouth_radius(craft):
+    return max(MOUTH, craft.radius + ROOM)
 
-    def __init__(self, origin, goal):
-        self.origin, self.goal = np.array(origin, float), np.array(goal, float)
-        self.phase = "warming"       # then "aim" while the circle is open, and "jump"
-        self.charge, self.age, self.miss = 0.0, 0.0, 0.0      # age: seconds in this phase
-        self.hopped = False          # the ship is at the other end
+
+class Wormhole:
+    def __init__(self, craft, near, far):
+        self.pos, self.vel = np.array(near, float), craft.vel.copy()       # the near end
+        self.far = np.array(far, float)
+        self.radius = mouth_radius(craft)
+        self.fixed = craft.landed or math.hypot(*craft.vel) < SLOW
+        self.age = 0.0
 
     @property
-    def jumping(self):
-        return self.phase == "jump"
+    def open(self):
+        return self.age >= FORMING
+
+    @property
+    def left(self):
+        """Seconds until it collapses."""
+        return max(0.0, FORMING + OPEN_TIME - self.age)
 
     def size(self):
-        """The circle's radius now, as a share of its first one."""
-        return 1 - (1 - CLOSED) * min(1.0, self.age / AIM_TIME) if self.phase == "aim" else 1.0
-
-    def drift(self):
-        """Where the circle's middle is, from the destination, in first radii. It speeds up."""
-        if self.phase != "aim":
-            return np.zeros(2)
-        t = self.age * (1 + 0.12 * self.age)
-        return min(1.0, self.age) * np.array([0.75 * math.sin(1.7 * t), 0.75 * math.sin(2.3 * t + 0.8 * min(1.0, self.age))])
-
-    def bending(self):
-        """How strongly space is bent around both ends, from 0 to 1."""
-        if self.phase == "warming":
-            return 0.35 * self.charge
-        if self.phase == "aim":
-            return 0.35 + 0.15 * self.age / AIM_TIME + 0.03 * math.sin(9 * self.age)
-        t = self.age / JUMP_TIME
-        return 0.5 + 0.5 * (2 * t) ** 2 if t < 0.5 else max(0.0, 2 - 2 * t) ** 1.5
+        """Radius as drawn: it grows, then shivers more and more towards the end."""
+        fear = 1 - self.left / OPEN_TIME
+        return self.radius * min(1.0, self.age / FORMING) * (1 + 0.08 * max(0.0, fear) ** 2 * math.sin(self.age * 30))
 
 
-def start(world, goal):
+def problem(world):
+    """Why no wormhole can be opened now, or None."""
     craft = world.player
-    if craft is None or world.warp:
-        return
-    inside = next((b for b in world.bodies if math.hypot(*(goal - b.pos)) < b.radius + craft.radius + CLEAR), None)
-    problem = "The warp drive does not work in curved space" if world.curved else \
-        "The warp drive needs a battery" if not craft.batteries else \
-        "Too close for a warp jump" if math.hypot(*(goal - craft.pos)) < SHORTEST else \
-        f"You cannot warp into {inside.name}" if inside else None
-    if problem:
-        world.events.append(problem)
-        world.noise("deny", craft.pos)
-        return
-    world.warp = Warp(craft.pos, goal)
+    if world.warp:
+        return "There is already a wormhole. Fly through it"
+    if world.curved:
+        return "The warp drive does not work in curved space"
+    if not craft.batteries:
+        return "The warp drive needs a battery"
+    if craft.charge() < POWER:
+        return f"A wormhole takes {POWER:.0f} battery charge, you have {craft.charge():.0f}"
 
 
-def click(world, spot):
-    """A click while the circle is open. spot: where, from the destination, in first radii of the circle."""
-    warp = world.warp
-    if warp is None or warp.phase != "aim":
-        return
-    miss = math.hypot(*(spot - warp.drift()))
-    if miss > warp.size():
-        fail(world, "Missed the circle, no jump")
-        return
-    warp.phase, warp.age, warp.miss = "jump", 0.0, miss
-    world.noise("warp-go", world.player.pos)
+def in_ground(world, place, radius):
+    return next((f"Too close to {b.name}" for b in world.bodies
+                 if math.hypot(*(place - b.pos)) < b.radius + radius + CLEAR), None)
 
 
-def fail(world, why):
-    end(world)
-    world.events.append(why)
-    world.noise("deny", world.player.pos)
+def bad_exit(world, place):
+    """Why the far end cannot be there, or None."""
+    craft = world.player
+    if math.hypot(*(place - craft.pos)) < SHORTEST:
+        return "Too close, pick an exit further away"
+    return in_ground(world, place, mouth_radius(craft))
 
 
-def stop(world):
-    """Call it off. Once the jump itself has begun it is too late for that."""
-    if world.warp and world.player and not world.warp.jumping:
-        end(world)
-        world.events.append("Warp cancelled")
+def bad_entrance(world, place):
+    craft = world.player
+    gap = math.hypot(*(place - craft.pos))
+    if gap < craft.radius + mouth_radius(craft) + CLEAR:
+        return "Too close to the ship"
+    if gap > REACH:
+        return "Too far, put the entrance near the ship"
+    return in_ground(world, place, mouth_radius(craft))
 
 
-def end(world):
-    world.warp = None
-    if world.player:
-        world.player.strain = None
+def start(world, near, far):
+    """Open a wormhole. Returns whether that worked."""
+    why = problem(world) or bad_exit(world, far) or bad_entrance(world, near)
+    if why:
+        world.events.append(why)
+        world.noise("deny", world.player.pos)
+        return False
+    world.player.draw_power(POWER)
+    world.warp = Wormhole(world.player, near, far)
+    world.noise("warp-go", near)
+    return True
 
 
 def update(world, dt):
-    warp, craft = world.warp, world.player
-    if warp is None:
+    hole, craft = world.warp, world.player
+    if hole is None:
         return
     if craft is None:
-        end(world)
+        world.warp = None
         return
-    if not warp.jumping and drive(craft) is None:      # a jump that has begun carries on without it
-        fail(world, "Warp drive lost")
-        return
-    warp.age += dt
-    if not warp.hopped:
-        warp.origin = craft.pos
-    way = warp.goal - warp.origin
-    way = way / max(math.hypot(*way), 1e-6)
-    if warp.phase == "warming":
-        warp.charge += craft.draw_power(POWER * dt) * dt / WARM_UP
-        if warp.charge >= 1:
-            warp.phase, warp.age = "aim", 0.0
-            world.noise("ping", craft.pos)
-    elif warp.phase == "aim":
-        if warp.age >= AIM_TIME:
-            fail(world, "Too late, the circle closed")
-    else:
-        craft.strain = way, strain_at(warp.miss) * math.sin(math.pi * min(1.0, warp.age / JUMP_TIME))
-        if not warp.hopped and warp.age >= JUMP_TIME / 2:
-            hop(world, craft)
-        if warp.age >= JUMP_TIME:
-            end(world)
-            world.events.append(f"Arrived, {warp.miss * 100:.0f}% off centre")
+    hole.age += dt
+    if not hole.fixed:
+        world.coast(hole, dt)
+        hole.fixed = in_ground(world, hole.pos, hole.radius) is not None      # it does not sink into a planet
+    if hole.open and math.hypot(*(craft.pos - hole.pos)) < hole.radius:
+        world.warp = None
+        come_out(world, craft, hole.far)
+    elif not hole.left:
+        world.warp = None
+        collapse(world, craft)
 
 
-def hop(world, craft):
+def come_out(world, craft, place):
     """The ship changes place. Loose things already there are pushed aside."""
-    warp = world.warp
-    warp.hopped, craft.pos, craft.landed = True, warp.goal.copy(), False
+    craft.pos, craft.landed = place.copy(), False
     for thing in [*world.asteroids, *(c for c in world.crafts if c is not craft)]:
         rel = thing.pos - craft.pos
         gap, room = math.hypot(*rel), thing.radius + craft.radius + 1
         if gap < room:
             thing.pos = craft.pos + (rel / gap if gap > 1e-6 else np.array([1.0, 0.0])) * room
+    world.targeting = None
     world.noise("warp-out", craft.pos)
+    world.events.append("Through the wormhole")
+
+
+def collapse(world, craft):
+    """Every weld goes at once, and the command module with them."""
+    middle = craft.pos
+    world.events.append("The wormhole collapsed and tore your ship apart")
+    world.noise("warp-out", middle)
+    world.blasts.append([middle, 0.0])
+    for piece in world.break_up(craft, [craft.parts.index(craft.command)], range(len(craft.joints))):
+        out = piece.pos - middle
+        piece.vel = piece.vel + out / max(math.hypot(*out), 1e-6) * FLING

@@ -132,7 +132,7 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
-        self.warp = None           # warp jump in progress, see warp.py
+        self.warp = None           # the wormhole that is open, see warp.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -295,9 +295,6 @@ class World:
         mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
-        if self.warp and self.warp.jumping:          # nothing answers in the middle of a jump
-            keys, turn, fire, push = (), None, None, (0.0, 0.0)
-            rail.disarm(self.player)
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
