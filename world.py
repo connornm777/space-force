@@ -91,6 +91,8 @@ def make_bodies(start):
 
 
 class Asteroid:
+    whale = None               # whose body it is part of, see whale.py
+
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
         self.size = radius     # its real radius; the other one is as drawn, see hyperbolic.py
@@ -127,6 +129,9 @@ class World:
     look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
     appear_at = hostiles.APPEAR_AT
+    hostile_kinds = ("raider", "raider", "gunboat")
+    most_hostiles, hostile_every = hostiles.MOST, hostiles.WAIT
+    most_asteroids = ASTEROID_MAX
 
     def __init__(self, parts, start="pad"):
         """`start` is the key of a level or a Mission. Use levels.make_world, which picks the right kind of world."""
@@ -138,7 +143,9 @@ class World:
         self.course = None         # where the droplet or a warp bubble is flying, see droplet.py
         self.warp = None           # the warp bubble around the player's ship, see warp.py
         self.hooks = []            # harpoons in flight or holding something
-        self.tractor = None        # the tractor beam, while it has hold of something
+        self.tractor = None        # the player's tractor beam, while it has hold of something
+        self.threw = False         # it has just thrown something and the button is still down
+        self.whale = None          # see whale.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -405,6 +412,8 @@ class World:
                     self.events.append(f"Lost {len(crushed)} part(s)" if len(crushed) else "A weld snapped!")
                 self.break_up(craft, crushed, broken)
         self.move_asteroids(dt)
+        if self.whale:
+            self.whale.update(self, dt)
         weapons.fire(self, dt)
         rail.fire(self, dt)
         weapons.run_fields(self, dt)
@@ -491,6 +500,9 @@ class World:
 
     def shatter(self, a, push, scores=True):
         """Break an asteroid. Returns the pieces."""
+        if a.whale:
+            a.whale.wound(self, 100.0)
+            return []
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
         self.noise("rock-big" if a.size > 3 else "rock-small", a.pos)
@@ -506,6 +518,9 @@ class World:
 
     def wear_down(self, a, amount, push, scores=True):
         """Damage an asteroid. It splits once the total reaches its toughness. Returns the pieces."""
+        if a.whale:
+            a.whale.wound(self, amount)
+            return []
         a.damage += amount / a.toughness
         if a.damage >= 1:
             return self.shatter(a, push, scores)
@@ -600,7 +615,7 @@ class World:
         if r < body.radius + 200 and not fresh:
             return
         belt = body.belt and body.belt[0] < r < body.belt[1]
-        if len(self.asteroids) >= (ASTEROID_MAX if belt else ASTEROID_MAX // 4):
+        if len(self.asteroids) >= (self.most_asteroids if belt else self.most_asteroids // 4):
             return
         a = random.uniform(0, 2 * math.pi)
         far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
@@ -623,6 +638,8 @@ class World:
         for c in solid:
             for a in list(self.asteroids):
                 gap = a.pos - c.pos
+                if a.whale and a.whale.saddle and c is self.player:
+                    continue                       # it sits on the whale
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:
                     continue
                 centres = c.world_parts()

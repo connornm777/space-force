@@ -40,7 +40,7 @@ python main.py
 | Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Holds 2 slugs. |
 | Slug store | Holds 10 more slugs, shared by every rail gun on the ship. |
 | Harpoon | Hooks asteroids, ships and planets on a chain, to pull, fling and swing. |
-| Tractor beam | Pulls asteroids, ships and wrecks in, or holds them in place. Uses the battery. |
+| Tractor beam | Pulls asteroids, ships and wrecks in, holds them and throws them. Uses the battery. |
 | Ammo store | 1000 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Plasma cannon | Slow, wide bolts that go right through ships and burn every part on the way. Uses the battery. |
@@ -127,7 +127,9 @@ Hooked to a planet, you swing around that spot, and winding in lets you down to 
 Other weapons can be used while the chain holds. The starter ship `whaler` has a harpoon, tractor beams and a gyroscope.
 
 **Tractor beam.** Select it, then hold the click on an asteroid, ship or wreck up to 200 away to pull it in. It stops just
-short of the ship. Right click holds the thing in place beside you, also after you select another weapon, until you right click again.
+short of the ship. Let go and the beam keeps holding it beside you, also after you select another weapon. Click somewhere
+else to throw it there. If the ship is in the way it swings around first, and a throw at an enemy ship leads it. Right click
+lets go gently, or holds a thing where it is when the beam is empty.
 It pushes the ship as hard as the catch, so a big rock moves you more. Each beam uses 12 charge a second to pull and 6 to
 hold, and several on one ship add up. It cannot grip planets or anything bolted to one.
 
@@ -142,13 +144,20 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are ten, from landing on
+**Missions.** They are in the level menu. There are twelve, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
 
 **Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
 mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
 ship can lift off from the chosen level. Climb a little, then lean over: speed along the ground is what counts.
+
+**They came from space.** Flying saucers come in three waves. They ignore inertia, fire short bursts, and use tractor
+beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
+
+**Whale rider.** A space whale circles, then charges and swallows what it catches. Get out of the way of its mouth, harpoon
+it, wind yourself in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too.
+Both levels can also be flown freely.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
@@ -207,6 +216,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
+| `saucers.py`, `whale.py` | The flying saucers, and the space whale |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |

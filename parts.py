@@ -151,8 +151,8 @@ PART_TYPES = {
     "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid, a ship or a planet, hold the click to wind in "
                         "the chain, right click to let go. Swing the catch around and fling it.",
                         (150, 150, 120), 1.2, strength=2.5, crush=3000, key="5"),
-    "tractor": PartType("Tractor beam", "Its key selects it. Hold the click on an asteroid, ship or wreck to pull it in. Right click holds it in "
-                        "place, right click again lets go. Runs on the battery.",
+    "tractor": PartType("Tractor beam", "Its key selects it. Hold the click on an asteroid, ship or wreck to pull it in. It then stays held. "
+                        "Click elsewhere to throw it there, right click to let go. Runs on the battery.",
                         (80, 150, 200), 1.0, strength=1.5, needs_power=True, key="6"),
     "plasma": PartType("Plasma cannon", "Its key selects it, then click to fire at the mouse. A slow, wide bolt that goes right through ships and "
                        "burns every part on its way. Runs on the battery.",
@@ -193,6 +193,7 @@ class Part:
     warned: bool = False   # the pilot was told that there are no slugs
     squash: float = 0.0    # how far a shock absorber is pressed in, up to 1
     droplet: bool = False  # the hidden ship, see droplet.py
+    saucer: object = None  # the pilot of a flying saucer, on its command module, see saucers.py
     footing: bool = False  # bolted to the ground, see fort.py
 
     def __post_init__(self):
