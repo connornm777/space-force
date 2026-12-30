@@ -5,6 +5,8 @@ import random
 
 import numpy as np
 
+import saucers
+
 from craft import Craft
 from parts import ENEMY_DIR, Design
 from weapons import BULLET_SPEED
@@ -34,9 +36,12 @@ def spawn(world, name=None, pos=None, vel=None):
     body = world.nearest_body(pos)
     if world.altitude(pos, body) < (3 * body.radius if body.hole else 0) + 2 * world.low_height:
         return None
-    parts = Design.load(name or random.choice(["raider", "raider", "gunboat"]), ENEMY_DIR).flight_parts()
+    name = name or random.choice(world.hostile_kinds)
+    parts = Design.load(name, ENEMY_DIR).flight_parts()
     craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel * world.scale(pos) if vel is None else vel)
     craft.scale = world.scale(pos)
+    if name == "saucer":
+        craft.command.saucer, craft.angle = saucers.Pilot(), 0.0
     world.crafts.append(craft)
     return craft
 
@@ -50,13 +55,16 @@ def update(world, dt):
     world.hostile_wait -= dt
     body = world.nearest_body(target.pos)
     high = world.altitude(target.pos, body) > world.clear_height
-    if world.hostile_wait <= 0 and high and len(enemies(world)) < MOST:
+    if world.hostile_wait <= 0 and high and len(enemies(world)) < world.most_hostiles:
         if spawn(world):
-            world.hostile_wait = WAIT
+            world.hostile_wait = world.hostile_every
     for c in enemies(world):
         if c.anchor is None and not (world.boss and c.command is world.boss.core):      # it looks after itself
             if any(p.weapon or p.type.thrust for p in c.parts):
-                steer(world, c, target)
+                if c.command.saucer:
+                    saucers.steer(world, c, target, dt)
+                else:
+                    steer(world, c, target)
             else:
                 give_up(world, c)
 

@@ -16,8 +16,10 @@ import missions
 import rail
 import sound
 import warp
+import whale
 import weapons
 from computer import SIDES, Computer
+from craft import perp
 from fluid import CELL, COLUMNS, ROWS
 from hyperbolic import DISK
 from levels import make_world
@@ -31,6 +33,7 @@ RADAR_PICK = 14     # the same on the radar, where everything is small
 CLOSEST = 16.0      # pixels per unit when zoomed in all the way
 PLASMA = (225, 120, 255)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
+SAUCER_PARTS = 9    # in a flying saucer that is still whole
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse, or at that spot on the radar"),
@@ -38,7 +41,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
-        ("Tractor beam", "hold the click to pull something in, right click to hold it in place or let go"),
+        ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
         ("T", "warp drive (default key, beta): a bubble for a few seconds, click where to go, touch nothing"),
         ("Mouse wheel", "zoom, out to as far as the radar sees"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
@@ -224,12 +227,13 @@ class Flight:
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
-            if self.world.warp:
+            riding = self.world.whale and self.world.whale.saddle
+            if self.world.warp or riding:
                 self.computer.mode = self.computer.heading = None
             elif self.warping:                                # the click that steered it must not fire a weapon now
                 self.trigger = False
             self.warping = self.world.warp is not None
-            push, turn = self.computer.fly(self.world, stick)
+            push, turn = ((0.0, 0.0), None) if riding else self.computer.fly(self.world, stick)
             self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None, push)
             self.world.step()
         run = self.world.mission
@@ -333,8 +337,10 @@ class Flight:
         self.draw_path(surf)
         self.draw_tracks(surf)
         world = self.world
+        if world.whale:
+            self.draw_whale(surf)
         for a in self.world.asteroids:
-            if self.visible(a.pos, a.radius * 1.2):
+            if not a.whale and self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
         for craft in self.world.crafts:
             if craft.field_hits is not None and self.visible(craft.pos, craft.radius + weapons.FIELD_DEPTH):
@@ -674,12 +680,24 @@ class Flight:
             if math.hypot(*fling) > 3 and not hook.ground:
                 for k in range(1, 9):
                     pygame.draw.circle(surf, WARN, self.px(hook.pos + fling * 0.2 * k), 2)
+            if self.world.whale and self.world.whale.saddle:
+                return
             text(surf, "Hold click to wind in, right click to let go", (self.size[0] / 2, 118), WARN, 20, "center")
 
     def draw_tractor(self, surf):
-        """A cone of light with rings that run in while it pulls, and stand still while it holds."""
+        """The player's beam, and those of flying saucers."""
+        for c in self.world.crafts:
+            if c.command and c.command.saucer and c.command.saucer.beam:
+                self.draw_beam(surf, c, c.command.saucer.beam, (130, 255, 140))
         beam, craft = self.world.tractor, self.world.player
-        if beam is None or craft is None or beam.pos is None:
+        if beam and craft and beam.pos is not None:
+            self.draw_beam(surf, craft, beam, (120, 215, 255))
+            text(surf, "Throwing" if beam.target is not None else "Let go of the click to hold it there" if beam.pulling else
+                 "Click where to throw it, right click to let go", (self.size[0] / 2, 142), WARN, 20, "center")
+
+    def draw_beam(self, surf, craft, beam, color):
+        """A cone of light with rings that run in while it pulls, and stand still while it holds."""
+        if beam.pos is None:
             return
         end, r = np.array(self.px(beam.pos), float), max(4.0, (beam.radius + 0.6) * self.shown_zoom)
         spots = craft.world_parts()
@@ -692,14 +710,40 @@ class Flight:
             way = gap / dist
             side = np.array([-way[1], way[0]])
             for s in (-1, 1):
-                pygame.draw.aaline(surf, (60, 130, 170), start, end + side * s * r)
+                pygame.draw.aaline(surf, tuple(int(c * 0.6) for c in color), start, end + side * s * r)
             for k in range(8):
                 share = (k + (-self.world.time * 1.5 % 1 if beam.pulling else 0.5)) / 8
                 at, wide = start + gap * share, side * r * share
-                pygame.draw.line(surf, tuple(int(c * (0.4 + 0.5 * beam.effort)) for c in (120, 215, 255)), at - wide, at + wide, 2)
-        pygame.draw.circle(surf, (140, 220, 255), end, r, 2)
-        text(surf, "Right click to let go" if beam.place is not None else "Right click to hold it in place",
-             (self.size[0] / 2, 142), WARN, 20, "center")
+                pygame.draw.line(surf, tuple(int(c * (0.4 + 0.5 * beam.effort)) for c in color), at - wide, at + wide, 2)
+        pygame.draw.circle(surf, color, end, r, 2)
+
+    def draw_whale(self, surf):
+        w = self.world.whale
+        body, fin = ([self.px(p) for p in shape] for shape in w.outline(self.world.time))
+        skin = (70, 74, 84) if w.dead else (62, 92, 150)
+        dark, z = tuple(int(c * 0.6) for c in skin), self.shown_zoom
+        for shape in (fin, body):
+            pygame.draw.polygon(surf, skin, shape)
+        for b in w.body[1:-1]:                       # rounds off the corners
+            pygame.draw.circle(surf, skin, self.px(b.pos), b.radius * z)
+        for k, b in enumerate(w.body[1:7]):          # a lighter pattern along the spine
+            pygame.draw.circle(surf, tuple(min(255, int(c * 1.25)) for c in skin), self.px(b.pos), max(1, b.radius * z * 0.35), max(1, int(z * 0.25)))
+        head, way, side = w.body[0].pos, w.way, perp(w.way)
+        for s in (-1, 1):
+            root = w.body[2].pos + side * s * 11
+            pygame.draw.polygon(surf, dark, [self.px(root + way * 4), self.px(root + side * s * 11 - way * 9), self.px(root - way * 5)])
+            eye = self.px(head + side * s * 5.5 + way * 1)
+            pygame.draw.circle(surf, INK, eye, max(2, 1.1 * z))
+            pygame.draw.circle(surf, DIM if w.dead else (120, 255, 160) if w.tamed else BAD if w.jaw > 0.3 else (10, 14, 24), eye, max(1, 0.6 * z))
+        if w.jaw > 0.05:
+            pygame.draw.circle(surf, (70, 20, 35), self.px(head + way * 5), max(2, 5.5 * z * w.jaw))
+        if not w.dead and w.health < whale.HEALTH:
+            x, y = self.px(w.body[2].pos)
+            pygame.draw.rect(surf, (40, 20, 25), (x - 60, y - 18 * z, 120, 5))
+            pygame.draw.rect(surf, BAD, (x - 60, y - 18 * z, 120 * w.health / whale.HEALTH, 5))
+        if w.saddle:
+            text(surf, "It swims to the mouse. Right click to jump off" if w.tamed else "Riding! Right click to jump off",
+                 (self.size[0] / 2, 142), WARN, 20, "center")
 
     def draw_body(self, surf, b):
         if b.hole:
@@ -782,6 +826,24 @@ class Flight:
             tip = tuple(p + (q - p) * (far - k) for p, q in zip(points[k], points[k + 1]))
             pygame.draw.lines(surf, dark, False, points[:k + 1] + [tip], max(1, int(size / 25)))
 
+    def draw_saucer(self, surf, craft):
+        """A classic flying saucer, until it loses a part and what is inside shows."""
+        z, (c, s) = self.shown_zoom, (math.cos(craft.angle), math.sin(craft.angle))
+        x, y = self.px(craft.command and craft.world_parts()[craft.parts.index(craft.command)])
+        at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
+        ring = lambda wide, high, up, a0=0.0, a1=2 * math.pi: [at(wide * math.cos(a0 + (a1 - a0) * k / 28), up + high * math.sin(a0 + (a1 - a0) * k / 28))
+                                                              for k in range(29)]
+        hurt = max(p.damage for p in craft.parts)
+        pygame.draw.polygon(surf, (120, 195, 215), ring(1.5, 1.6, 0.3, 0, math.pi))
+        pygame.draw.polygon(surf, INK, ring(1.5, 1.6, 0.3, 0, math.pi), 1)
+        pygame.draw.polygon(surf, tuple(int(a + (b - a) * 0.6 * hurt) for a, b in zip((150, 155, 172), (255, 90, 50))), ring(3.1, 0.95, 0.0))
+        pygame.draw.polygon(surf, (95, 100, 118), ring(3.1, 0.95, 0.0, math.pi, 2 * math.pi))
+        pygame.draw.polygon(surf, (70, 74, 90), ring(1.2, 0.5, -0.85))
+        pygame.draw.polygon(surf, BAD, ring(3.1, 0.95, 0.0), max(1, int(z * 0.1)))
+        for k in range(7):                            # lights that run around the rim
+            lit = int(self.world.time * 8) % 7 == k
+            pygame.draw.circle(surf, (255, 240, 140) if lit else (150, 120, 60), at(-2.4 + 0.8 * k, -0.1), max(1, 0.17 * z))
+
     def draw_craft(self, surf, craft):
         if self.shown_zoom * craft.scale < ICON_ZOOM:
             x, y = self.px(craft.pos)
@@ -792,6 +854,9 @@ class Flight:
                 pygame.draw.circle(surf, BAD, (x, y), max(5, 0.6 * craft.radius * self.shown_zoom))
             else:
                 pygame.draw.circle(surf, DIM, (x, y), 2)
+            return
+        if craft.command and craft.command.saucer and len(craft.parts) == SAUCER_PARTS:
+            self.draw_saucer(surf, craft)
             return
         R, z = craft.rotation(), self.shown_zoom * craft.scale
         for p, centre in zip(craft.parts, craft.world_parts()):
@@ -855,7 +920,12 @@ class Flight:
                 if near(a, 60):
                     pygame.draw.aaline(dial, (45, 90, 145), a, b)
         least = 3.2 if len(world.asteroids) < 100 else 1.5       # pixels; smaller in a crowd
+        if world.whale:
+            for shape in world.whale.outline(world.time):
+                pygame.draw.aalines(dial, WARN if world.whale.jaw > 0.3 else INK, True, [spot(p) for p in shape])
         for a in world.asteroids:
+            if a.whale:
+                continue
             p = spot(a.pos)
             if near(p):
                 track = world.radar.tracks.get(id(a))

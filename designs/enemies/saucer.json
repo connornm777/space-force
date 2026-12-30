@@ -1,0 +1,11 @@
+[
+  {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "strut", "x": -1, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "strut", "x": 1, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "armor", "x": -2, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "armor", "x": 2, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "tractor", "x": 0, "y": -1, "rot": 2, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "strut", "x": -1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "strut", "x": 1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "gun", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 8}
+]

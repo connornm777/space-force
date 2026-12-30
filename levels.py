@@ -11,6 +11,7 @@ from fluid import Fluid
 from fort import Fort
 from hyperbolic import Hyperbolic
 from twins import Twins
+from whale import Whale
 from world import ASTEROID_RANGE, Asteroid, Body, World
 
 RING, RING_ROCKS = (1000.0, 1200.0), 220
@@ -90,6 +91,42 @@ class Giant(World):
             self.asteroids[-1].vel = -self.asteroids[-1].vel
 
 
+class Invasion(World):
+    """Flying saucers over a planet with a thick belt of asteroids, which they use as ammunition."""
+    hostile_kinds, most_hostiles, hostile_every, most_asteroids = ("saucer",), 3, 12.0, 170
+    appear_at = 500.0
+
+    def arrange(self, craft, start):
+        self.home = None
+        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400))
+        self.bodies = [planet]
+        self.hostile_wait = 5.0
+        craft.pos, craft.vel = np.array([0.0, 1300.0]), np.array([planet.orbit_speed(1300), 0.0])
+
+
+class Deep(World):
+    """Empty space, far from everything, with a whale in it."""
+    most_hostiles, map_zoom = 0, 0.6
+    ROCKS, NEAR = 26, 600.0
+
+    def arrange(self, craft, start):
+        self.home = None
+        self.bodies = [Body("Faraway", np.array([0.0, -30000.0]), 900, 3, math.inf, (120, 110, 170))]
+        self.hostile_wait = math.inf
+        self.whale = Whale(self, craft.pos + (-230.0, 60.0), 0.0)
+
+    def populate(self):
+        """A few drifting rocks to hide behind, or to throw."""
+        if self.player is None:
+            return
+        self.asteroids = [a for a in self.asteroids if a.whale or self.away(a.pos) < 1.3 * self.NEAR]
+        if len(self.asteroids) < self.ROCKS + len(self.whale.body):
+            a, r = random.uniform(0, 2 * math.pi), self.NEAR * (random.uniform(0.15, 1.2) if self.time < 1 else 1.2)
+            spot = self.player.pos + r * np.array([math.cos(a), math.sin(a)])
+            if math.hypot(*(spot - self.whale.body[0].pos)) > 60:
+                self.asteroids.append(Asteroid(spot, np.random.uniform(-3, 3, 2), random.uniform(1.5, 5)))
+
+
 class Stronghold(World):
     """A bare planet with an enemy base on it. Radar sees far enough to show the guns before they fire."""
     map_zoom, radar_range = 0.15, 2500.0
@@ -125,6 +162,8 @@ LEVELS = [
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
     Level("fluid", "Fluid space", "Everything drags and makes waves, and the waves push back.", Fluid),
     Level("hyperbolic", "Hyperbolic space", "Straight lines drift apart, and there is far too much room.", Hyperbolic),
+    Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, and pull you in.", Invasion),
+    Level("whale", "Space whale", "It eats ships. Harpoon it and you can ride on its back.", Deep),
     Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),
 ]
 

@@ -150,6 +150,20 @@ def send_ambush(world):
             hostiles.spawn(world, name)
 
 
+def send_saucers(world):
+    """One saucer, then two, then three."""
+    if world.player is None or world.kills >= 6 or hostiles.enemies(world):
+        world.mission.wait = 3.0
+    elif world.mission.wait <= 0:
+        for _ in range(1 if world.kills == 0 else 2 if world.kills < 3 else 3):
+            hostiles.spawn(world, "saucer")
+
+
+def whale_state(world):
+    whale = world.whale
+    return "Harpoon the whale and wind yourself in" if not whale.ridden else f"Ride the whale: {min(whale.ridden, 20):.0f} of 20 seconds"
+
+
 def meet_mothership(world):
     orbit("Rust", 1500, 0.9)(world)
     world.boss = Mothership(world, body(world, "Rust"), 1500, 0.9 - 0.33)
@@ -196,6 +210,13 @@ MISSIONS = [
             "changing course, or sneak in low behind the planet.", "fort",
             [Goal(lambda w: f"Destroy the base: {3 - len(w.fort.buildings)} of 3 buildings", lambda w: not w.fort.buildings,
                   lambda w: w.fort.nearest(w))], ships=["corsair", "longbow"]),
+    Mission("saucers", "They came from space", "Destroy six flying saucers. Their beams throw rocks and drag you in. A tractor beam of "
+            "your own can throw rocks back.", "saucers",
+            [Goal(lambda w: f"Destroy flying saucers: {min(w.kills, 6)} of 6", lambda w: w.kills >= 6)], None, send_saucers,
+            ships=["corsair", "whaler"]),
+    Mission("whale", "Whale rider", "A space whale wants to eat you. Dodge its open mouth, harpoon it, wind yourself in and stay on its back "
+            "until it gives in.", "whale",
+            [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos)], ships=["whaler"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],

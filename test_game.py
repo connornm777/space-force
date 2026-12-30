@@ -26,6 +26,7 @@ import missions
 import parts
 import radar
 import rail
+import saucers
 import sound
 import tractor
 import droplet
@@ -2399,7 +2400,9 @@ def test_tractor_beam_pulls_a_rock_in_and_stops_it_at_the_ship(size):
     assert rock.mass * rock.vel + w.player.mass * w.player.vel == pytest.approx(total, abs=1e-6)
     w.hold(set(), 0, rock.pos, None)
     w.step()
-    assert w.tractor is None                                # it only pulls while the button is held
+    run(w, 2, turn=0)
+    assert w.tractor.body(w) is rock and not w.tractor.pulling      # let go of the button, and it stays held there
+    assert np.hypot(*(rock.pos - w.player.pos)) - size - w.player.radius == pytest.approx(gap, abs=1)
 
 
 def test_tractor_beam_holds_a_rock_in_place_while_the_ship_moves():
@@ -2439,7 +2442,6 @@ def test_tractor_beam_works_with_the_mouse_on_a_ship(monkeypatch):
         f.update(DT)
         f.draw(screen)
     assert w.tractor and w.tractor.pulling and math.hypot(*(foe.pos - w.player.pos)) < 40
-    send(pygame.MOUSEBUTTONDOWN, button=3, pos=(700, 140))
     send(pygame.MOUSEBUTTONUP, button=1, pos=(700, 140))
     place = foe.pos - w.player.pos
     send(pygame.KEYDOWN, key=pygame.K_1)                                                               # the guns are free now
@@ -2447,5 +2449,152 @@ def test_tractor_beam_works_with_the_mouse_on_a_ship(monkeypatch):
         f.update(DT)
     f.draw(screen)
     assert w.tractor and not w.tractor.pulling and math.hypot(*(foe.pos - w.player.pos - place)) < 6
+    send(pygame.KEYDOWN, key=pygame.K_3)
     send(pygame.MOUSEBUTTONDOWN, button=3, pos=(700, 140))
     assert w.tractor is None
+
+
+@pytest.mark.parametrize("way", [(1, 0), (0, 1), (0, -1)])
+def test_tractor_beam_throws_a_rock_where_the_mouse_is(way):
+    """Also past the ship, which the beam then swings the rock around first."""
+    rock = Asteroid((0, 20.0), (0, 0), 2.5)
+    w = empty_space(Craft(Design.load("whaler").flight_parts(), (0, 0)))
+    w.asteroids, rock.pos = [rock], rock.pos + w.player.pos
+    tractor.hold(w, rock.pos)
+    run(w, 1, turn=0)
+    charge, total = w.player.charge(), rock.mass * rock.vel + w.player.mass * w.player.vel
+    parts_before, mark = len(w.player.parts), w.player.pos + np.array(way) * 100.0
+    nearest = math.inf
+    for k in range(int(9 / DT)):
+        w.hold(set(), 0, mark, "3" if k < 120 else None)
+        w.step()
+        nearest = min(nearest, np.hypot(*(rock.pos - mark)))
+    assert nearest < 8 and w.tractor is None and charge >= w.player.charge()
+    assert rock.mass * rock.vel + w.player.mass * w.player.vel == pytest.approx(total, abs=1e-6)
+    assert len(w.player.parts) == parts_before
+
+
+def test_thrown_rock_leads_a_moving_enemy_and_wrecks_it(monkeypatch):
+    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
+    rock = Asteroid((0, 20.0), (0, 0), 3.0)
+    w = beaming(rock, beams=2)
+    foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (-60.0, 90), 0.0, (12.0, 0))
+    w.crafts.append(foe)
+    tractor.hold(w, rock.pos)
+    run(w, 0.5, turn=0)
+    for _ in range(int(6 / DT)):
+        w.hold(set(), 0, w.radar.tracks[id(foe.command)].thing.pos if id(foe.command) in w.radar.tracks else foe.pos, "6" if w.tractor else None)
+        w.step()
+    assert w.kills == 1 or sum(len(c.parts) for c in w.crafts if foe.command in c.parts) < len(foe.parts)
+
+
+# ---------------------------------------------------------------- flying saucers
+
+def saucer_world(*rocks):
+    w = empty_space(Craft(Design.load("corsair").flight_parts(), (0, 0)))
+    c = hostiles.spawn(w, "saucer", w.player.pos + (0, 95.0), (0, 0))
+    c.command.saucer.wait = 0.0
+    w.asteroids = [Asteroid(c.pos + at, (0, 0), 2.0) for at in rocks]
+    return w, c, c.command.saucer
+
+
+def test_saucer_throws_rocks_at_the_player(monkeypatch):
+    monkeypatch.setattr(saucers, "ROCK_SHARE", 1.0)
+    random.seed(3)
+    w, c, pilot = saucer_world((20.0, 10))
+    rock, held, best = w.asteroids[0], 0, math.inf
+    for _ in range(int(10 / DT)):
+        w.step()
+        held += pilot.beam is not None
+        if pilot.beam is None and held:
+            best = min(best, np.hypot(*(rock.pos - w.player.pos)) - w.player.radius - rock.radius)
+    assert held * DT > saucers.AIM_TIME and best < 2
+
+
+def test_saucer_pulls_the_player_in_and_stops_without_its_beam():
+    w, c, pilot = saucer_world()
+    run(w, 1.2, turn=0)
+    assert pilot.beam and pilot.beam.thing is w.player.command
+    assert float((w.player.vel - 0) @ (c.pos - w.player.pos)) > 0 and np.hypot(*w.player.vel) > 3
+    w.hurt(c, next(i for i, p in enumerate(c.parts) if p.kind == "tractor"), 9)
+    run(w, 6, turn=0)
+    assert pilot.beam is None
+
+
+def test_saucer_mission_sends_six(monkeypatch):
+    monkeypatch.setattr(saucers, "steer", lambda *args: None)
+    w = mission("saucers", "corsair")
+    most = 0
+    for _ in range(int(40 / DT)):
+        w.step()
+        foes = hostiles.enemies(w)
+        most = max(most, len(foes))
+        assert all(f.command.saucer for f in foes)
+        if w.time % 6 < DT:
+            for f in foes:
+                w.hurt(f, f.parts.index(f.command), 9)
+    assert w.mission.done and w.kills == 6 and most == 3
+
+
+# ---------------------------------------------------------------- the space whale
+
+def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
+    w = mission("whale", "scout")
+    run(w, 20)
+    assert w.player is None and any("swallowed" in e for e in w.events)
+    run(w, 5)                                    # and swims on
+
+
+def whale_ride(seconds, seed=1):
+    """Harpoon the whale as it comes past, wind in, and sit on its back."""
+    random.seed(seed)
+    np.random.seed(seed)
+    w = mission("whale", "whaler")
+    w.populate = lambda: None
+    w.asteroids = list(w.whale.body)
+    computer = Computer()
+    for k in range(int(seconds / DT)):
+        c, whale, push = w.player, w.whale, (0.0, 0.0)
+        piece = min(whale.body[1:6], key=lambda b: np.hypot(*(b.pos - c.pos)))
+        dist = np.hypot(*(piece.pos - c.pos))
+        turn = None if whale.saddle else computer.fly(w, set())[1]
+        if whale.mood == "charge" and not whale.saddle:              # get out of the way of its mouth
+            aside = np.array([-whale.way[1], whale.way[0]])
+            aside = aside * (1 if (c.pos - whale.mouth) @ aside > 0 else -1)
+            turn, push = computer.point(c, aside, (0, 1)), (0.0, computer.able(w, c)["forward"])
+        hooked = w.hooks and w.hooks[0].holding
+        fire = "2" if not whale.saddle and (hooked or whale.mood != "charge" and dist < 200 and k % 40 < 3) else None
+        w.hold(set(), turn, piece.pos + piece.vel * dist / 240, fire, push)
+        w.step()
+        if w.mission.done or w.player is None:
+            break
+    return w
+
+
+def test_whale_can_be_harpooned_ridden_and_tamed():
+    w = whale_ride(60)
+    whale = w.whale
+    assert w.mission.done and whale.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
+    start, goal = whale.body[0].pos.copy(), whale.body[0].pos + (0, 400.0)
+    for _ in range(int(14 / DT)):                # it turns and swims to the mouse, with the ship on its back
+        w.hold(set(), None, goal, None)
+        w.step()
+    assert np.hypot(*(whale.body[0].pos - goal)) < 150 and whale.saddle
+    assert min(np.hypot(*(w.player.pos - b.pos)) - b.radius for b in whale.body) < w.player.radius + 3
+    harpoon.release(w)
+    run(w, 6)
+    assert whale.saddle is None and w.player and len(w.player.parts) == len(Design.load("whaler").parts)
+
+
+def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
+    w = mission("whale", "corsair")
+    w.player.pos = w.player.pos + (0, 900.0)
+    run(w, 3)
+    body = w.whale.body
+    for a, b in zip(body, body[1:]):
+        assert np.hypot(*(a.pos - b.pos)) == pytest.approx(8.5)
+    w.shatter(body[3], np.array([1.0, 0]))
+    assert body[3] in w.asteroids and 0 < w.whale.health < 2500
+    w.wear_down(body[2], 5000, np.array([1.0, 0]))
+    w.step()
+    assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)

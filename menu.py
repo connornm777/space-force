@@ -35,6 +35,19 @@ def picture(key):
         disc(88, 426, 330, (123, 74, 57))
         pygame.draw.polygon(s, INK, [(88, 58), (94, 72), (94, 84), (82, 84), (82, 72)])
         pygame.draw.polygon(s, (255, 170, 60), [(83, 85), (93, 85), (88, 108)])
+    elif key == "saucers":
+        for x, y, k in ((112, 52, 26), (44, 96, 15)):
+            pygame.draw.polygon(s, (120, 230, 150), [(x - k * 0.3, y), (x + k * 0.3, y), (x + k * 0.9, y + 3.2 * k), (x - k * 0.9, y + 3.2 * k)], 2)
+            disc(x, y - k * 0.3, k * 0.55, (150, 215, 230))
+            pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
+        disc(112, 128, 13, (130, 125, 115))
+    elif key == "whale":
+        for x, y, r in ((52, 82, 27), (78, 80, 31), (102, 88, 25), (122, 102, 16), (138, 118, 9)):
+            disc(x, y, r, (62, 92, 150))
+        pygame.draw.polygon(s, (62, 92, 150), [(136, 118), (168, 112), (152, 126), (150, 154)])
+        pygame.draw.polygon(s, (6, 8, 18), [(20, 84), (50, 94), (24, 106)])
+        disc(52, 74, 4, INK)
+        pygame.draw.polygon(s, INK, [(84, 26), (92, 48), (76, 48)])
     elif key == "orbit":
         disc(88, 88, 38, (70, 130, 190))
         disc(88, 88, 70, ACCENT, 2)

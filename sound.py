@@ -91,6 +91,8 @@ def make_effects(rng):
         "boom": 0.75 * fade(n(1.6, 40, 1100), 0.4) + 0.3 * fade(tone(1.6, 95, 32), 0.45),
         "warp-go": 0.6 * fade(tone(1.8, 45, 420), 0.9, 0.02) + 0.45 * fade(n(1.8, 60, 3500), 0.5),
         "warp-end": 0.5 * fade(tone(1.2, 380, 40), 0.5, 0.01) + 0.4 * fade(n(1.2, 40, 900), 0.35),
+        "throw": 0.5 * fade(tone(0.7, 90, 420), 0.25, 0.03) + 0.3 * fade(n(0.7, 400, 4000), 0.12, 0.02),
+        "whale": 0.45 * fade(tone(2.6, 95, 210), 0.9, 0.3) + 0.3 * fade(tone(2.6, 143, 300), 0.8, 0.5),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
         "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
@@ -126,6 +128,7 @@ def make_loops(rng):
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
         "warp": 0.22 * (sine(61.75) + 0.7 * sine(123.25) + 0.35 * sine(247)) * (0.8 + 0.2 * slow(40)) + 0.18 * n(4, 60, 1200),
         "tractor": 0.16 * (sine(74) + 0.6 * sine(111) + 0.35 * sine(222.5)) * (0.7 + 0.3 * sine(3)) + 0.05 * n(4, 300, 1200),
+        "saucer": 0.14 * np.sin(2 * math.pi * 520 * t + 14 * slow(26)) + 0.08 * np.sin(2 * math.pi * 260 * t + 9 * slow(26)),
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
@@ -262,6 +265,9 @@ def flight_loops(world, ear):
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if any(h.holding and h.part.on for h in world.hooks):
         loops["winch"] = 0.7
+    ufos = [nearness(ear, c.pos) for c in world.crafts if c.command and c.command.saucer]
+    if ufos:
+        loops["saucer"] = 0.7 * max(ufos)
     if world.tractor:
         loops["tractor"] = 0.5 + 0.4 * world.tractor.effort
     if world.warp:
