@@ -16,7 +16,7 @@ import missions
 import rail
 import sound
 import warp
-import squid
+import whale
 import weapons
 from computer import SIDES, Computer
 from craft import perp
@@ -104,6 +104,7 @@ class Flight:
         self.shown_zoom = self.zoom = self.world.zoom
         self.pressed = 0.0                         # how long the button has been held, when flying the droplet or in warp
         self.warping = False
+        self.dark = None           # see draw_dread
         self.via_radar = False                     # whether the button went down on the radar
         self.map_zoom = self.world.map_zoom
         if self.world.curved:                      # the map shows all of space at once
@@ -228,7 +229,7 @@ class Flight:
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
-            riding = self.world.squid and self.world.squid.saddle
+            riding = self.world.whale and self.world.whale.saddle
             if self.world.warp or riding:
                 self.computer.mode = self.computer.heading = None
             elif self.warping:                                # the click that steered it must not fire a weapon now
@@ -313,6 +314,8 @@ class Flight:
         self.size = surf.get_size()
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
+        if self.world.whale and self.world.whale.roar > 0:       # its call shakes everything
+            self.eye = self.eye + np.random.uniform(-1, 1, 2) * 3 * self.world.whale.roar / self.shown_zoom
         surf.fill((4, 5, 12))
         if self.world.curved:
             self.draw_floor(surf)
@@ -338,10 +341,10 @@ class Flight:
         self.draw_path(surf)
         self.draw_tracks(surf)
         world = self.world
-        if world.squid:
-            self.draw_squid(surf)
+        if world.whale:
+            self.draw_whale(surf)
         for a in self.world.asteroids:
-            if not a.squid and self.visible(a.pos, a.radius * 1.2):
+            if not a.whale and self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
         for craft in self.world.crafts:
             if craft.field_hits is not None and self.visible(craft.pos, craft.radius + weapons.FIELD_DEPTH):
@@ -388,6 +391,7 @@ class Flight:
         if course and not course.passed:
             pygame.draw.aaline(surf, (90, 130, 160), self.px(self.cam), self.px(course.pos))
             pygame.draw.circle(surf, (190, 235, 255), self.px(course.pos), 9, 2)
+        self.draw_dread(surf)
         self.slug_path = self.aim_rail()
         self.draw_hud(surf)
         self.draw_arming(surf)
@@ -681,7 +685,7 @@ class Flight:
             if math.hypot(*fling) > 3 and not hook.ground:
                 for k in range(1, 9):
                     pygame.draw.circle(surf, WARN, self.px(hook.pos + fling * 0.2 * k), 2)
-            if self.world.squid and self.world.squid.saddle:
+            if self.world.whale and self.world.whale.saddle:
                 return
             text(surf, "Hold click to wind in, right click to let go", (self.size[0] / 2, 118), WARN, 20, "center")
 
@@ -718,51 +722,86 @@ class Flight:
                 pygame.draw.line(surf, tuple(int(c * (0.4 + 0.5 * beam.effort)) for c in color), at - wide, at + wide, 2)
         pygame.draw.circle(surf, color, end, r, 2)
 
-    def draw_squid(self, surf):
-        q, time = self.world.squid, self.world.time
-        skin = (84, 80, 88) if q.dead else (150, 58, 72)
-        dark, light = (tuple(min(255, int(c * k)) for c in skin) for k in (0.65, 1.3))
-        z = self.shown_zoom
-
-        def limb(points, thick, thin, color):
-            spots = [self.px(p) for p in points]
-            for n, (a, b) in enumerate(zip(spots, spots[1:])):
-                w = max(1.0, (thick + (thin - thick) * n / len(spots)) * z)
-                pygame.draw.line(surf, color, a, b, max(1, int(w)))
-                if w > 3:
-                    pygame.draw.circle(surf, color, b, w / 2)
-
-        body, *fins = ([self.px(p) for p in shape] for shape in q.outline())
-        for fin in fins:
-            pygame.draw.polygon(surf, dark, fin)
-        for points in q.limbs():
-            limb(points, 5, 2.5, skin)
-            pygame.draw.circle(surf, light, self.px(points[-1]), max(2, 3.4 * z))
-        for points in q.arms(time):
-            limb(points, 7, 1.5, dark if q.jaw < 0.3 else skin)
-        if q.jaw > 0.05:
-            pygame.draw.circle(surf, (50, 12, 25), self.px(q.mouth - q.way * 4), max(2, squid.MOUTH * z * q.jaw))
+    def draw_whale(self, surf):
+        q, time, z = self.world.whale, self.world.time, self.shown_zoom
+        skin, rim, scar = (22, 25, 34), (62, 72, 92), (48, 54, 68)
+        body, tail, *fins = ([self.px(p) for p in shape] for shape in q.outline(time))
+        for shape in (*fins, tail):
+            pygame.draw.polygon(surf, (15, 17, 25), shape)
+            pygame.draw.aalines(surf, rim, True, shape)
+        if q.jaw > 0.02:
+            self.draw_maw(surf, q, time)
+        pygame.draw.aalines(surf, rim, True, body)
+        pygame.draw.polygon(surf, skin, body)
         for b in q.body:                             # rounds off the corners
             pygame.draw.circle(surf, skin, self.px(b.pos), b.radius * z)
-        pygame.draw.polygon(surf, skin, body)
-        for k, b in enumerate(q.body[3:-1]):         # spots along the back
-            for s in (-1, 1):
-                a = q.lean(b)
-                spot = b.pos + np.array([-math.sin(a), math.cos(a)]) * s * b.radius * 0.45
-                pygame.draw.circle(surf, light, self.px(spot), max(1, b.radius * z * 0.12))
-        head, side = q.body[1].pos, perp(q.way)
-        for s in (-1, 1):
-            eye = self.px(head + side * s * 12)
-            pygame.draw.circle(surf, INK, eye, max(3, 5 * z))
-            look = DIM if q.dead else (60, 190, 110) if q.tamed else BAD if q.jaw > 0.3 else (10, 14, 24)
-            pygame.draw.circle(surf, look, self.px(head + side * s * 12 + q.way * 1.2), max(2, 2.8 * z))
-        if not q.dead and q.health < squid.HEALTH:
-            x, y = self.px(q.body[1].pos)
-            pygame.draw.rect(surf, (40, 20, 25), (x - 60, y - 26 * z, 120, 5))
-            pygame.draw.rect(surf, BAD, (x - 60, y - 26 * z, 120 * q.health / squid.HEALTH, 5))
+        frames = []
+        for b in q.body:
+            a = q.lean(b)
+            along = np.array([math.cos(a), math.sin(a)])
+            frames.append((b, along, perp(along)))
+        for k in (-3, -2, -1, 0, 1, 2, 3):           # grooves from the throat to the belly
+            line = [self.px(b.pos + side * b.radius * 0.24 * k) for b, _, side in frames[1:8 - abs(k) // 2]]
+            pygame.draw.aalines(surf, (36, 41, 54), False, line)
+        for k, (b, along, side) in enumerate(frames):      # old scars and growths
+            for m in range(5):
+                turn, far = 2.4 * (5 * k + m), b.radius * (0.35 + 0.5 * ((7 * m + 3 * k) % 5) / 5)
+                spot = self.px(b.pos + (along * math.cos(turn) + side * math.sin(turn)) * far)
+                pygame.draw.circle(surf, scar, spot, max(1, z * (0.8 + (m + k) % 3 * 0.7)), max(1, int(0.35 * z)))
+        craft = self.world.player
+        for k, (place, size, least) in enumerate(q.eyes()):
+            x, y = self.px(place)
+            r = size * z
+            if q.dead or q.health / whale.HEALTH <= least:                # put out
+                pygame.draw.circle(surf, (58, 14, 22), (x, y), max(1, r * 0.8))
+                continue
+            awake = size > 4.5 or q.jaw > 0.3 or q.saddle and not q.tamed      # the small ones open when it is after something
+            if not awake or math.sin(time * 0.37 + 2.1 * k) > 0.985:
+                pygame.draw.circle(surf, (40, 44, 56), (x, y), max(1, r), max(1, int(0.3 * z)))
+                continue
+            glow = (225, 60, 45) if q.jaw > 0.3 else (120, 190, 150) if q.tamed else (214, 204, 150)
+            pygame.draw.circle(surf, tuple(c // 4 for c in glow), (x, y), max(2, r * 1.35))
+            pygame.draw.circle(surf, glow, (x, y), max(1, r))
+            if craft:                                # every one of them looks at the ship
+                gaze = craft.pos - place
+                gaze = gaze / max(math.hypot(*gaze), 1e-6)
+                pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
         if q.saddle:
             text(surf, "It swims to the mouse. Right click to jump off" if q.tamed else "Riding! Right click to jump off",
                  (self.size[0] / 2, 142), WARN, 20, "center")
+
+    def draw_maw(self, surf, q, time):
+        """A round mouth with rings of teeth that turn against each other."""
+        x, y = self.px(q.mouth)
+        r = whale.MOUTH * 1.12 * q.jaw * self.shown_zoom
+        pygame.draw.circle(surf, (30, 33, 44), (x, y), r * 1.14)
+        pygame.draw.circle(surf, (62, 72, 92), (x, y), r * 1.14, 1)
+        for ring, (far, color, n) in enumerate(((1.0, (70, 14, 22), 22), (0.74, (48, 8, 16), 17), (0.5, (28, 4, 10), 12))):
+            pygame.draw.circle(surf, color, (x, y), r * far)
+            for k in range(n):
+                a = 2 * math.pi * k / n + time * (0.5, -0.8, 1.2)[ring]
+                w, deep = 2.2 / n, far - 0.21
+                pygame.draw.polygon(surf, (205, 198, 176), [(x + r * f * math.cos(a + d), y + r * f * math.sin(a + d))
+                                                            for f, d in ((far, -w), (deep, 0), (far, w))])
+        pygame.draw.circle(surf, (2, 0, 3), (x, y), r * 0.27)
+
+    def draw_dread(self, surf):
+        """The dark closes in from the edges when the whale is near."""
+        q, here = self.world.whale, self.world.player
+        if q is None or q.dead or q.tamed or here is None:
+            return
+        near = min(math.hypot(*(here.pos - b.pos)) - b.radius for b in q.body)
+        strength = max(0.0, min(1.0, (420 - near) / 340))
+        if strength <= 0:
+            return
+        if self.dark is None or self.dark.get_size() != self.size:
+            w, h = 160, 100
+            x, y = np.linspace(-1, 1, w)[:, None], np.linspace(-1, 1, h)[None]
+            small = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.surfarray.pixels_alpha(small)[:] = (np.clip(np.sqrt(x * x + y * y) - 0.45, 0, 1) * 255).astype("uint8")
+            self.dark = pygame.transform.smoothscale(small, self.size)
+        self.dark.set_alpha(int(255 * strength))
+        surf.blit(self.dark, (0, 0))
 
     def draw_body(self, surf, b):
         if b.hole:
@@ -939,14 +978,12 @@ class Flight:
                 if near(a, 60):
                     pygame.draw.aaline(dial, (45, 90, 145), a, b)
         least = 3.2 if len(world.asteroids) < 100 else 1.5       # pixels; smaller in a crowd
-        if world.squid:
-            color = WARN if world.squid.jaw > 0.3 else INK
-            for shape in world.squid.outline():
+        if world.whale:
+            color = WARN if world.whale.jaw > 0.3 else INK
+            for shape in world.whale.outline(world.time):
                 pygame.draw.aalines(dial, color, True, [spot(p) for p in shape])
-            for points in world.squid.limbs():
-                pygame.draw.aalines(dial, color, False, [spot(p) for p in points[::3]])
         for a in world.asteroids:
-            if a.squid:
+            if a.whale:
                 continue
             p = spot(a.pos)
             if near(p):

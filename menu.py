@@ -41,19 +41,23 @@ def picture(key):
             disc(x, y - k * 0.3, k * 0.55, (150, 215, 230))
             pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
         disc(112, 128, 13, (130, 125, 115))
-    elif key == "squid":
-        skin = (150, 58, 72)
-        pygame.draw.polygon(s, (98, 38, 47), [(88, 4), (140, 50), (36, 50)])
-        pygame.draw.polygon(s, skin, [(88, 6), (112, 46), (108, 92), (68, 92), (64, 46)])
-        disc(88, 94, 21, skin)
-        for k in range(6):
-            x = 73 + 6 * k
-            pygame.draw.lines(s, skin, False, [(x, 108), (x + (k - 2.5) * 4, 132), (x + (k - 2.5) * 2, 154)], 5)
+    elif key == "whale":
+        skin, rim = (30, 34, 46), (84, 96, 120)
         for d in (-1, 1):
-            pygame.draw.lines(s, skin, False, [(88 + d * 14, 106), (88 + d * 52, 124), (88 + d * 64, 92)], 5)
-            disc(88 + d * 64, 86, 11, (130, 125, 115))
-            disc(88 + d * 13, 92, 6, INK)
-            disc(88 + d * 13, 93, 3, (10, 14, 24))
+            fin = [(88 + d * 30, 84), (88 + d * 82, 118), (88 + d * 78, 128), (88 + d * 28, 112)]
+            pygame.draw.polygon(s, skin, fin)
+            pygame.draw.polygon(s, rim, fin, 1)
+        shape = [(88, 176), (62, 150), (50, 100), (54, 56), (70, 34), (106, 34), (122, 56), (126, 100), (114, 150)]
+        pygame.draw.polygon(s, skin, shape)
+        pygame.draw.polygon(s, rim, shape, 1)
+        disc(88, 42, 26, (70, 14, 22))
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            pygame.draw.polygon(s, (205, 198, 176), [(88 + f * math.cos(a + t), 42 + f * math.sin(a + t)) for f, t in ((26, -0.15), (17, 0), (26, 0.15))])
+        disc(88, 42, 11, (2, 0, 3))
+        for x, y, r in ((62, 84, 6), (114, 84, 6), (72, 98, 3), (104, 98, 3), (60, 106, 3), (116, 106, 3), (66, 122, 4), (110, 122, 4)):
+            disc(x, y, r, (225, 60, 45))
+        disc(88, 8, 2, INK)
     elif key == "orbit":
         disc(88, 88, 38, (70, 130, 190))
         disc(88, 88, 70, ACCENT, 2)

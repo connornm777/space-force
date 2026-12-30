@@ -155,10 +155,11 @@ ship can lift off from the chosen level. Climb a little, then lean over: speed a
 **They came from space.** Flying saucers come in three waves. They ignore inertia, fire short bursts, and use tractor
 beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
 
-**Squid rider.** A giant squid circles, then charges and swallows what it catches. Two long tentacles grab asteroids and
-throw them backward, and each throw drives it forward, so it is slower where there are no rocks. Get out of the way of its
-mouth, harpoon it, wind yourself in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too.
-Both levels can also be flown freely.
+**Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
+each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
+in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too, but its blubber soaks up nearly
+everything. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
+armed rail guns. Its eyes go out one by one as it weakens. Both levels can also be flown freely.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
@@ -217,7 +218,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
-| `saucers.py`, `squid.py` | The flying saucers, and the giant squid |
+| `saucers.py`, `whale.py` | The flying saucers, and the space whale |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |
