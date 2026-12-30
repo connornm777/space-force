@@ -5,19 +5,20 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import droplet
 import hostiles
 import missiles
 import rail
 import missions
-import warp
 import weapons
 import wormhole
-from craft import SEPARATOR_KICK, Craft, cross, perp
+from craft import CONTACT_TIME, SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
 from weapons import PART_RADIUS
 
 DT = 1 / 60
 ASTEROID_RANGE, ASTEROID_MAX = 1000.0, 90
+RAM_WEAR = 0.04            # damage a battering ram does to an asteroid, for each unit of impulse
 REFUEL_RATE = 0.8          # per tank per second while landed
 GENERATOR = 5.0            # battery charge per second from the command module
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
@@ -134,8 +135,7 @@ class World:
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
         self.wormhole = None           # the wormhole that is open, see wormhole.py
-        self.warp = None           # the warp drive while it charges or runs, see warp.py
-        self.steer = 0             # which way the pilot bends a warp: 1 left, -1 right
+        self.placing = None        # the far end of a wormhole, once clicked, until the near end is too
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -164,11 +164,6 @@ class World:
         if start == "hole":
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
-
-    @property
-    def warping(self):
-        """Whether the pilot's ship is inside a warp bubble."""
-        return self.warp is not None and self.warp.running
 
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
@@ -232,6 +227,13 @@ class World:
         here = b.clock(math.hypot(*(self.player.pos - b.pos)))
         return min(MAX_CLOCK_RATIO, b.clock(math.hypot(*(pos - b.pos))) / here)
 
+    def orbit_at(self, pos):
+        """The velocity of a round orbit there, clockwise like everything else."""
+        body = self.nearest_body(pos)
+        rel = pos - body.pos
+        r = max(math.hypot(*rel), 1e-6)
+        return -perp(rel / r) * body.orbit_speed(r)
+
     def limit_speed(self, thing):
         """Nothing near a black hole outruns light."""
         top, speed = self.nearest_body(thing.pos).light_speed, math.hypot(*thing.vel)
@@ -287,10 +289,6 @@ class World:
         if craft is None:
             return
         fired = []
-        if any(p.kind == "drive" and key in p.keys for p in craft.parts):
-            warp.switch(self)
-        if self.warping:                   # nothing else works in there
-            return
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -312,15 +310,13 @@ class World:
         mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
-        if self.warping:
-            keys, turn, fire, push = (), None, None, (0.0, 0.0)
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
             if p.weapon:
                 p.on = fire in p.keys
                 lock |= p.on and p.kind == "missile"
-            elif not p.toggle and p.kind not in ("booster", "separator", "field", "drive"):
+            elif not p.toggle and p.kind not in ("booster", "separator", "field"):
                 p.on = any(k in keys for k in p.keys)
 
         # missiles lock while the button is held and launch when it is let go
@@ -366,12 +362,7 @@ class World:
         if self.mission:
             self.mission.update(self, dt)
         wormhole.update(self, dt)
-        if self.warp:
-            self.warp.update(self, dt)
         for craft in list(self.crafts):
-            if craft is self.player and self.warping:
-                craft.recharge(GENERATOR * dt)
-                continue
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
             crushed, broken = craft.step(self, local)
@@ -412,6 +403,8 @@ class World:
         for b in self.blasts:
             b[1] += dt
         self.blasts = [b for b in self.blasts if b[1] < 0.5]
+        if self.player and self.player.droplet:
+            droplet.pierce(self, self.player, dt)
         self.collide()
         self.populate()
         self.radar.update(self, dt)
@@ -439,6 +432,8 @@ class World:
 
     def hurt(self, craft, i, amount):
         """Damage part i. An amount of 1 destroys an ordinary part; tougher ones take more."""
+        if craft.droplet:
+            return
         part = craft.parts[i]
         part.damage += amount * 1500 / part.type.crush / part.tough
         if part.damage >= 1:
@@ -447,6 +442,8 @@ class World:
             self.break_up(craft, [i], ())
 
     def break_up(self, craft, dead_parts, dead_joints, sparks=True):
+        if craft.droplet:
+            return [craft]
         world = craft.world_parts()
         for i in dead_parts if sparks else ():
             self.burst(world[i], craft.vel, 14)
@@ -618,8 +615,9 @@ class World:
     # ------------------------------------------------------------ collisions
 
     def collide(self):
-        for c in self.crafts:
-            for a in self.asteroids:
+        solid = [c for c in self.crafts if not c.droplet]
+        for c in solid:
+            for a in list(self.asteroids):
                 gap = a.pos - c.pos
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:
                     continue
@@ -638,11 +636,15 @@ class World:
                     self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
                     a.vel = a.vel + n * j / a.mass
+                    if c.parts[i].kind == "ram":
+                        self.wear_down(a, j * RAM_WEAR, -n * j, c is self.player)
+                        if a not in self.asteroids:
+                            continue
                 share = a.mass / (a.mass + c.mass)
                 c.pos = c.pos - n * depth * share
                 a.pos = a.pos + n * depth * (1 - share)
-        for k, c in enumerate(self.crafts):
-            for d in self.crafts[k + 1:]:
+        for k, c in enumerate(solid):
+            for d in solid[k + 1:]:
                 gap = d.pos - c.pos
                 if math.hypot(gap[0], gap[1]) > c.radius + d.radius:
                     continue
@@ -658,12 +660,20 @@ class World:
                 arm = float(cross(point - d.pos, n))
                 j = self.impulse(c, point, n, d.velocity_at(point), 1 / d.mass + arm ** 2 / d.inertia / d.scale ** 2)
                 if j:
+                    j = min(j, self.ram_limit(c, i, d, m), self.ram_limit(d, m, c, i))
                     self.noise("clank", point, min(1.0, j / 60))
                     c.hit(i, -n * j)
                     d.hit(m, n * j)
                 share = d.mass / (c.mass + d.mass)
                 c.pos = c.pos - n * depth * share
                 d.pos = d.pos + n * depth * (1 - share)
+
+    @staticmethod
+    def ram_limit(c, i, d, m):
+        """A ram loses no more speed to a part than it takes to crush that part, and drives on into the next one."""
+        if c.parts[i].kind != "ram" or d.parts[m].kind == "ram":
+            return math.inf
+        return 1.1 * d.crush[m] * CONTACT_TIME * d.scale
 
     @staticmethod
     def impulse(c, point, n, other_vel, other_inv_mass):

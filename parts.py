@@ -33,7 +33,7 @@ NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole"}
+REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole", "drive": "strut"}
 
 GROUPS = ("thruster", "tank", "separator", "gun")      # the hangar's part list leaves a gap before these
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "wormhole": "wormhole"}    # fired with the mouse
@@ -86,6 +86,7 @@ class PartType:
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
     crush: float = 1500.0  # direct hit force that destroys it
+    jolt: float = 1.0      # share of a knock that it passes on, to itself and the welds behind it
     key: str = ""          # key given to a newly placed part
 
 
@@ -115,6 +116,9 @@ PART_TYPES = {
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),
+    "ram": PartType("Battering ram", "Fly it into things. Its shock absorbers take most of the knock, so what you hit breaks and your "
+                    "ship does not. Works as armor too. Put it at the very front, and hit hard.",
+                    (190, 120, 60), 4.0, strength=3.0, crush=9000, jolt=0.1),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=60, key="1"),
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
@@ -132,12 +136,9 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "wormhole": PartType("Wormhole generator", "Its key selects it. Hold the click to shoot out both ends of a wormhole, one slow and one fast, "
-                     "and let go to open them. The near end sucks things in, the far end spits them out. Do not be inside when it closes.",
+    "wormhole": PartType("Wormhole generator", "Its key selects it. Click where the far end goes, then where the near end goes. "
+                     "The near end sucks things in, the far end spits them out. On a planet, it throws them at the ground.",
                      (120, 80, 200), 1.5, needs_power=True, key="t"),
-    "drive": PartType("Warp drive (beta)", "Very fast and very risky. Its key charges it, then you shoot off the way the nose points. You can "
-                      "hardly steer, stopping takes a while, and touching anything destroys the ship. The key again shuts it down.",
-                      (70, 170, 215), 1.5, needs_power=True, key="5"),
 }
 
 
@@ -165,6 +166,7 @@ class Part:
     armed: float = 0.0     # how far a rail gun is charged, up to 1
     recoil: tuple = None   # (force, seconds left) after a rail gun was fired
     warned: bool = False   # the pilot was told that there are no slugs
+    droplet: bool = False  # the hidden ship, see droplet.py
     footing: bool = False  # bolted to the ground, see fort.py
 
     def __post_init__(self):
@@ -195,7 +197,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "drive": "battery", "gun": "ammo",
+        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -221,7 +223,7 @@ class Design:
         command = self.parts.get((0, 0))
         if command is None or command.kind != "command":
             command = self.parts[0, 0] = Part("command", 0, 0)
-        command.keys = []
+        command.keys, command.droplet = [], self.droplet
 
     def place(self, kind, x, y, rot=0):
         if (x, y) in self.parts:
@@ -247,7 +249,13 @@ class Design:
                     todo.append(c)
         return [p for c, p in self.parts.items() if c in seen]
 
+    @property
+    def droplet(self):
+        return self.name.strip().lower() == "droplet"
+
     def flight_parts(self):
+        if self.droplet:
+            return [Part("command", 0, 0, droplet=True)]
         return copy.deepcopy(self.connected())
 
     def key_groups(self):
@@ -319,12 +327,22 @@ def draw_part(surf, part, to_screen, flame=0.0):
         c = tuple(int(0.4 * v + 0.6 * red) for v, red in zip(c, (120, 14, 24)))
     dark, light = _shade(c, 0.6), _shade(c, 1.25)
     k = part.kind
-    if flame > 0:
+    if flame > 0 and not part.droplet:
         w = 0.17 if k in ("side", "ion") else 0.32
         outer, inner = ((70, 120, 255), (190, 225, 255)) if k == "ion" else ((255, 150, 40), (255, 240, 170))
         poly(outer, (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
         poly(inner, (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
-    if k == "command":
+    if part.droplet:
+        turns = [n * math.pi / 16 for n in range(17)]      # a pointed tail and a round nose
+        points = [(-0.85 * math.sin(a) * math.sin(a / 2) ** 1.6, 0.1 - 1.4 * math.cos(a)) for a in turns]
+        def drop(color, size, dx=0.0, dy=0.0):
+            poly(color, *[(size * s * x + dx, size * y + dy) for s, side in ((1, points), (-1, points[::-1])) for x, y in side])
+        if flame > 0:
+            for size in (0.5, 0.35):               # the ring of light behind it
+                poly((90, 170, 255) if size == 0.5 else (4, 5, 12), *[(size * math.cos(a), -1.3 + 0.4 * size * math.sin(a)) for a in (n * math.pi / 8 for n in range(16))])
+        for n in range(6):                         # polished like a mirror
+            drop((120 + 26 * n, 130 + 24 * n, 145 + 21 * n), 1 - 0.15 * n, -0.03 * n, -0.05 * n)
+    elif k == "command":
         poly(c, (-0.5, -0.5), (0.5, -0.5), (0.42, 0.1), (0.16, 0.5), (-0.16, 0.5), (-0.42, 0.1))
         poly((60, 150, 220), (-0.22, 0.0), (0.22, 0.0), (0.1, 0.33), (-0.1, 0.33))
         box((200, 60, 60), -0.48, -0.4, 0.48, -0.27)
@@ -354,6 +372,12 @@ def draw_part(surf, part, to_screen, flame=0.0):
             pygame.draw.line(surf, c, to_screen(*a), to_screen(*b), 2)
         pygame.draw.polygon(surf, light, [to_screen(*p) for p in
                             ((-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45))], 2)
+    elif k == "ram":
+        box(dark, -0.5, -0.5, 0.5, -0.1)
+        for x in (-0.3, 0.0, 0.3):                 # springs
+            box(light, x - 0.05, -0.5, x + 0.05, -0.1)
+        poly(c, (-0.5, -0.1), (0.5, -0.1), (0.5, 0.1), (0, 0.5), (-0.5, 0.1))
+        poly(light, (-0.5, 0.0), (0, 0.4), (0.5, 0.0), (0.5, 0.1), (0, 0.5), (-0.5, 0.1))
     elif k == "armor":
         box(c, -0.5, -0.5, 0.5, 0.5)
         box(dark, -0.36, -0.36, 0.36, 0.36)
@@ -377,10 +401,6 @@ def draw_part(surf, part, to_screen, flame=0.0):
         pygame.draw.circle(surf, light, to_screen(0, 0), max(2, size))
         pygame.draw.circle(surf, (30, 16, 60), to_screen(0, 0), max(1, size * 0.7))
         poly((200, 170, 255), (0, 0.3), (0.12, 0), (0, -0.3), (-0.12, 0))
-    elif k == "drive":
-        box(dark, -0.5, -0.5, 0.5, 0.5)
-        for y in (-0.38, -0.08, 0.22):              # arrowheads
-            poly(c if y < 0.2 else (200, 240, 255), (-0.36, y - 0.08), (0, y + 0.2), (0.36, y - 0.08), (0.36, y + 0.04), (0, y + 0.32), (-0.36, y + 0.04))
     elif k == "field":
         box(dark, -0.45, -0.5, 0.45, 0.5)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))

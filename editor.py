@@ -51,6 +51,18 @@ class Editor:
         self.selected, self.undo = [], []
         self.changed()
 
+    def named(self):
+        """The pilot is done typing the ship's name."""
+        self.typing = False
+        self.design.name = self.design.name.strip() or "ship"
+        if self.design.droplet:
+            self.design = Design(self.design.name)
+            self.selected, self.undo = [], []
+            self.speaker.play("goal")
+        self.changed()
+        if self.design.droplet:
+            self.note = "The droplet. Nothing can stop it"
+
     def new(self):
         names, n = Design.names(), 1
         while f"ship-{n}" in names:
@@ -207,8 +219,7 @@ class Editor:
             self.keys_open = False
         elif self.typing:
             if e.key in (pygame.K_RETURN, pygame.K_ESCAPE):
-                self.typing = False
-                self.design.name = self.design.name.strip() or "ship"
+                self.named()
             elif e.key == pygame.K_BACKSPACE:
                 self.design.name = self.design.name[:-1]
             elif e.unicode and (e.unicode.isalnum() or e.unicode in " -_") and len(self.design.name) < 20:
@@ -241,7 +252,9 @@ class Editor:
             self.go()
 
     def mouse_down(self, e):
-        self.typing = self.capture = False
+        if self.typing:
+            self.named()
+        self.capture = False
         self.rebinding = None
         if e.button == 1 and self.buttons.click(e.pos):
             self.speaker.play("click")

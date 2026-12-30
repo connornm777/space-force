@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+import droplet
 from parts import EXHAUST_SPEED, ION_POWER
 
 WHEEL_TORQUE, WHEEL_LIMIT = 90.0, 150.0   # the command module's reaction wheel: torque and momentum it can hold
@@ -114,6 +115,8 @@ class Craft:
         self.xy = np.array([(p.x, p.y) for p in parts], float)
         self.dry = np.array([p.type.mass for p in parts])
         self.crush = np.array([p.type.crush for p in parts])
+        self.jolt = np.array([p.type.jolt for p in parts])
+        self.droplet = any(p.droplet for p in parts)
         self.impact = np.zeros((len(parts), 2))
         self.com = None
         self.update_mass()
@@ -384,6 +387,9 @@ class Craft:
 
     def abilities(self):
         """Force the flight computer can get in each direction, and the torque it can turn with."""
+        if self.droplet:
+            most = self.mass * droplet.ACCELERATION
+            return {"forward": most, "back": most, "left": most, "right": most, "turn": 100 * self.inertia}
         ways = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
         able = {name: max(0.0, float(self.engines_for(way)[1])) for name, way in ways.items()}
         able["turn"] = float(min(self.engines_for_turn(1)[1], self.engines_for_turn(-1)[1]))
@@ -434,13 +440,17 @@ class Craft:
 
     def hit(self, i, impulse):
         """Apply a collision impulse (world) to part i."""
+        if self.droplet:
+            return
         arm = self.world_parts()[i] - self.pos
         self.vel = self.vel + impulse / self.mass
         self.spin += float(cross(arm, impulse)) / self.inertia / self.scale ** 2
-        self.impact[i] += impulse / CONTACT_TIME / self.scale
+        self.impact[i] += impulse / CONTACT_TIME / self.scale * self.jolt[i]
 
     def shove(self, i, force, dt):
         """Push part i with a steady force (world) for dt."""
+        if self.droplet:
+            return
         arm = self.world_parts()[i] - self.pos
         self.vel = self.vel + force * dt / self.mass
         self.spin += float(cross(arm, force)) * dt / self.inertia / self.scale ** 2
@@ -448,6 +458,8 @@ class Craft:
 
     def step(self, world, dt):
         """Advance by dt. Returns (indices of crushed parts, indices of broken welds)."""
+        if self.droplet:
+            return droplet.fly(self, world, dt)
         self.age += dt
         self.update_mass()
         R = self.rotation()

@@ -103,11 +103,6 @@ class Radar:
             if track.ship and key not in self.tracks:
                 world.noise("contact", here)
         self.tracks = tracks
-        if world.warping:                      # too fast to look only now and then
-            for t in tracks.values():
-                t.impact = world.warp.threats.get(id(t.thing))
-            self.check = 0
-            return
         self.check -= dt
         if self.check <= 0:
             self.check = CHECK
