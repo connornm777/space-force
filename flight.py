@@ -46,7 +46,7 @@ def make_stars():
     """Three repeating tiles, drawn at different scroll speeds for depth.
     Star positions are kept too, so a black hole can bend them one by one."""
     layers = []
-    for count, drift, bright in ((220, 0.02, 90), (120, 0.06, 150), (50, 0.15, 230)):
+    for count, drift, bright in ((420, 0.02, 95), (180, 0.06, 150), (60, 0.15, 230)):
         tile = pygame.Surface((1024, 1024))
         stars = []
         for _ in range(count):
@@ -59,12 +59,32 @@ def make_stars():
     return layers
 
 
+CLOUD_CELL, CLOUD_DRIFT = 4, 0.015     # pixels per point of the clouds, and how fast they scroll
+
+
+def make_clouds(n=256):
+    """Faint wisps of gas behind the stars, as a repeating picture. Their threads show how space bends."""
+    dice = np.random.default_rng(5)
+    kx, ky = np.meshgrid(np.fft.fftfreq(n) * n, np.fft.fftfreq(n) * n, indexing="ij")
+    k = np.maximum(np.hypot(kx, ky), 1)
+    def noise(power, least):
+        wave = np.fft.ifft2(np.fft.fft2(dice.normal(size=(n, n))) * (k >= least) / k ** power).real
+        return wave / wave.std()
+    threads = np.exp(-(noise(1.9, 3) / 0.22) ** 2) + 0.6 * np.exp(-(noise(1.7, 6) / 0.2) ** 2)
+    patches = np.clip(0.7 + 0.3 * noise(2.2, 1), 0.3, 1.2)
+    hue = np.clip(0.5 + 0.4 * noise(2.2, 1), 0, 1)[..., None]
+    glow = (patches * (0.25 + threads))[..., None] * (hue * (34, 18, 50) + (1 - hue) * (10, 28, 46))
+    return np.clip(glow + (4, 5, 12), 0, 90).astype(np.uint8)
+
+
 class Flight:
     def __init__(self, parts_factory, start, leave, speaker, keys=None):
         self.controls = keys or controls.Controls()
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
         self.speaker = speaker
-        self.stars = make_stars()
+        self.stars, self.clouds = make_stars(), make_clouds()
+        size = [CLOUD_CELL * n for n in self.clouds.shape[:2]]
+        self.cloud_tile = pygame.transform.smoothscale(pygame.surfarray.make_surface(self.clouds), size).convert()
         self.armed = None          # key of the weapon group last chosen for the mouse
         self.restart()
 
@@ -241,13 +261,15 @@ class Flight:
             self.draw_floor(surf)
         holes = [b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
                  and self.visible(b.pos, b.radius * 12)]
-        real, jump = len(holes), self.world.warp
+        jump = self.world.warp
         if jump:                                   # both ends of a wormhole bend light as well
             for end in jump.ends:
                 if self.visible(end.pos, 12 * jump.radius):
-                    holes.append(SimpleNamespace(pos=end.pos, radius=jump.size() / 2))
+                    holes.append(SimpleNamespace(pos=end.pos, radius=0.8 * jump.size()))
         if self.world.fluid:
             self.draw_fluid(surf)
+        if not (self.world.curved or self.world.fluid):
+            self.draw_clouds(surf, holes)
         for tile, drift, stars in self.stars if not (self.world.curved or self.world.fluid) else ():
             ox, oy = int(-self.eye[0] * drift * 4) % 1024 - 1024, int(self.eye[1] * drift * 4) % 1024 - 1024
             corners = [(x, y) for x in range(ox, self.size[0], 1024) for y in range(oy, self.size[1], 1024)]
@@ -256,8 +278,6 @@ class Flight:
             else:
                 for corner in corners:
                     surf.blit(tile, corner)
-        if holes:
-            self.draw_bent_grid(surf, holes, 1.0 if real else 0.3 + 0.7 * min(1.0, jump.age / warp.FORMING), jump)
         for b in self.world.bodies:
             self.draw_body(surf, b)
         self.draw_path(surf)
@@ -367,38 +387,46 @@ class Flight:
             stretch = np.maximum(stretch, more)
         return shifted, stretch, out
 
+    def draw_clouds(self, surf, holes):
+        """The gas in the background. Near holes, each point shows what the light that ends there came from."""
+        w, h = self.size
+        ox, oy = self.eye[0] * CLOUD_DRIFT * 4, -self.eye[1] * CLOUD_DRIFT * 4
+        if not holes:
+            n = self.cloud_tile.get_width()
+            for x in range(int(-ox) % n - n, w, n):
+                for y in range(int(-oy) % n - n, h, n):
+                    surf.blit(self.cloud_tile, (x, y))
+            return
+        x = np.arange(0, w + CLOUD_CELL, CLOUD_CELL, dtype=np.float32)[:, None]
+        y = np.arange(0, h + CLOUD_CELL, CLOUD_CELL, dtype=np.float32)[None, :]
+        from_x, from_y = x + np.float32(ox % (CLOUD_CELL * 256)), y + np.float32(oy % (CLOUD_CELL * 256))
+        for hole in holes:
+            cx, cy = self.px(hole.pos)
+            dx, dy = x - np.float32(cx), y - np.float32(cy)
+            pull = np.float32((2 * hole.radius * self.shown_zoom) ** 2) / np.maximum(dx * dx + dy * dy, 1)
+            from_x, from_y = from_x - dx * pull, from_y - dy * pull
+        n = len(self.clouds)
+        seen = self.clouds[(from_x / CLOUD_CELL).astype(np.int32) % n, (from_y / CLOUD_CELL).astype(np.int32) % n]
+        cols, rows = seen.shape[:2]
+        surf.blit(pygame.transform.smoothscale(pygame.surfarray.make_surface(seen), (cols * CLOUD_CELL, rows * CLOUD_CELL)), (0, 0))
+
     def draw_bent_stars(self, surf, holes, stars, corners):
         spots = np.array([(cx + x, cy + y) for cx, cy in corners for x, y, _ in stars], float)
         colors = [c for _ in corners for _, _, c in stars]
         main, stretch, out = self.bend_all(holes, spots)
-        arc = np.stack([-out[:, 1], out[:, 0]], -1) * np.minimum(stretch, 25)
+        arc = np.stack([-out[:, 1], out[:, 0]], -1) * (np.minimum(stretch, 25) - 1)
         w, h = self.size
         for (x, y), (ax, ay), c in zip(main.tolist(), arc.tolist(), colors):
             if -30 < x < w + 30 and -30 < y < h + 30:
                 pygame.draw.line(surf, c, (x - ax, y - ay), (x + ax, y + ay))
         for hole in holes:
+            if 2 * hole.radius * self.shown_zoom < 200:            # a small one shows next to nothing of these
+                continue
             second = self.bend(hole, spots)[1]
             edge = np.sqrt(((second - self.px(hole.pos)) ** 2).sum(-1)) > hole.radius * self.shown_zoom
             for (x, y), c in zip(second[edge].tolist(), [c for c, k in zip(colors, edge) if k]):
                 if 0 <= x < w and 0 <= y < h:
                     surf.set_at((int(x), int(y)), tuple(v // 2 for v in c))
-
-    def draw_bent_grid(self, surf, holes, strength, jump):
-        """A flat grid behind the holes, seen through the bent space around it."""
-        gap = 12.5 if jump else 50.0
-        while gap * self.shown_zoom < 45:
-            gap *= 2
-        half = np.array(self.size) / 2 / self.shown_zoom + gap
-        color = tuple(int(4 + (c - 4) * strength) for c in ((66, 50, 120) if jump else (30, 38, 66)))
-        fixed = holes[0].pos if len(self.world.bodies) == 1 and holes[0] is self.world.bodies[0] else np.zeros(2)
-        lo, hi = self.eye - half - fixed, self.eye + half - fixed
-        for axis in (0, 1):
-            along = np.linspace(lo[1 - axis], hi[1 - axis], 160)
-            for k in range(math.floor(lo[axis] / gap), math.ceil(hi[axis] / gap) + 1):
-                line = np.empty((160, 2))
-                line[:, axis], line[:, 1 - axis] = (k + 0.5) * gap, along
-                screen = (line + fixed - self.eye) * (self.shown_zoom, -self.shown_zoom) + self.mid
-                pygame.draw.aalines(surf, color, False, self.bend_all(holes, screen)[0].tolist())
 
     def draw_hole(self, surf, b):
         x, y = self.px(b.pos)
