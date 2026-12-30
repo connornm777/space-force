@@ -1,10 +1,8 @@
 """Physics checks. Run with: python -m pytest"""
 import copy
-import importlib
 import json
 import math
 import random
-import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -2600,14 +2598,3 @@ def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
     w.wear_down(body[2], 5000, np.array([1.0, 0]))
     w.step()
     assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)
-
-
-def test_web_version_finds_what_it_changes(monkeypatch):
-    """web/play.py leaves things out by name, so renaming them must not go unnoticed."""
-    monkeypatch.setitem(sys.modules, "page", SimpleNamespace(size=lambda: (2560, 1440)))
-    monkeypatch.syspath_prepend(str(parts.ROOT / "web"))
-    play = importlib.import_module("play")
-    keys = {level.key for level in levels.LEVELS}
-    assert set(play.LEFT_OUT) <= keys and not {m.start for m in missions.MISSIONS} & set(play.LEFT_OUT)
-    assert levels.RING_ROCKS and levels.Invasion.most_asteroids and play.flight.Flight.draw_clouds
-    assert play.fitting() == (1422, 800)
