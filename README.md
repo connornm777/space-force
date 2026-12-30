@@ -38,8 +38,9 @@ python main.py
 | Ammo store | 500 rounds for guns and 5 slugs for rail guns, shared by the whole ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers lasers, ion thrusters, force fields and the warp drive. The command module slowly recharges it. |
-| Warp drive (beta) | Shoots out the two ends of a wormhole. Takes half a full battery. |
+| Battery | Powers lasers, ion thrusters, force fields, wormholes and the warp drive. The command module slowly recharges it. |
+| Wormhole generator | Shoots out the two ends of a wormhole. Takes half a full battery. |
+| Warp drive (beta) | Very fast travel in a straight line, and very risky. Runs on the battery. |
 
 ## Flight
 
@@ -62,12 +63,12 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` warp drive,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` wormhole, `5` warp drive,
 `B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
 
-**Weapons.** Guns, lasers, missiles, rail guns and the warp drive are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles, rail guns and wormholes are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -98,14 +99,24 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
 
-**Warp drive (beta).** It works like a gun. Press `T` to select it, then hold the click: both ends of a wormhole shoot out
+**Radar range.** `R` switches the radar between near and far. Near is for dodging and shooting. Far sees ten times further, for
+finding your way and aiming wormholes: small asteroids are left out, and clicking there fires no other weapon.
+
+**Warp drive (beta).** Point the nose at open space and press `5`. After 3 seconds of charging the ship shoots off in a bubble, faster and
+faster, up to about 18 times orbit speed. The turn and slide keys only bend the course a little, and with a delay. `5` again shuts it down, which
+takes 2.5 seconds, and then you have the speed from before the warp. If the bubble touches anything, your ship is destroyed and the other thing
+is not. A red warning counts down to whatever is in the way. Engines, weapons and force fields do nothing in warp. It takes 30
+battery charge to start and 8 per second, and shuts down when the battery is empty. It does not work in hyperbolic space.
+
+**Wormhole.** It works like a gun. Press `T` to select it, then hold the click: both ends of a wormhole shoot out
 towards the mouse. One is slow and stays close, the other gets faster and faster. Let go, and they stop there and open for
 15 seconds. The longer you hold, the further it reaches: about 1,000 after 2 seconds, 11,000 after 6. After 9 seconds, or
 when the fast end reaches a planet, they open by themselves. The map (`Tab`) and the radar show both ends.
-Ships, asteroids and shots pass through in both directions, and hostile ships will follow you. Time running out does you no harm,
+The near end sucks in ships, asteroids and shots around it, and the far end spits them out, so you can use it to get rid of enemies or to
+shoot rocks at them. Your own ship only feels it close by. Anything fast enough can also go in at the far end, and hostile ships will follow you. Time running out does you no harm,
 unless part of your ship is inside either end when it closes: those parts are cut away. The same goes for everyone else.
 Both ends drift along the orbit you were on, or stay put if you were hovering or on the ground. Firing takes 50 battery
-charge. It does not work in hyperbolic space. The starter ship `voyager` has one.
+charge. It does not work in hyperbolic space. The starter ship `voyager` has both this and the warp drive.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar shows them in red. Hits wear parts down until
@@ -169,6 +180,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `warp.py` | The warp drive |
+| `wormhole.py` | Wormholes |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |

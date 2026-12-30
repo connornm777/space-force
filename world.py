@@ -11,6 +11,7 @@ import rail
 import missions
 import warp
 import weapons
+import wormhole
 from craft import SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
 from weapons import PART_RADIUS
@@ -132,7 +133,9 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
-        self.warp = None           # the wormhole that is open, see warp.py
+        self.wormhole = None           # the wormhole that is open, see wormhole.py
+        self.warp = None           # the warp drive while it charges or runs, see warp.py
+        self.steer = 0             # which way the pilot bends a warp: 1 left, -1 right
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -162,6 +165,11 @@ class World:
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
 
+    @property
+    def warping(self):
+        """Whether the pilot's ship is inside a warp bubble."""
+        return self.warp is not None and self.warp.running
+
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
 
@@ -183,7 +191,7 @@ class World:
 
     def away(self, pos):
         """How far something is from the player, or from an end of the wormhole if that is closer."""
-        ends = [end.pos for end in self.warp.ends] if self.warp else []
+        ends = [end.pos for end in self.wormhole.ends] if self.wormhole else []
         return min(self.distance(pos, p) for p in [self.player.pos, *ends])
 
     def circle(self, centre, radius):
@@ -279,6 +287,10 @@ class World:
         if craft is None:
             return
         fired = []
+        if any(p.kind == "drive" and key in p.keys for p in craft.parts):
+            warp.switch(self)
+        if self.warping:                   # nothing else works in there
+            return
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -300,13 +312,15 @@ class World:
         mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
+        if self.warping:
+            keys, turn, fire, push = (), None, None, (0.0, 0.0)
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
             if p.weapon:
                 p.on = fire in p.keys
                 lock |= p.on and p.kind == "missile"
-            elif not p.toggle and p.kind not in ("booster", "separator", "field"):
+            elif not p.toggle and p.kind not in ("booster", "separator", "field", "drive"):
                 p.on = any(k in keys for k in p.keys)
 
         # missiles lock while the button is held and launch when it is let go
@@ -351,8 +365,13 @@ class World:
             self.fort.update(self, dt)
         if self.mission:
             self.mission.update(self, dt)
-        warp.update(self, dt)
+        wormhole.update(self, dt)
+        if self.warp:
+            self.warp.update(self, dt)
         for craft in list(self.crafts):
+            if craft is self.player and self.warping:
+                craft.recharge(GENERATOR * dt)
+                continue
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
             crushed, broken = craft.step(self, local)

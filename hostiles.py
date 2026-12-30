@@ -128,7 +128,7 @@ def steer(world, c, target):
 
 def shortcut(world, c, target, dist):
     """The end of an open wormhole to fly into, if the player is closer that way."""
-    hole = world.warp
+    hole = world.wormhole
     if not (hole and hole.open) or c.radius > hole.radius:
         return None
     for here, there in (hole.ends, hole.ends[::-1]):
