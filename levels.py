@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import missions
-from craft import perp
+from craft import cross, perp
 from fluid import Fluid
 from fort import Fort
 from hyperbolic import Hyperbolic
@@ -67,6 +67,29 @@ class Pocket(World):
         craft.pos = pad.pos + (0, pad.radius - (craft.r[:, 1].min() - 0.5))
 
 
+class Giant(World):
+    """A planet so big and heavy that reaching orbit takes a strong ship and most of its fuel."""
+    map_zoom = 0.02
+    clear_height = 800.0             # no hostile ships during the climb
+
+    def arrange(self, craft, start):
+        self.home = None
+        planet = Body("Colossus", np.zeros(2), 10000, 18, math.inf, (150, 90, 70))
+        self.bodies = [planet]
+        craft.pos = np.array([0.0, planet.radius - (craft.r[:, 1].min() - 0.5)])
+
+    def populate(self):
+        """Rocks only high up, going the same way round as the ship: the other way they would be twice as fast as it."""
+        if self.player and self.altitude(self.player.pos, self.bodies[0]) > 1000:
+            super().populate()
+
+    def add_orbiting(self, pos):
+        before = len(self.asteroids)
+        super().add_orbiting(pos)
+        if len(self.asteroids) > before and cross(self.player.pos, self.player.vel) > 0:
+            self.asteroids[-1].vel = -self.asteroids[-1].vel
+
+
 class Stronghold(World):
     """A bare planet with an enemy base on it. Radar sees far enough to show the guns before they fire."""
     map_zoom, radar_range = 0.15, 2500.0
@@ -86,13 +109,17 @@ class Level:
     name: str
     brief: str
     world: type = World
+    gravity: float = 6.0             # on the ground there, or at Home
+    grounded: bool = False           # whether ships have to lift off
     free: bool = True                # whether it can be flown without a mission
 
 
 LEVELS = [
-    Level("pad", "Home", "Lift off from the ground, with a whole solar system above you."),
+    Level("pad", "Home", "Lift off from the ground, with a whole solar system above you.", grounded=True),
     Level("orbit", "Home orbit", "The same solar system, starting in orbit. Good for ships too heavy to lift off."),
-    Level("pocket", "Pocket planets", "Eight tiny planets around a small star. Hop from one to the next.", Pocket),
+    Level("pocket", "Pocket planets", "Eight tiny planets around a small star. Hop from one to the next.", Pocket, gravity=4.0, grounded=True),
+    Level("giant", "Colossus", "A huge, heavy planet with three times Home's gravity. Orbit takes seven times the speed.", Giant,
+          gravity=18.0, grounded=True),
     Level("ring", "The ring", "Start in the middle of a planet's crowded ring. Bring guns, or steer well.", Ring),
     Level("hole", "Black hole", "It grows with every rock that falls in, and slows your clock when you get close."),
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),

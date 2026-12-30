@@ -12,7 +12,6 @@ from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, loa
 
 LEFT, RIGHT = 220, 290
 WAYS = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
-HOME_GRAVITY = 6.0
 MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
              "left meta", "right meta", "caps lock"}
 
@@ -40,6 +39,7 @@ class Editor:
         self.capture = self.typing = False  # waiting for a key to bind / a name
         self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
         self.cell, self.view = 36.0, [0.0, -3.0]
+        self.doomed = None                 # the saved ship waiting for a yes before it is deleted
         self.scroll = 0                    # first ship shown in the list
         self.note = ""
         self.open("scout")
@@ -73,7 +73,24 @@ class Editor:
 
     def save(self):
         self.design.save()
+        self.names, self.saved = Design.names(), Design.saved()
         self.note = f"Saved {self.design.name}"
+
+    def ask_delete(self, name):
+        self.doomed = name
+        self.note = f"Bring back the original {name}?" if Design.starter(name) else f"Delete {name} for good?"
+
+    def delete_ship(self, name):
+        """Delete a ship the pilot saved. If it is open it stays on the grid, so Save can bring it back."""
+        self.doomed = None
+        self.speaker.play("remove")
+        Design.delete(name)
+        if name == self.design.name and Design.starter(name):
+            self.open(name)
+        self.names, self.saved = Design.names(), Design.saved()
+        self.scroll = max(0, min(len(self.names) - 1, self.scroll))
+        self.note = f"{name} is back to the original" if Design.starter(name) else \
+            f"Deleted {name}" + (". Save brings it back" if name == self.design.name else "")
 
     def remember(self):
         self.undo = (self.undo + [copy.deepcopy(self.design.parts)])[-60:]
@@ -86,13 +103,14 @@ class Editor:
 
     def changed(self):
         self.note = ""
+        self.design.number()
         self.craft, self.loads = full_thrust_stress(self.design.flight_parts())
         c = self.craft
         self.uses = {name: c.engines_for(way)[0] for name, way in WAYS.items()}     # engines each flight key fires
         self.uses |= {"turn left": c.engines_for_turn(1)[0], "turn right": c.engines_for_turn(-1)[0]}
         self.able = c.abilities()
         self.loose = len(self.design.parts) - len(self.craft.parts)
-        self.names = Design.names()
+        self.names, self.saved = Design.names(), Design.saved()
 
     def twins(self, x, y, rot=0):
         spots = [(x, y, rot)]
@@ -139,6 +157,9 @@ class Editor:
         """Give the key to the selected parts, or take it away if they all have it."""
         self.remember()
         parts = self.bindable()
+        for p in parts:
+            if p.weapon and not p.chosen:        # the pilot's key replaces the automatic number
+                p.keys, p.chosen = [], True
         everyone = all(key in p.keys for p in parts)
         for p in parts:
             if everyone:
@@ -153,7 +174,7 @@ class Editor:
     def clear_keys(self):
         self.remember()
         for p in self.selected:
-            p.keys = []
+            p.keys, p.chosen = [], False         # weapons get their number back
         self.changed()
 
     def flip_toggle(self):
@@ -237,7 +258,7 @@ class Editor:
         elif e.key == pygame.K_s and e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META):
             self.save()
         elif e.key == pygame.K_ESCAPE:
-            self.tool, self.selected = None, []
+            self.tool, self.selected, self.doomed = None, [], None
         elif e.key == pygame.K_r:
             self.rotate()
         elif e.key in (pygame.K_q, pygame.K_m):
@@ -256,9 +277,13 @@ class Editor:
             self.named()
         self.capture = False
         self.rebinding = None
+        doomed = self.doomed
         if e.button == 1 and self.buttons.click(e.pos):
+            if self.doomed == doomed:            # clicked something else
+                self.doomed = None
             self.speaker.play("click")
             return
+        self.doomed = None
         if self.keys_open:
             self.keys_open = False
             return
@@ -408,7 +433,15 @@ class Editor:
             y += 28
             if y > h - 26:
                 break
-            self.buttons.add(surf, (12, y, LEFT - 24, 26), name, lambda name=name: self.open(name), name == self.design.name)
+            if name == self.doomed:
+                text(surf, "Undo changes?" if Design.starter(name) else "Delete it?", (16, y + 13), WARN, 20, "midleft")
+                self.buttons.add(surf, (LEFT - 104, y, 44, 26), "Yes", lambda name=name: self.delete_ship(name), color=BAD)
+                self.buttons.add(surf, (LEFT - 56, y, 44, 26), "No", lambda: (self.set("doomed", None), self.set("note", "")))
+                continue
+            mine = name in self.saved
+            self.buttons.add(surf, (12, y, LEFT - (54 if mine else 24), 26), name, lambda name=name: self.open(name), name == self.design.name)
+            if mine:
+                self.buttons.add(surf, (LEFT - 38, y, 26, 26), "x", lambda name=name: self.ask_delete(name), color=DIM)
 
     def draw_right(self, surf):
         w, h = surf.get_size()
@@ -422,7 +455,8 @@ class Editor:
         c = self.craft
         lift = sum(p.type.thrust for i, p in enumerate(c.parts)
                    if p.rot == 0 and (p.keys or p.kind in ENGINES) and not c.blocked[i])
-        ratio = lift / (c.mass * HOME_GRAVITY)
+        level = levels.find(getattr(self.start, "start", self.start))
+        ratio = lift / (c.mass * level.gravity)
         peak = self.loads.max() if len(self.loads) else 0
         idle = sum(1 for p in self.design.parts.values()
                    if not p.keys and p.usable and p.kind not in ENGINES)
@@ -445,7 +479,7 @@ class Editor:
             (idle, f"{idle} part(s) have no key", WARN),
             (dry, f"{dry} engine(s) have no fuel tank joined on", WARN),
             (blocked, f"{blocked} engine(s) blocked by the part behind", WARN),
-            (ratio <= 1 and "pad" in (self.start, getattr(self.start, "start", "")), "Too heavy to lift off, start in orbit", WARN),
+            (ratio <= 1 and level.grounded, f"Too weak to lift off {level.name}, add thrusters", WARN),
             (peak > 1, "Red welds will snap at full thrust", BAD),
         ]
         for wrong, message, color in problems:
@@ -515,16 +549,17 @@ class Editor:
             kinds[p.type.name.lower()] = kinds.get(p.type.name.lower(), 0) + 1
         fires = ", ".join(f"{n}x {kind}" for kind, n in kinds.items())
         best = max(self.able[way] for way in WAYS)
+        level = levels.find(getattr(self.start, "start", self.start))
         if name in WAYS:
             if not engines:
                 return "No automatic engine can push this way", True
-            return f"{fires}  ({self.able[name] / self.craft.mass / HOME_GRAVITY:.1f}x weight)", False
+            return f"{fires}  ({self.able[name] / self.craft.mass / level.gravity:.1f}x weight)", False
         if name in ("turn left", "turn right"):
             return "reaction wheel" + (f", {fires}" if fires else ""), False
         if name == "stop" and best == 0:
             return "Needs an engine on automatic", True
-        if name == "hover" and best < 1.05 * self.craft.mass * HOME_GRAVITY:
-            return "Too weak to hover at Home. May work on small moons" if best else "Needs an engine on automatic", True
+        if name == "hover" and best < 1.05 * self.craft.mass * level.gravity:
+            return f"Too weak to hover at {level.name if level.grounded else 'Home'}. May work on small moons" if best else "Needs an engine on automatic", True
         return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "stop": "Turns the ship and burns until it stands still",
                 "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
                 "hover": "Then forward climbs, back lands softly, sideways drifts"}[name], False
@@ -577,7 +612,7 @@ class Editor:
             y += 22
             self.buttons.add(surf, (x, y, half, 30), "Press a key..." if self.capture else "Add key (E)",
                              lambda: self.set("capture", True), self.capture)
-            self.buttons.add(surf, (x + half + 6, y, half, 30), "Automatic" if len(engines) == len(parts) else "Clear keys",
+            self.buttons.add(surf, (x + half + 6, y, half, 30), "Automatic" if all(p.kind in ENGINES or p.weapon for p in parts) else "Clear keys",
                              self.clear_keys)
             y += 36
             if any(not p.automatic for p in engines):
