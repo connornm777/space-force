@@ -155,8 +155,9 @@ ship can lift off from the chosen level. Climb a little, then lean over: speed a
 **They came from space.** Flying saucers come in three waves. They ignore inertia, fire short bursts, and use tractor
 beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
 
-**Whale rider.** A space whale circles, then charges and swallows what it catches. Get out of the way of its mouth, harpoon
-it, wind yourself in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too.
+**Squid rider.** A giant squid circles, then charges and swallows what it catches. Two long tentacles grab asteroids and
+throw them backward, and each throw drives it forward, so it is slower where there are no rocks. Get out of the way of its
+mouth, harpoon it, wind yourself in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too.
 Both levels can also be flown freely.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
@@ -216,7 +217,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
-| `saucers.py`, `whale.py` | The flying saucers, and the space whale |
+| `saucers.py`, `squid.py` | The flying saucers, and the giant squid |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |

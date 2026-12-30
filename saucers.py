@@ -107,7 +107,7 @@ def choose(world, c, target):
     taken = [p.saucer.beam.thing for o in world.crafts for p in o.parts if p.saucer and p.saucer.beam]
     if world.tractor:
         taken.append(world.tractor.thing)
-    rocks = [a for a in world.asteroids if a.radius < BIGGEST and a not in taken and not a.whale
+    rocks = [a for a in world.asteroids if a.radius < BIGGEST and a not in taken and not a.squid
              and math.hypot(*(a.pos - c.pos)) < REACH]
     reachable = math.hypot(*(target.pos - c.pos)) < REACH and not target.droplet and not target.landed
     if rocks and (random.random() < ROCK_SHARE or not reachable):

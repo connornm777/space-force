@@ -11,7 +11,7 @@ from fluid import Fluid
 from fort import Fort
 from hyperbolic import Hyperbolic
 from twins import Twins
-from whale import Whale
+from squid import Squid
 from world import ASTEROID_RANGE, Asteroid, Body, World
 
 RING, RING_ROCKS = (1000.0, 1200.0), 220
@@ -105,25 +105,25 @@ class Invasion(World):
 
 
 class Deep(World):
-    """Empty space, far from everything, with a whale in it."""
+    """Empty space, far from everything, with a giant squid in it."""
     most_hostiles, map_zoom = 0, 0.6
-    ROCKS, NEAR = 26, 600.0
+    ROCKS, NEAR = 45, 550.0
 
     def arrange(self, craft, start):
         self.home = None
         self.bodies = [Body("Faraway", np.array([0.0, -30000.0]), 900, 3, math.inf, (120, 110, 170))]
         self.hostile_wait = math.inf
-        self.whale = Whale(self, craft.pos + (-230.0, 60.0), 0.0)
+        self.squid = Squid(self, craft.pos + (-380.0, 120.0), 0.0)
 
     def populate(self):
-        """A few drifting rocks to hide behind, or to throw."""
+        """A few drifting rocks to throw. The squid throws them too."""
         if self.player is None:
             return
-        self.asteroids = [a for a in self.asteroids if a.whale or self.away(a.pos) < 1.3 * self.NEAR]
-        if len(self.asteroids) < self.ROCKS + len(self.whale.body):
+        self.asteroids = [a for a in self.asteroids if a.squid or self.away(a.pos) < 1.3 * self.NEAR]
+        if len(self.asteroids) < self.ROCKS + len(self.squid.body):
             a, r = random.uniform(0, 2 * math.pi), self.NEAR * (random.uniform(0.15, 1.2) if self.time < 1 else 1.2)
             spot = self.player.pos + r * np.array([math.cos(a), math.sin(a)])
-            if math.hypot(*(spot - self.whale.body[0].pos)) > 60:
+            if math.hypot(*(spot - self.squid.body[0].pos)) > 90:
                 self.asteroids.append(Asteroid(spot, np.random.uniform(-3, 3, 2), random.uniform(1.5, 5)))
 
 
@@ -163,7 +163,7 @@ LEVELS = [
     Level("fluid", "Fluid space", "Everything drags and makes waves, and the waves push back.", Fluid),
     Level("hyperbolic", "Hyperbolic space", "Straight lines drift apart, and there is far too much room.", Hyperbolic),
     Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, and pull you in.", Invasion),
-    Level("whale", "Space whale", "It eats ships. Harpoon it and you can ride on its back.", Deep),
+    Level("squid", "Giant squid", "It eats ships and throws rocks. Harpoon it and you can ride on its back.", Deep),
     Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),
 ]
 

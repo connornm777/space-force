@@ -142,8 +142,8 @@ def caught_at(world, hook):
 
 
 def pull(world, craft, hook, dt):
-    if world.whale and world.whale.saddle and world.whale.saddle[0] is hook:
-        return                                     # the ship sits on the whale's back
+    if world.squid and world.squid.saddle and world.squid.saddle[0] is hook:
+        return                                     # the ship sits on the squid's back
     i, here = mount(craft, hook)
     found = caught_at(world, hook)
     if found is None:

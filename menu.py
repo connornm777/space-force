@@ -41,13 +41,19 @@ def picture(key):
             disc(x, y - k * 0.3, k * 0.55, (150, 215, 230))
             pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
         disc(112, 128, 13, (130, 125, 115))
-    elif key == "whale":
-        for x, y, r in ((52, 82, 27), (78, 80, 31), (102, 88, 25), (122, 102, 16), (138, 118, 9)):
-            disc(x, y, r, (62, 92, 150))
-        pygame.draw.polygon(s, (62, 92, 150), [(136, 118), (168, 112), (152, 126), (150, 154)])
-        pygame.draw.polygon(s, (6, 8, 18), [(20, 84), (50, 94), (24, 106)])
-        disc(52, 74, 4, INK)
-        pygame.draw.polygon(s, INK, [(84, 26), (92, 48), (76, 48)])
+    elif key == "squid":
+        skin = (150, 58, 72)
+        pygame.draw.polygon(s, (98, 38, 47), [(88, 4), (140, 50), (36, 50)])
+        pygame.draw.polygon(s, skin, [(88, 6), (112, 46), (108, 92), (68, 92), (64, 46)])
+        disc(88, 94, 21, skin)
+        for k in range(6):
+            x = 73 + 6 * k
+            pygame.draw.lines(s, skin, False, [(x, 108), (x + (k - 2.5) * 4, 132), (x + (k - 2.5) * 2, 154)], 5)
+        for d in (-1, 1):
+            pygame.draw.lines(s, skin, False, [(88 + d * 14, 106), (88 + d * 52, 124), (88 + d * 64, 92)], 5)
+            disc(88 + d * 64, 86, 11, (130, 125, 115))
+            disc(88 + d * 13, 92, 6, INK)
+            disc(88 + d * 13, 93, 3, (10, 14, 24))
     elif key == "orbit":
         disc(88, 88, 38, (70, 130, 190))
         disc(88, 88, 70, ACCENT, 2)
