@@ -133,7 +133,7 @@ def shortcut(world, c, target, dist):
         return None
     for here, there in (hole.ends, hole.ends[::-1]):
         to = math.hypot(*(here.pos - c.pos))
-        if there.body is None and to < LOSE_AT and to + math.hypot(*(target.pos - there.pos)) < 0.7 * dist:
+        if to < LOSE_AT and to + math.hypot(*(target.pos - there.pos)) < 0.7 * dist:
             return here
     return None
 

@@ -78,6 +78,7 @@ def make_effects(rng):
         "gun": gun_shot(rng, 92), "gun 2": gun_shot(rng, 98), "gun 3": gun_shot(rng, 87),
         "rail": 0.7 * np.tanh(2.5 * (fade(tone(1.8, 130, 30), 0.4) + 0.7 * fade(n(1.8, 40, 900), 0.25))) + 0.4 * fade(n(1.8, 1500, 9000), 0.02)
                 + 0.15 * ring(1.8, (410, 977, 1530), 0.4),
+        "harpoon": 0.5 * fade(n(0.7, 300, 5000), 0.05) + 0.35 * ring(0.7, (240, 610, 1370), 0.15),
         "empty": 0.3 * fade(n(0.05, 1500, 6000), 0.008),
         "hit": 0.4 * fade(n(0.2, 500, 4000), 0.03) + 0.4 * ring(0.2, (520, 1130, 1870), 0.06),
         "crunch": 0.6 * fade(n(0.6, 100, 2500), 0.12) + 0.3 * ring(0.6, (180, 410, 770), 0.18),
@@ -121,6 +122,7 @@ def make_loops(rng):
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
         "wormhole": 0.2 * (sine(73.5) + 0.7 * sine(110.25) + 0.4 * sine(185)) * (0.65 + 0.35 * slow(20)) + 0.1 * n(4, 200, 1500),
+        "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
@@ -231,7 +233,7 @@ def nearness(ear, pos):
     return 1 / (1 + (math.hypot(pos[0] - ear[0], pos[1] - ear[1]) / HEARING) ** 2)
 
 
-JETS = {"thruster": "engine", "booster": "engine", "side": "jets", "ion": "ion"}
+JETS = {"thruster": "engine", "side": "jets", "ion": "ion"}
 
 
 def flight_loops(world, ear):
@@ -254,8 +256,10 @@ def flight_loops(world, ear):
         loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
     if world.player:
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
+    if any(h.holding and h.part.on for h in world.hooks):
+        loops["winch"] = 0.7
     if world.wormhole:
-        loops["wormhole"] = 1 - 0.7 * world.wormhole.left / (wormhole.FORMING + wormhole.OPEN_TIME)
+        loops["wormhole"] = 0.5 if world.wormhole.flying else 1 - 0.7 * world.wormhole.left / (wormhole.FORMING + wormhole.OPEN_TIME)
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

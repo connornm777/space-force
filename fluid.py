@@ -229,7 +229,7 @@ class Fluid(World):
             self.shove(pos, -change * 40 * weapons.BULLET_MASS)      # far more than their real wake, so that it shows
             for b, c in zip(self.bullets, change):
                 b.vel = b.vel + c
-        super().move_bullets(dt)
+        weapons.move_bullets(self, dt)
 
     def shatter(self, a, push, scores=True):
         pieces = super().shatter(a, push, scores)

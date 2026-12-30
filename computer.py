@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from controls import Controls
-from craft import TURN_SPEED, WHEEL_TORQUE, perp
+from craft import TURN_SPEED, perp
 
 SIDES = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}    # as seen on the ship
 STOPPED = 0.6                        # speed that counts as standing still
@@ -103,7 +103,7 @@ class Computer:
     def turn_to(self, craft, angle):
         """Spin towards an angle, slowing down in time to stop there."""
         off = wrap(angle - craft.angle)
-        torque = max(self.known["turn"] if self.known else 0.0, 0.3 * WHEEL_TORQUE)
+        torque = max(self.known["turn"] if self.known else 0.0, 0.3 * craft.wheel_torque)
         spin = min(0.95 * TURN_SPEED, math.sqrt(0.8 * torque / craft.inertia * abs(off)), 2.5 * abs(off))
         return math.copysign(spin, off) / TURN_SPEED
 

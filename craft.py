@@ -14,7 +14,6 @@ import numpy as np
 import droplet
 from parts import EXHAUST_SPEED, ION_POWER
 
-WHEEL_TORQUE, WHEEL_LIMIT = 90.0, 150.0   # the command module's reaction wheel: torque and momentum it can hold
 TURN_SPEED = 2.0           # Left/Right will not spin the ship faster than this
 MAX_TENSION, MAX_COMPRESSION, MAX_SHEAR, MAX_BEND = 800.0, 1200.0, 450.0, 320.0
 CONTACT_TIME = 0.05        # seconds over which a collision is spread
@@ -159,6 +158,11 @@ class Craft:
         self.batteries = [p for p in self.parts if p.type.charge]
         self.magazines = [p for p in self.parts if p.type.ammo]
 
+        # the command module's reaction wheel and all gyroscopes work as one, each filled to the same share
+        room = np.array([p.type.spin_room for p in self.parts])
+        self.wheel_torque, self.wheel_limit = sum(p.type.torque for p in self.parts) or 1.0, float(room.sum()) or 1.0
+        self.wheel_share = room / self.wheel_limit
+
         m = len(self.joints)
         self.stress = np.zeros(m)
         if not m:
@@ -198,6 +202,10 @@ class Craft:
 
     def velocity_at(self, points):
         return self.vel + self.spin * perp(points - self.pos)
+
+    def held_spin(self):
+        """Angular momentum in the reaction wheel and the gyroscopes."""
+        return sum(p.wheel for p in self.parts)
 
     # ------------------------------------------------------------ stores: ammunition and battery power
 
@@ -272,7 +280,7 @@ class Craft:
                 F[i] = np.array(p.facing) * p.type.thrust * share
                 continue
             need, share = throttle * p.type.thrust / p.type.exhaust * dt, 1.0
-            tanks = [p] if p.kind == "booster" else self.tanks.get(self.fuel_group[i], [])
+            tanks = self.tanks.get(self.fuel_group[i], [])
             have = sum(t.fuel for t in tanks)
             if have <= 1e-9:
                 continue
@@ -320,14 +328,14 @@ class Craft:
             return 0.0
         self.save_battery()
         low = high = 0.0
-        held = self.command.wheel
+        held = self.held_spin()
         if self.turn is not None or self.push is not None and any(self.push):     # also evens out lopsided engines
-            low = max(-WHEEL_TORQUE, (held - WHEEL_LIMIT) / dt)
-            high = min(WHEEL_TORQUE, (held + WHEEL_LIMIT) / dt)
+            low = max(-self.wheel_torque, (held - self.wheel_limit) / dt)
+            high = min(self.wheel_torque, (held + self.wheel_limit) / dt)
         engines = [] if self.push is None else [i for i, p in enumerate(self.parts)
                                                 if p.automatic and not self.blocked[i] and self.supplied(i)]
         torque = self.wanted_spin_change() * self.inertia / dt
-        relief = 0.3 * held if engines and abs(held) > WHEEL_LIMIT / 3 else 0.0      # let engines empty a full wheel
+        relief = 0.3 * held if engines and abs(held) > self.wheel_limit / 3 else 0.0      # let engines empty a full wheel
         self.assist, wheel = self.share_out(engines, (0.0, 0.0) if self.push is None else self.push, torque, low, high, relief)
         return wheel
 
@@ -354,7 +362,7 @@ class Craft:
         columns[0, :-1] = along * thrust @ ahead
         columns[1, :-1] = across * (thrust[:, 1] * ahead[0] - thrust[:, 0] * ahead[1])
         columns[2, :-1] = twist * turning
-        columns[:, -1] = 0, 0, twist * WHEEL_TORQUE
+        columns[:, -1] = 0, 0, twist * self.wheel_torque
         columns /= most
         goal = np.array([along * want, 0.0, twist * torque]) / most
         curve = columns.T @ columns + np.diag([1e-4] * len(engines) + [1e-3])
@@ -362,11 +370,11 @@ class Craft:
         for k, i in enumerate(engines):                      # do not burn fuel for next to nothing
             if self.parts[i].kind != "ion":
                 slope[k] -= 0.02 * self.parts[i].type.thrust * EXHAUST_SPEED / self.parts[i].type.exhaust / most
-        slope[-1] += 1e-3 * relief / WHEEL_TORQUE
-        least = np.array([0.0] * len(engines) + [low / WHEEL_TORQUE])
-        limit = np.array([1.0] * len(engines) + [high / WHEEL_TORQUE])
+        slope[-1] += 1e-3 * relief / self.wheel_torque
+        least = np.array([0.0] * len(engines) + [low / self.wheel_torque])
+        limit = np.array([1.0] * len(engines) + [high / self.wheel_torque])
         share = within_limits(curve, slope, least, limit)
-        return {i: float(u) for i, u in zip(engines, share) if u > 0.01}, float(share[-1]) * WHEEL_TORQUE
+        return {i: float(u) for i, u in zip(engines, share) if u > 0.01}, float(share[-1]) * self.wheel_torque
 
     def engines_for(self, way):
         """Throttles of the automatic engines when pushing as hard as possible one way."""
@@ -374,13 +382,13 @@ class Craft:
         most = sum(max(0.0, np.dot(self.parts[i].facing, way)) * self.parts[i].type.thrust for i in engines)
         if not most:
             return {}, 0.0
-        used, _ = self.share_out(engines, (way[0] * most, way[1] * most), 0.0, -WHEEL_TORQUE, WHEEL_TORQUE)
+        used, _ = self.share_out(engines, (way[0] * most, way[1] * most), 0.0, -self.wheel_torque, self.wheel_torque)
         return used, sum(u * np.dot(self.parts[i].facing, way) * self.parts[i].type.thrust for i, u in used.items())
 
     def engines_for_turn(self, direction):
         """The same for turning on the spot: +1 left, -1 right. The torque includes the wheel's."""
         engines = [i for i, p in enumerate(self.parts) if p.automatic and not self.blocked[i] and self.supplied(i)]
-        used, wheel = self.share_out(engines, (0.0, 0.0), direction * 1e9, -WHEEL_TORQUE, WHEEL_TORQUE)
+        used, wheel = self.share_out(engines, (0.0, 0.0), direction * 1e9, -self.wheel_torque, self.wheel_torque)
         torque = sum(u * float(cross(self.r[i], np.array(self.parts[i].facing) * self.parts[i].type.thrust))
                      for i, u in used.items())
         return used, abs(torque + wheel)
@@ -468,8 +476,9 @@ class Craft:
         F = self.engine_forces(dt)
         T = np.zeros(len(self.parts))
         if self.command is not None:
-            T[self.parts.index(self.command)] = wheel
-            self.command.wheel -= wheel * dt       # it takes on the opposite spin, so the total never changes
+            T += wheel * self.wheel_share
+            for p, share in zip(self.parts, self.wheel_share):       # they take on the opposite spin, so the total never changes
+                p.wheel -= wheel * share * dt
         if world.fluid:
             drag = world.drag_on(self, self.world_parts(), F @ R.T, dt)
             self.drag = drag.sum(0) / self.mass
@@ -523,8 +532,8 @@ class Craft:
                           [(new[a], new[b]) for a, b in joints if a in new])
             piece.scale = self.scale
             if piece.command is None:
-                for p in piece.parts:   # nobody at the controls; lit boosters burn on
-                    p.on = p.on and p.kind == "booster"
+                for p in piece.parts:   # nobody at the controls
+                    p.on = False
             out.append(piece)
         return out
 

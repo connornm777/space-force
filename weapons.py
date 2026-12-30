@@ -1,5 +1,6 @@
 """Guns, lasers and force fields: anything a ship does to things it is not touching."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -10,14 +11,14 @@ GUN_DELAY, GUN_KICK = 0.17, 2.0            # seconds between shots, recoil impul
 HOSTILE_GUN = 1.2                          # hostile guns take this much longer between shots
 BULLET_SPEED, BULLET_LIFE = 220.0, 12.0
 BULLET_MASS = GUN_KICK / BULLET_SPEED
-BULLET_DAMAGE = 0.2                        # share of an ordinary part destroyed per hit
+BULLET_DAMAGE = 0.14                       # share of an ordinary part destroyed by a hit at BULLET_SPEED, see force_of
 MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
-LASER_DAMAGE = 0.86                        # ordinary parts destroyed per second
-LASER_MELT, BULLET_CHIP = 12.0, 7.5        # damage to asteroids per second and per hit, see Asteroid.toughness
-HOSTILE_LASER = 0.166                      # hostile lasers are this much weaker
+LASER_DAMAGE = 1.0                         # ordinary parts destroyed per second
+LASER_MELT, BULLET_CHIP = 14.0, 5.5        # damage to asteroids per second and per hit, see Asteroid.toughness
+HOSTILE_LASER = 0.143                      # hostile lasers are this much weaker
 
 FIELD_DEPTH = 14.0                         # thickness of the force field, starting at the ship's edge
 FIELD_POWER = 8.0                          # battery use per second
@@ -38,6 +39,12 @@ def closest(rel, path):
     and how far along (0 to 1) that happens. Works on arrays of either."""
     t = np.clip((rel * path).sum(-1) / np.maximum((path * path).sum(-1), 1e-9), 0, 1)
     return np.sqrt(((rel - t[..., None] * path) ** 2).sum(-1)), t
+
+
+def force_of(world, vel, target_vel, pos):
+    """How hard a bullet hits compared with a usual shot. It goes with its energy as seen from the target, so running
+    away from a shot softens it and flying into one makes it worse."""
+    return ((vel - target_vel) ** 2).sum() / (BULLET_SPEED * world.scale(pos)) ** 2
 
 
 def may_hit(craft, world, hostile):
@@ -78,18 +85,21 @@ def fire(world, dt):
 def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
     """Where to point a gun at `start`, moving at `vel`, so its bullet meets the thing.
 
-    Bullets fly straight and keep the gun's own speed, while the target falls along
-    its orbit. Returns a point to aim at, or None if no bullet lasts long enough.
+    Bullets keep the gun's own speed, and both they and the target fall under gravity.
+    Returns a point to aim at, or None if no bullet lasts long enough.
     """
     if world.own_aim:
         return world.intercept(start, vel, thing) if bullet_speed == BULLET_SPEED else None
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0
+    straight = vel + aim / max(math.hypot(*aim), 1e-6) * bullet_speed
+    shot = SimpleNamespace(pos=start.copy(), vel=straight)         # shows how far a bullet falls on the way
     before = math.hypot(*aim)                      # how far the bullet still trails the target
     while t < BULLET_LIFE:
         world.coast(ghost, step)
         t += step
-        last, aim = aim, ghost.pos - start - vel * t
+        world.coast(shot, step)
+        last, aim = aim, ghost.pos - start - vel * t - (shot.pos - start - straight * t)
         gap = math.hypot(*aim) - bullet_speed * t
         if gap <= 0:
             part = before / max(before - gap, 1e-9)
@@ -196,14 +206,14 @@ def move_bullets(world, dt):
                 spent.add(k)
                 world.burst(pos[k] + vel[k] * dt * when[k, m], rocks[m].vel, 4)
                 world.noise("hit", rocks[m].pos)
-                world.wear_down(rocks[m], BULLET_CHIP, vel[k], scores=not world.bullets[k].hostile)
+                world.wear_down(rocks[m], BULLET_CHIP * force_of(world, vel[k], rocks[m].vel, pos[k]), vel[k], scores=not world.bullets[k].hostile)
     for m in world.missiles:
         if m.age > MISSILE_SAFE:
             near, _ = closest(m.pos - pos, (vel - m.vel) * dt)
             for k in np.flatnonzero(near < MISSILE_SIZE * world.scale(m.pos)):
                 if k not in spent and not (world.bullets[k].hostile and m.hostile):
                     spent.add(k)
-                    m.health -= BULLET_DAMAGE
+                    m.health -= BULLET_DAMAGE * force_of(world, vel[k], m.vel, m.pos)
     for craft in list(world.crafts):
         close = np.sqrt(((craft.pos - pos) ** 2).sum(-1)) < craft.radius + 8
         for k in np.flatnonzero(close):
@@ -218,7 +228,7 @@ def move_bullets(world, dt):
                 craft.hit(i, (b.vel - craft.vel) * BULLET_MASS)
                 world.burst(craft.world_parts()[i], craft.vel, 3)
                 world.noise("hit", b.pos)
-                world.hurt(craft, i, BULLET_DAMAGE)
+                world.hurt(craft, i, BULLET_DAMAGE * force_of(world, b.vel, craft.vel, b.pos))
     alive = []
     for k, b in enumerate(world.bullets):
         b.pos = b.pos + b.vel * dt

@@ -1,9 +1,11 @@
-"""Wormholes, placed with two clicks: first the far end, then the near end.
+"""The wormhole generator: a gun that shoots out the two ends of a wormhole.
 
-Whatever flies into one end leaves the other, in both directions: ships, rocks and shots. It keeps its speed as seen
-from the end it went through. The near end sucks in whatever is around it, and the far one pushes it away. An end placed
-on a planet, star or black hole sits on its surface, and throws whatever comes out of it straight at it. Elsewhere an
-end falls along an orbit. When the wormhole closes, it cuts away everything that is inside either end. Nothing else is harmed.
+Hold its key and both ends fly off towards the mouse, one slow and one that gets faster and
+faster. Let go and they stop there and open. After that they fall along an orbit like the ship did when it
+fired. While the wormhole is open, whatever flies into one end leaves the other, in both directions: ships, rocks
+and shots. It keeps its speed as seen from the end it went through.
+The near end gently sucks in whatever is close to it, and the far one pushes it away. When the wormhole closes, it
+cuts away everything that is inside either end. Nothing else is harmed.
 """
 import math
 
@@ -11,19 +13,19 @@ import numpy as np
 
 from radar import token
 
-POWER = 50.0                         # battery charge it takes to open one
-APART = 60.0                         # the ends cannot be closer together than this
+POWER = 50.0                         # battery charge it takes to fire one
+SLOW, FAST, GROWTH = 12.0, 300.0, 0.5       # speed of the slow end, and of the fast one, which grows by this rate per second
+LONGEST = 9.0                        # seconds of flight after which they open by themselves
+APART = 60.0                         # they do not open closer together than this
 FORMING, OPEN_TIME = 0.5, 15.0       # seconds until things can pass, and until it closes
 MOUTH, ROOM = 9.0, 3.0               # radius of the ends, and the least room they leave around the ship
-PULL, REACH = 45.0, 100.0            # how hard the ends pull or push close by, and up to how far away
-OWN_SHARE, OWN_REACH = 0.15, 30.0    # the ship that opened it feels less of that, and only close by, so that it can stay out
-SLAM = 110.0                         # least speed at which things are thrown at a planet
-STANDING = 8.0                       # a ship slower than this is standing or hovering, so ends close by stay put as well
-SNAP = 90.0                          # a click this close to a hostile ship can mean that ship
-CLOSE_BY = 800.0                     # ends up to this far from the ship move along with it
+PULL, REACH = 15.0, 60.0            # how hard the ends pull or push close by, and up to how far away
+OWN_SHARE, OWN_REACH = 0.15, 30.0    # the ship that fired it feels less of that, and only close by, so that it can stay out
+STANDING = 8.0                       # a ship slower than this is standing or hovering, so the ends stay put as well
+HOP = 40.0                           # longest move of an end between looks at what is in its way
 
 
-def generator(craft):
+def drive(craft):
     return craft and next((p for p in craft.parts if p.kind == "wormhole"), None)
 
 
@@ -32,42 +34,36 @@ def mouth_radius(craft):
 
 
 class End:
-    """One end. It sits on a body, stays where it is, or falls along an orbit."""
+    """One end. `vel` is that of its orbit; while it is being shot out, `Wormhole.fly` moves it on top of that."""
 
-    def __init__(self, world, pos, vel, radius):
-        self.pos, self.radius, self.vel = np.array(pos, float), radius, vel       # no velocity: it stays put
-        self.fixed = vel is None
-        if self.fixed:
-            self.vel = np.zeros(2)
-        self.body, self.out = None, None
-        self.settle(world)
+    def __init__(self, pos, vel, fixed):
+        self.pos, self.vel, self.fixed = pos, vel, fixed
+        self.stopped = False         # it has run into the ground
 
-    def settle(self, world):
-        """Sit down on a body that it touches."""
+    def drift(self, world, dt):
+        if not self.fixed:
+            world.coast(self, dt)
+
+    def meet_ground(self, world, radius):
+        """Stop on top of a planet. Returns the black hole it fell into, if any."""
         for b in world.bodies:
             rel = self.pos - b.pos
             dist = math.hypot(*rel)
-            if dist < b.radius + self.radius + 1:
-                if dist < 1:                       # its very middle: take the side facing the ship
-                    rel = world.player.pos - b.pos if world.player else np.array([0.0, 1.0])
-                self.body, self.out = b, rel / math.hypot(*rel)
-                self.pos, self.vel = self.spot(), np.zeros(2)
-
-    def spot(self):
-        return self.body.pos + self.out * (self.body.radius + self.radius + 1)
-
-    def drift(self, world, dt):
-        if self.body:                              # black holes may move and grow
-            new = self.spot()
-            self.vel, self.pos = (new - self.pos) / dt, new
-        elif not self.fixed:
-            world.coast(self, dt)
-            self.settle(world)
+            if b.hole and dist < b.radius + radius:
+                return b
+            if not b.hole and dist < b.radius + radius:
+                self.pos = b.pos + rel / max(dist, 1e-6) * (b.radius + radius + 1)
+                self.vel, self.fixed, self.stopped = np.zeros(2), True, True
 
 
 class Wormhole:
-    def __init__(self, near, far):
-        self.near, self.far, self.radius = near, far, near.radius
+    def __init__(self, craft, way):
+        self.radius, self.way = mouth_radius(craft), way
+        fixed = craft.landed or math.hypot(*craft.vel) < STANDING
+        vel = np.zeros(2) if fixed else craft.vel
+        start = craft.pos + way * (craft.radius + self.radius + 2)
+        self.near, self.far = (End(start.copy(), vel.copy(), fixed) for _ in range(2))
+        self.flying, self.flown = True, 0.0
         self.age = 0.0               # seconds since it opened
         self.passed = set()          # things that came through and are still in the end they came out of
 
@@ -77,7 +73,7 @@ class Wormhole:
 
     @property
     def open(self):
-        return self.age >= FORMING
+        return not self.flying and self.age >= FORMING
 
     @property
     def left(self):
@@ -85,13 +81,34 @@ class Wormhole:
         return FORMING + OPEN_TIME - self.age
 
     def size(self):
-        """Radius as drawn: it grows at first, and shivers more and more towards the end."""
+        """Radius as drawn: small in flight, then it grows, and shivers more and more towards the end."""
+        if self.flying:
+            return 0.25 * self.radius
         fear = max(0.0, 1 - self.left / OPEN_TIME)
         return self.radius * min(1.0, 0.25 + self.age / FORMING) * (1 + 0.08 * fear ** 2 * math.sin(self.age * 30))
 
+    def apart(self):
+        return math.hypot(*(self.far.pos - self.near.pos))
+
+    def fly(self, world, dt):
+        """Move both ends on. Returns the black hole that swallowed one of them, if any."""
+        self.flown += dt
+        for end, speed in ((self.near, SLOW), (self.far, FAST * math.exp(GROWTH * self.flown))):
+            if end.stopped:
+                continue
+            end.drift(world, dt)
+            steps = math.ceil(speed * dt / HOP)
+            for _ in range(steps):
+                end.pos = end.pos + self.way * speed * dt / steps
+                hole = end.meet_ground(world, self.radius)
+                if hole or end.stopped:
+                    break
+            if hole:
+                return hole
+
 
 def problem(world):
-    """Why no wormhole can be opened now, or None."""
+    """Why no wormhole can be fired now, or None."""
     craft = world.player
     if world.wormhole:
         return "One wormhole at a time"
@@ -103,58 +120,49 @@ def problem(world):
         return f"A wormhole takes {POWER:.0f} battery charge, you have {craft.charge():.0f}"
 
 
-def motion(world, pos):
-    """The velocity of an end placed there, or None if it stays put."""
-    craft = world.player
-    if math.hypot(*(pos - craft.pos)) < CLOSE_BY:
-        return None if craft.landed or math.hypot(*craft.vel) < STANDING else craft.vel.copy()
-    return world.orbit_at(pos)
-
-
-def click(world):
-    """The pilot clicked with the generator selected."""
-    craft = world.player
-    radius, why = mouth_radius(craft), problem(world)
-    if why is None and world.placing is None:
-        world.placing = End(world, craft.aim, motion(world, craft.aim), radius)
-        world.noise("lock", craft.pos)
-        return
-    if why is None:
-        target = world.radar.pick(craft.aim, world.pick_radius)
-        if target and target.ship and world.distance(target.thing.pos, craft.aim) < SNAP:        # on top of a ship, moving along with it
-            near = End(world, target.thing.pos, target.thing.vel.copy(), radius)
-        else:
-            near = End(world, craft.aim, motion(world, craft.aim), radius)
-        if math.hypot(*(near.pos - world.placing.pos)) < APART:
-            why = "The ends have to be further apart"
-    if why:
-        world.events.append(why)
-        world.noise("deny", craft.pos)
-        return
-    craft.draw_power(POWER)
-    world.wormhole, world.placing = Wormhole(near, world.placing), None
-    world.noise("hole-go", near.pos)
-    world.seed_rocks(world.wormhole.far.pos)
+def trigger(world):
+    """Fire when the key goes down, and stop the two ends when it is let go."""
+    craft, hole = world.player, world.wormhole
+    gun = drive(craft)
+    if gun and gun.on and not gun.warned and craft.aim is not None:
+        gun.warned = True                          # once for each press
+        why = problem(world)
+        if why:
+            world.events.append(why)
+            world.noise("deny", craft.pos)
+            return
+        craft.draw_power(POWER)
+        rel = craft.aim - craft.pos
+        world.wormhole = Wormhole(craft, rel / max(math.hypot(*rel), 1e-6))
+        world.noise("hole-go", craft.pos)
+    elif hole and hole.flying and hole.apart() >= APART and \
+            (not (gun and gun.on) or hole.far.stopped or hole.flown >= LONGEST):
+        hole.flying = False
+        world.noise("hole-out", hole.near.pos)
+        world.seed_rocks(hole.far.pos)
+    if gun and not gun.on:
+        gun.warned = False
 
 
 def update(world, dt):
-    gun = generator(world.player)
-    if gun is None:
-        world.placing = None
-    elif gun.on and not gun.warned and world.player.aim is not None:
-        gun.warned = True                          # once for each press
-        click(world)
-    elif not gun.on:
-        gun.warned = False
-    if world.placing:
-        world.placing.drift(world, dt)
+    if world.player:
+        trigger(world)
+    elif world.wormhole and world.wormhole.flying:
+        world.wormhole = None
     hole = world.wormhole
     if hole is None:
         return
-    hole.age += dt
-    for end in hole.ends:
-        end.drift(world, dt)
-    if hole.left <= 0:
+    if hole.flying:
+        swallowed = hole.fly(world, dt)
+    else:
+        hole.age += dt
+        for end in hole.ends:
+            end.drift(world, dt)
+        swallowed = next(filter(None, [end.meet_ground(world, hole.radius) for end in hole.ends]), None)
+    if swallowed:
+        world.wormhole = None
+        world.events.append(f"{swallowed.name} swallowed the wormhole")
+    elif hole.left <= 0:
         world.wormhole = None
         close(world, hole)
     elif hole.open:
@@ -198,9 +206,6 @@ def carry(world, hole):
             inside.add(key)
             if key not in hole.passed and rel @ vel >= 0:
                 hole.passed.add(key)
-                if there.body:                     # it comes out facing the ground
-                    speed = math.hypot(*vel)
-                    vel = -there.out * (speed if thing is world.player else max(speed, SLAM))
                 thing.pos, thing.vel = there.pos + rel, there.vel + vel
                 if hasattr(thing, "parts"):
                     come_out(world, thing)
