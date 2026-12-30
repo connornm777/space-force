@@ -159,9 +159,9 @@ def send_saucers(world):
             hostiles.spawn(world, "saucer")
 
 
-def whale_state(world):
-    whale = world.whale
-    return "Harpoon the whale and wind yourself in" if not whale.ridden else f"Ride the whale: {min(whale.ridden, 20):.0f} of 20 seconds"
+def squid_state(world):
+    squid = world.squid
+    return "Harpoon the squid and wind yourself in" if not squid.ridden else f"Ride the squid: {min(squid.ridden, 20):.0f} of 20 seconds"
 
 
 def meet_mothership(world):
@@ -214,9 +214,9 @@ MISSIONS = [
             "your own can throw rocks back.", "saucers",
             [Goal(lambda w: f"Destroy flying saucers: {min(w.kills, 6)} of 6", lambda w: w.kills >= 6)], None, send_saucers,
             ships=["corsair", "whaler"]),
-    Mission("whale", "Whale rider", "A space whale wants to eat you. Dodge its open mouth, harpoon it, wind yourself in and stay on its back "
-            "until it gives in.", "whale",
-            [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos)], ships=["whaler"]),
+    Mission("squid", "Squid rider", "A giant squid wants to eat you. Dodge its mouth, harpoon it, wind yourself in and stay on its back "
+            "until it gives in.", "squid",
+            [Goal(squid_state, lambda w: w.squid.tamed or w.squid.dead, lambda w: w.squid.body[0].pos)], ships=["whaler"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],

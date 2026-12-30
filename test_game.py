@@ -2536,34 +2536,37 @@ def test_saucer_mission_sends_six(monkeypatch):
     assert w.mission.done and w.kills == 6 and most == 3
 
 
-# ---------------------------------------------------------------- the space whale
+# ---------------------------------------------------------------- the giant squid
 
-def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
-    w = mission("whale", "scout")
+def test_squid_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
+    w = mission("squid", "scout")
     run(w, 20)
     assert w.player is None and any("swallowed" in e for e in w.events)
     run(w, 5)                                    # and swims on
 
 
-def whale_ride(seconds, seed=1):
-    """Harpoon the whale as it comes past, wind in, and sit on its back."""
+def squid_ride(seconds, seed=1):
+    """Harpoon the squid as it comes past, wind in, and sit on its back."""
     random.seed(seed)
     np.random.seed(seed)
-    w = mission("whale", "whaler")
+    w = mission("squid", "whaler")
     w.populate = lambda: None
-    w.asteroids = list(w.whale.body)
-    computer = Computer()
+    w.asteroids = list(w.squid.body)
+    computer, side = Computer(), 0
     for k in range(int(seconds / DT)):
-        c, whale, push = w.player, w.whale, (0.0, 0.0)
-        piece = min(whale.body[1:6], key=lambda b: np.hypot(*(b.pos - c.pos)))
+        c, squid, push = w.player, w.squid, (0.0, 0.0)
+        if squid.mood != "charge":
+            side = 0
+        piece = min(squid.body[1:6], key=lambda b: np.hypot(*(b.pos - c.pos)))
         dist = np.hypot(*(piece.pos - c.pos))
-        turn = None if whale.saddle else computer.fly(w, set())[1]
-        if whale.mood == "charge" and not whale.saddle:              # get out of the way of its mouth
-            aside = np.array([-whale.way[1], whale.way[0]])
-            aside = aside * (1 if (c.pos - whale.mouth) @ aside > 0 else -1)
+        turn = None if squid.saddle else computer.fly(w, set())[1]
+        if squid.mood == "charge" and not squid.saddle:              # get out of the way of its mouth
+            aside = np.array([-squid.way[1], squid.way[0]])
+            side = side or (1 if (c.pos - squid.mouth) @ aside > 0 else -1)
+            aside = aside * side
             turn, push = computer.point(c, aside, (0, 1)), (0.0, computer.able(w, c)["forward"])
         hooked = w.hooks and w.hooks[0].holding
-        fire = "2" if not whale.saddle and (hooked or whale.mood != "charge" and dist < 200 and k % 40 < 3) else None
+        fire = "2" if not squid.saddle and (hooked or squid.mood != "charge" and dist < 240 and k % 40 < 3) else None
         w.hold(set(), turn, piece.pos + piece.vel * dist / 240, fire, push)
         w.step()
         if w.mission.done or w.player is None:
@@ -2571,30 +2574,62 @@ def whale_ride(seconds, seed=1):
     return w
 
 
-def test_whale_can_be_harpooned_ridden_and_tamed():
-    w = whale_ride(60)
-    whale = w.whale
-    assert w.mission.done and whale.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
-    start, goal = whale.body[0].pos.copy(), whale.body[0].pos + (0, 400.0)
+def test_squid_can_be_harpooned_ridden_and_tamed():
+    w = squid_ride(60)
+    squid = w.squid
+    assert w.mission.done and squid.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
+    start, goal = squid.body[0].pos.copy(), squid.body[0].pos + (0, 400.0)
     for _ in range(int(14 / DT)):                # it turns and swims to the mouse, with the ship on its back
         w.hold(set(), None, goal, None)
         w.step()
-    assert np.hypot(*(whale.body[0].pos - goal)) < 150 and whale.saddle
-    assert min(np.hypot(*(w.player.pos - b.pos)) - b.radius for b in whale.body) < w.player.radius + 3
+    assert np.hypot(*(squid.body[0].pos - goal)) < 150 and squid.saddle
+    assert min(np.hypot(*(w.player.pos - b.pos)) - b.radius for b in squid.body) < w.player.radius + 3
     harpoon.release(w)
     run(w, 6)
-    assert whale.saddle is None and w.player and len(w.player.parts) == len(Design.load("whaler").parts)
+    assert squid.saddle is None and w.player and len(w.player.parts) == len(Design.load("whaler").parts)
 
 
-def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
-    w = mission("whale", "corsair")
+@pytest.mark.parametrize("side", [1, -1])
+def test_squid_throws_rocks_backward_to_speed_up(side):
+    w = mission("squid", "scout")
+    w.player.pos = w.player.pos + (0, 900.0)     # far enough that it just swims
+    q = w.squid
+    rock = Asteroid(q.place(np.array([120.0, side * 90.0])), (0, 0), 4)
+    w.asteroids.append(rock)
+    arm = next(t for t in q.tentacles if t.side == side)
+    took, before = False, None
+    for _ in range(int(6 / DT)):
+        w.step()
+        if arm.held and not took:
+            took, before = True, q.speed
+        if took and not arm.held:
+            break
+    assert took and rock in w.asteroids and arm.rock is None
+    assert rock.vel @ q.way < q.speed - 80       # it flies off backward
+    assert q.speed > before + 5                  # and the squid is faster for it
+    assert abs(q.seen(rock.pos)[1]) > 31 + rock.radius         # clear of its own body
+
+
+def test_squid_leaves_big_rocks_and_hooked_ones_alone():
+    w = mission("squid", "scout")
+    q = w.squid
+    big, hooked = (Asteroid(q.place(np.array([60.0, s * 60.0])), (0, 0), r) for s, r in ((1, 9), (-1, 3)))
+    w.asteroids += [big, hooked]
+    w.hooks = [SimpleNamespace(catch=hooked)]
+    assert q.wanted(w, q.tentacles[0]) is None and q.wanted(w, q.tentacles[1]) is None
+    w.hooks = []
+    assert q.wanted(w, q.tentacles[1]) is hooked
+
+
+def test_squid_pieces_stay_together_and_it_dies_as_a_whole():
+    w = mission("squid", "corsair")
     w.player.pos = w.player.pos + (0, 900.0)
     run(w, 3)
-    body = w.whale.body
+    body = w.squid.body
     for a, b in zip(body, body[1:]):
-        assert np.hypot(*(a.pos - b.pos)) == pytest.approx(8.5)
+        assert np.hypot(*(a.pos - b.pos)) == pytest.approx(20)
     w.shatter(body[3], np.array([1.0, 0]))
-    assert body[3] in w.asteroids and 0 < w.whale.health < 2500
-    w.wear_down(body[2], 5000, np.array([1.0, 0]))
+    assert body[3] in w.asteroids and 0 < w.squid.health < 5000
+    w.wear_down(body[2], 9000, np.array([1.0, 0]))
     w.step()
-    assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)
+    assert w.squid.dead and w.mission.done and all(b in w.asteroids for b in body)

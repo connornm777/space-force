@@ -91,7 +91,7 @@ def make_bodies(start):
 
 
 class Asteroid:
-    whale = None               # whose body it is part of, see whale.py
+    squid = None               # whose body it is part of, see squid.py
 
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
@@ -145,7 +145,7 @@ class World:
         self.hooks = []            # harpoons in flight or holding something
         self.tractor = None        # the player's tractor beam, while it has hold of something
         self.threw = False         # it has just thrown something and the button is still down
-        self.whale = None          # see whale.py
+        self.squid = None          # see squid.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -412,8 +412,8 @@ class World:
                     self.events.append(f"Lost {len(crushed)} part(s)" if len(crushed) else "A weld snapped!")
                 self.break_up(craft, crushed, broken)
         self.move_asteroids(dt)
-        if self.whale:
-            self.whale.update(self, dt)
+        if self.squid:
+            self.squid.update(self, dt)
         weapons.fire(self, dt)
         rail.fire(self, dt)
         weapons.run_fields(self, dt)
@@ -500,8 +500,8 @@ class World:
 
     def shatter(self, a, push, scores=True):
         """Break an asteroid. Returns the pieces."""
-        if a.whale:
-            a.whale.wound(self, 100.0)
+        if a.squid:
+            a.squid.wound(self, 100.0)
             return []
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
@@ -518,8 +518,8 @@ class World:
 
     def wear_down(self, a, amount, push, scores=True):
         """Damage an asteroid. It splits once the total reaches its toughness. Returns the pieces."""
-        if a.whale:
-            a.whale.wound(self, amount)
+        if a.squid:
+            a.squid.wound(self, amount)
             return []
         a.damage += amount / a.toughness
         if a.damage >= 1:
@@ -638,8 +638,8 @@ class World:
         for c in solid:
             for a in list(self.asteroids):
                 gap = a.pos - c.pos
-                if a.whale and a.whale.saddle and c is self.player:
-                    continue                       # it sits on the whale
+                if a.squid and a.squid.saddle and c is self.player:
+                    continue                       # it sits on the squid
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:
                     continue
                 centres = c.world_parts()
