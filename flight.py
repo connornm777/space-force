@@ -62,8 +62,9 @@ def make_stars():
             color, spot = (v, v, min(255, v + 15)), (random.randrange(1024), random.randrange(1024))
             pygame.draw.circle(tile, color, spot, 1 if bright < 200 else random.choice((1, 1, 2)))
             stars.append((*spot, color))
-        tile.set_colorkey((0, 0, 0))
-        layers.append((tile.convert(), drift, stars))
+        tile = tile.convert()
+        tile.set_colorkey((0, 0, 0), pygame.RLEACCEL)       # skips the empty space between the stars, which is nearly all of it
+        layers.append((tile, drift, stars))
     return layers
 
 

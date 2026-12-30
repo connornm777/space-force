@@ -14,6 +14,7 @@ import pygame
 import parts
 
 RATE = 44100
+BUFFER = 512               # samples worked out at a time; more is safer but makes sounds late
 HEARING = 60.0             # distance at which a sound has dropped to half
 REPEAT_GAP = 0.05          # the same effect is not started again sooner than this
 VARIANTS = {"gun": ["gun", "gun 2", "gun 3"]}      # picked at random, so rapid fire sounds less mechanical
@@ -160,8 +161,9 @@ class Sound:
         self.effects, self.loops = {}, {}
         self.recall()
         try:
-            pygame.mixer.quit()
-            pygame.mixer.init(RATE, -16, 2, 512, allowedchanges=0)
+            if pygame.mixer.get_init() != (RATE, -16, 2):
+                pygame.mixer.quit()
+                pygame.mixer.init(RATE, -16, 2, BUFFER, allowedchanges=0)
         except pygame.error:       # no sound card: the game simply runs silent
             return
         rng = np.random.default_rng(7)

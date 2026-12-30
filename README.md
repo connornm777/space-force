@@ -8,6 +8,8 @@ pip install -r requirements.txt
 python main.py
 ```
 
+Or play the lighter web version at https://connornm777.github.io/space-force/
+
 ## Hangar
 
 - Pick a part on the left and click the grid. Touching parts are welded together.
@@ -194,6 +196,20 @@ the picture. Ships, shots, missiles and lasers go straight, which looks curved u
 passes through you. Gravity fades much faster than usual, planets lost from sight are nearly
 impossible to find again, and flying round a loop leaves you facing another way.
 
+## Web version
+
+The same code runs in the browser with [Pyodide](https://pyodide.org). Python is slower there, so Fluid space and
+Hyperbolic space are left out, the ring and the saucer level have fewer rocks, and there are no gas clouds near black holes.
+Ships, keys and finished missions are kept in the browser. Every change on `main` is published by `.github/workflows/website.yml`.
+To try it on your own computer:
+
+```
+python web/build.py
+python -m http.server -d site
+```
+
+Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 MB of it.
+
 ## Code
 
 | File | Contents |
@@ -220,4 +236,5 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |
+| `web/` | The web version: the page, `play.py` which starts the game there and makes it lighter, and `build.py` |
 | `test_game.py` | Physics tests: `pip install pytest`, then `python -m pytest` |
