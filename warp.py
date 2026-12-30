@@ -52,6 +52,7 @@ def switch(world):
         return
     craft.draw_power(COST)
     harpoon.release(world)
+    world.tractor = None
     rail.disarm(craft)
     world.warp, world.course, world.targeting = Warp(craft), None, None
     for p in craft.parts:

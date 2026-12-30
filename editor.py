@@ -403,15 +403,16 @@ class Editor:
         self.buttons.add(surf, (12, y, LEFT - 24, 26), "Select (Esc)", lambda: self.set("tool", None),
                          self.tool is None)
         y += 31
+        row = max(15, min(21, (h - 267 - 16 * len(SECTIONS)) // sum(map(len, SECTIONS.values()))))    # leaves room for some ships
         for title, kinds in SECTIONS.items():
             text(surf, title, (14, y), DIM, 17)
             y += 13
             for kind in kinds:
-                r = self.buttons.add(surf, (12, y, LEFT - 24, 20), f"       {PART_TYPES[kind].name}",
+                r = self.buttons.add(surf, (12, y, LEFT - 24, row - 1), f"       {PART_TYPES[kind].name}",
                                      lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
                                      self.tool == kind, align="left")
                 draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
-                y += 21
+                y += row
             y += 3
         y += 4
         half = (LEFT - 30) // 2

@@ -125,6 +125,7 @@ def make_loops(rng):
         "laser": 0.13 * (sine(440) + 0.7 * sine(443) + 0.4 * sine(1320)) + 0.08 * n(4, 2000, 7000),
         "arming": 0.16 * (sine(180) + 0.8 * sine(181.5) + 0.5 * sine(540)) + 0.05 * n(4, 2500, 6000),
         "warp": 0.22 * (sine(61.75) + 0.7 * sine(123.25) + 0.35 * sine(247)) * (0.8 + 0.2 * slow(40)) + 0.18 * n(4, 60, 1200),
+        "tractor": 0.16 * (sine(74) + 0.6 * sine(111) + 0.35 * sine(222.5)) * (0.7 + 0.3 * sine(3)) + 0.05 * n(4, 300, 1200),
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
@@ -261,6 +262,8 @@ def flight_loops(world, ear):
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if any(h.holding and h.part.on for h in world.hooks):
         loops["winch"] = 0.7
+    if world.tractor:
+        loops["tractor"] = 0.5 + 0.4 * world.tractor.effort
     if world.warp:
         loops["warp"] = world.warp.strength()
     boss = world.boss and world.boss.craft(world)
