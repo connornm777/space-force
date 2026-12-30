@@ -17,7 +17,7 @@ python main.py
 - With no part picked, click or drag a box to select parts, then press `E` and
   the key you want. Many parts can share a key and a part can have several keys.
   Pressing a key the selection already has takes it away.
-- The coloured bars are weld loads at full thrust (and in a warp jump clicked halfway off centre, with a warp drive), green to red. Past 100% a weld snaps.
+- The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
 - **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
 
@@ -39,7 +39,7 @@ python main.py
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters, force fields and the warp drive. The command module slowly recharges it. |
-| Warp drive (beta) | Jumps to a far place in seconds. Needs a battery, and strains every weld. |
+| Warp drive (beta) | Opens a wormhole to a far place. Takes half a full battery. |
 
 ## Flight
 
@@ -98,13 +98,12 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
 
-**Warp drive (beta).** Press `T`, then click where to go; the map (`Tab`) is handy for far places. The view moves to
-show both ends, and space starts to bend around them. After two seconds of warming up a circle opens at the destination. It
-wanders and shrinks for five seconds while the game goes on. Click as near to its middle as you can: the further off you
-are, the harder the jump strains the ship. Inside the green ring your welds hold, outside it some will snap. The ring is small
-for tall ships and big for short, wide ones. A click outside the circle, or none at all, means no jump. Distance does not
-matter, and nothing on the way can be hit, but you cannot warp into a planet. `T` calls it off until the jump begins.
-You arrive with the speed you had before. It does not work in hyperbolic space. The starter ship `voyager` has one.
+**Warp drive (beta).** Press `T`, click the exit on the radar, then click the entrance close to your ship (within
+120). For places the radar does not reach, press `Tab` and click the exit on the map. A wormhole opens between the two, and you have
+15 seconds to fly into it. If you are not through by then, it collapses and destroys your ship, wherever you are.
+You cannot call it off once it is there; `T` only cancels while you are still clicking. The entrance drifts along with you, and
+stays put if you are hovering or on the ground. You come out with the speed you had. Opening one takes 50 battery charge.
+Neither end can be inside a planet, and it does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar shows them in red. Hits wear parts down until
