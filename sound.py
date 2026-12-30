@@ -92,7 +92,9 @@ def make_effects(rng):
         "warp-go": 0.6 * fade(tone(1.8, 45, 420), 0.9, 0.02) + 0.45 * fade(n(1.8, 60, 3500), 0.5),
         "warp-end": 0.5 * fade(tone(1.2, 380, 40), 0.5, 0.01) + 0.4 * fade(n(1.2, 40, 900), 0.35),
         "throw": 0.5 * fade(tone(0.7, 90, 420), 0.25, 0.03) + 0.3 * fade(n(0.7, 400, 4000), 0.12, 0.02),
-        "squid": 0.45 * fade(tone(2.6, 95, 210), 0.9, 0.3) + 0.3 * fade(tone(2.6, 143, 300), 0.8, 0.5),
+        "whale": 0.55 * fade((tone(5, 62, 33) + 0.8 * tone(5, 65.5, 34.5) + 0.5 * tone(5, 124, 71) + 0.35 * tone(5, 187, 96))
+                             * (0.6 + 0.4 * tone(5, 9, 4)), 1.6, 0.7) + 0.25 * fade(n(5, 40, 260), 1.4, 0.9),
+        "fin": 0.6 * fade(n(1.6, 25, 220), 0.5, 0.4),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
         "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
@@ -273,6 +275,9 @@ def flight_loops(world, ear):
     if world.warp:
         loops["warp"] = world.warp.strength()
     boss = world.boss and world.boss.craft(world)
+    if world.whale and not world.whale.dead:
+        near = min(math.hypot(*(ear - b.pos)) - b.radius for b in world.whale.body)
+        loops["dread"] = 1 / (1 + (max(0.0, near) / 200) ** 2)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)
     body = world.nearest_body(ear)

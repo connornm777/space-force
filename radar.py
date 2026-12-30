@@ -107,7 +107,7 @@ class Radar:
         if self.check <= 0:
             self.check = CHECK
             loose = [t for t in tracks.values() if not t.ship and world.distance(here, t.thing.pos) < LOOK_RANGE
-                     and not getattr(t.thing, "squid", None)]
+                     and not getattr(t.thing, "whale", None)]
             found = collisions(world, [t.thing for t in loose])
             for t in tracks.values():
                 t.impact = found.get(id(t.thing))
