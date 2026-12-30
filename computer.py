@@ -15,6 +15,7 @@ STOPPED = 0.6                        # speed that counts as standing still
 LEAN = 0.45                          # most sideways push while hovering, as a share of the upward one,
 NUDGE = 3.0                          # or this acceleration where gravity is weak
 CLIMB, SLIDE = 8.0, 8.0              # speeds while hovering, with a key held
+WHEELS_DOWN = 30.0                   # below this height, auto-balance keeps the wheels of a car pointing down
 REFRESH = 1.0                        # seconds between looks at what the ship can do
 
 
@@ -49,7 +50,9 @@ class Computer:
         if self.mode in ("stop", "hover"):
             force = max(self.able(world, craft)[side] for side in SIDES)
             pull = math.hypot(*world.gravity(craft.pos[None])[0]) * craft.mass
-            if force == 0:
+            if name == "stop" and craft.rolling:
+                pass                          # the wheels brake
+            elif force == 0:
                 self.mode = None
                 world.events.append("No working automatic engine for that")
             elif force < pull:
@@ -66,6 +69,14 @@ class Computer:
         self.able(world, craft)
         push = np.array([("right" in stick) - ("left" in stick), ("forward" in stick) - ("back" in stick)], float)
         turning = ("turn left" in stick) - ("turn right" in stick)
+        craft.drive, craft.brake = int(push[0]), "back" in stick or self.mode == "stop"
+        if craft.rolling and self.mode != "hover":           # it is a car now: the wheels do this, not the engines
+            stick = set(stick) - {"left", "right", "back"}
+            push = np.array([0.0, max(0.0, push[1])])
+            if self.mode == "stop":
+                if math.hypot(*craft.vel) > STOPPED and not craft.drive and not push[1] and not turning:
+                    return (0.0, 0.0), None
+                self.mode = None
         moving = push.any()
         if self.mode in ("along", "against") and turning or self.mode == "stop" and (turning or moving):
             self.mode = None                  # the pilot takes over
@@ -87,6 +98,12 @@ class Computer:
         if self.mode in ("along", "against") and speed > 1:
             way = craft.vel if self.mode == "along" else -craft.vel
             return self.point(craft, way, (0, 1))
+        if self.controls.steady and craft.wheels.any():
+            body = world.nearest_body(craft.pos)
+            tilted = float(craft.rotation()[:, 1] @ (craft.pos - body.pos)) < 0.8 * math.hypot(*(craft.pos - body.pos))
+            if (tilted or not craft.rolling) and world.altitude(craft.pos, body) < WHEELS_DOWN and not body.deadly and not world.curved:
+                self.heading = None
+                return self.point(craft, craft.pos - body.pos, (0, 1))      # a car lands on its wheels, and rolls back onto them
         if not self.controls.steady or craft.landed:
             self.heading = None
             return None

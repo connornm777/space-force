@@ -8,6 +8,7 @@ import pygame
 
 import controls
 import fort
+import cattle
 import droplet
 import harpoon
 import tractor
@@ -167,7 +168,8 @@ class Flight:
             self.computer.choose(self.world, action)
             self.speaker.play("click")
         elif action in SIDES and self.world.player and self.computer.mode != "hover":
-            if self.computer.able(self.world, self.world.player)[action] == 0:
+            drives = action != "forward" and self.world.player.wheels.any() and self.world.player.landed
+            if not drives and self.computer.able(self.world, self.world.player)[action] == 0:
                 self.world.events.append(f"No working automatic engine pushes {action}")
 
     def weapon_groups(self):
@@ -343,6 +345,8 @@ class Flight:
         world = self.world
         if world.whale:
             self.draw_whale(surf)
+        if world.herd:
+            self.draw_herd(surf, world.herd)
         for a in self.world.asteroids:
             if not a.whale and self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
@@ -883,6 +887,28 @@ class Flight:
             k = min(int(far), len(points) - 2)
             tip = tuple(p + (q - p) * (far - k) for p, q in zip(points[k], points[k + 1]))
             pygame.draw.lines(surf, dark, False, points[:k + 1] + [tip], max(1, int(size / 25)))
+
+    def draw_herd(self, surf, herd):
+        """Barns, and the cows and people around them."""
+        z, planet = self.shown_zoom, herd.planet
+        def frame(angle, height):
+            x, y = self.px(planet.pos + (planet.radius + height) * np.array([math.cos(angle), math.sin(angle)]))
+            c, s = math.cos(angle - math.pi / 2), math.sin(angle - math.pi / 2)
+            return lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
+        for angle in herd.barns:
+            if self.visible(planet.pos + planet.radius * np.array([math.cos(angle), math.sin(angle)]), 10):
+                cattle.draw_barn(surf, frame(angle, 0.0))
+        for i, a in enumerate(herd.animals):
+            if a.aboard or not self.visible(a.pos, 3):
+                continue
+            if z < 1.5:                       # too small for legs
+                surf.fill((235, 230, 220), (*self.px(a.pos), 2, 2))
+                continue
+            legs = 9 * self.world.time + i if a.height > 0 else (3 * a.angle * planet.radius if abs(a.speed) > 0.3 else 0.0)
+            if a.kind == "cow":
+                cattle.draw_cow(surf, frame(a.angle, a.height + 0.8), legs, -a.facing)
+            else:
+                cattle.draw_person(surf, frame(a.angle, a.height + 0.8), legs, -a.facing, i // 4, a.height > 0 or abs(a.speed) > 2)
 
     def draw_saucer(self, surf, craft):
         """A classic flying saucer, until it loses a part and what is inside shows."""

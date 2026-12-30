@@ -6,9 +6,10 @@ from dataclasses import dataclass
 import numpy as np
 
 import missions
-from craft import cross, perp
+from craft import WHEEL, cross, perp
 from fluid import Fluid
 from fort import Fort
+from herd import Herd
 from hyperbolic import Hyperbolic
 from twins import Twins
 from whale import Whale
@@ -101,7 +102,30 @@ class Invasion(World):
         planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400))
         self.bodies = [planet]
         self.hostile_wait = 5.0
+        self.sent = 0
+        self.settle(craft, planet)
+
+    def settle(self, craft, planet):
         craft.pos, craft.vel = np.array([0.0, 1300.0]), np.array([planet.orbit_speed(1300), 0.0])
+        self.herd = Herd(planet, [0.5, 2.6, 4.7], 24)
+
+    def sends_rustler(self):
+        """Every second one goes for the cows."""
+        self.sent += 1
+        return self.sent % 2 == 0 and bool(self.herd.animals)
+
+
+class Farm(Invasion):
+    """The same planet from the ground, where the cows are."""
+    clear_height, appear_at, most_hostiles, hostile_every = -math.inf, 320.0, 2, 14.0
+
+    def settle(self, craft, planet):
+        low = (craft.r[:, 1] - np.where(craft.wheels, WHEEL, 0.5)).min()
+        craft.pos = np.array([0.0, planet.radius - low])
+        self.herd = Herd(planet, [math.pi / 2 + 0.1], 24)
+
+    def sends_rustler(self):
+        return bool(self.herd.animals)
 
 
 class Deep(World):
@@ -162,7 +186,8 @@ LEVELS = [
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
     Level("fluid", "Fluid space", "Everything drags and makes waves, and the waves push back.", Fluid),
     Level("hyperbolic", "Hyperbolic space", "Straight lines drift apart, and there is far too much room.", Hyperbolic),
-    Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, and pull you in.", Invasion),
+    Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, pull you in, and steal cows.", Invasion),
+    Level("farm", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Farm, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
     Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),
 ]

@@ -29,6 +29,7 @@ python main.py
 | Main thruster | Strong, for lifting off, landing and big burns. One tank lasts it about 50 seconds at full thrust. Blocked while a part is right behind the nozzle. |
 | Side thruster | For turning, sliding and braking. Burns a quarter of the fuel for the same push. |
 | Ion thruster | Gentle, burns no fuel. One solar panel makes enough power to run one without stopping. |
+| Wheel | Drives and brakes on the ground, with springs for bumps and landings. Needs no fuel or battery. |
 | Gyroscope | Takes up the ship's spin, so it turns harder and stays steady without burning fuel. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
@@ -62,6 +63,7 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | `X` Stop | Turns and burns until the ship stands still |
 | `C` Along path | Points the nose along your path |
 | `F` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `A` `D` `S` with wheels on the ground | Drive left, drive right, brake |
 | `V` Against path | Points the nose backward along your path |
 
 The arrow keys also push and turn. All of these can be changed in the hangar.
@@ -152,6 +154,12 @@ arrow points to it. Finished missions are kept in `saves/`.
 mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
 ship can lift off from the chosen level. Climb a little, then lean over: speed along the ground is what counts.
 
+**Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
+to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.
+
+**Cattle rustlers.** Saucers fly low over the farm on Roswell and lift cows and people on board, three at a time, then leave with them.
+Shoot a saucer down and everybody on it floats back to the ground. In the other saucer level, every second saucer goes for the farms too.
+
 **They came from space.** Flying saucers come in three waves. They ignore inertia, fire short bursts, and use tractor
 beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
 
@@ -219,6 +227,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
 | `saucers.py`, `whale.py` | The flying saucers, and the space whale |
+| `herd.py`, `cattle.py` | The cows and people that saucers take, and how they are drawn |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
 | `editor.py`, `flight.py`, `ui.py` | The hangar, the flight screen and shared drawing helpers |

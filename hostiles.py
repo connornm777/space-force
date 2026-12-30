@@ -41,7 +41,7 @@ def spawn(world, name=None, pos=None, vel=None):
     craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel * world.scale(pos) if vel is None else vel)
     craft.scale = world.scale(pos)
     if name == "saucer":
-        craft.command.saucer, craft.angle = saucers.Pilot(), 0.0
+        craft.command.saucer, craft.angle = saucers.Pilot(world.sends_rustler()), 0.0
     world.crafts.append(craft)
     return craft
 
@@ -73,6 +73,8 @@ def give_up(world, c):
     """Nothing left to fight or fly with: the rest is just wreckage, and counts as a win."""
     idle(c)
     c.command.used = True
+    if c.command is None and any(p.saucer for p in c.parts):
+        world.blow_up(c, [c])
     world.count_kill()
 
 

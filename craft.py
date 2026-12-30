@@ -20,6 +20,9 @@ CONTACT_TIME = 0.05        # seconds over which a collision is spread
 SEPARATOR_KICK = 12.0      # impulse
 GROUND_OMEGA = 8.0        # stiffness of ground contact
 GROUND_FRICTION = 0.8
+WHEEL = 0.65                # radius: a little more than half a cell, so it holds the parts beside it off the ground
+TIRE_GRIP, MOTOR, DRIVE_SPEED = 1.0, 60.0, 38.0     # of wheels: friction, most force each, and top speed
+ROLLING = 0.02             # friction of a wheel that rolls freely
 
 CORNERS = np.array([(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)])
 
@@ -109,6 +112,9 @@ class Craft:
         self.aim = None                        # where weapons point
         self.field_hits = None                 # see weapons.run_fields
         self.landed = False
+        self.wheels = np.array([p.kind == "wheel" for p in parts])
+        self.drive, self.brake = 0, False       # what the wheels should do: 1 to the ship's right, -1 to its left
+        self.rolling = False                    # whether a wheel is on the ground
         self.anchor = self.pos if any(p.footing for p in parts) else None      # where it stands, if on foundations
         self.age = 0.0
         self.xy = np.array([(p.x, p.y) for p in parts], float)
@@ -409,7 +415,11 @@ class Craft:
         n = len(self.parts)
         F, T = np.zeros((n, 2)), np.zeros(n)
         centres = self.world_parts()
-        arms = CORNERS @ R.T
+        arms = np.broadcast_to(CORNERS @ R.T, (n, 4, 2))
+        if self.wheels.any():                      # round, so they touch at one point: straight below the middle
+            arms, down = arms.copy(), body.pos - centres[self.wheels]
+            arms[self.wheels] = 0.0
+            arms[self.wheels, 0] = WHEEL * down / np.hypot(*down.T)[:, None]
         points = centres[:, None] + arms
         rel = points - body.pos
         dist = np.sqrt((rel ** 2).sum(-1))
@@ -417,6 +427,7 @@ class Craft:
         touch = depth > 0
         count = touch.sum()
         self.landed = bool(count)
+        self.rolling = bool((self.wheels & touch[:, 0]).any())
         if not count:
             return F, T
         normal = rel / dist[..., None]
@@ -427,9 +438,23 @@ class Craft:
         push = self.mass * GROUND_OMEGA / count * (GROUND_OMEGA * depth - vn)
         push = np.where(touch, np.maximum(push, 0), 0)
         grip = self.mass * GROUND_OMEGA / count * vt
-        grip = np.clip(grip, -GROUND_FRICTION * push, GROUND_FRICTION * push)
+        most = GROUND_FRICTION * push
+        down = np.flatnonzero(self.wheels & touch[:, 0])
+        light = push[down, 0].min() / push[down, 0].max() if len(down) > 1 and push[down, 0].any() else 0.0
+        for i in down:
+            grip[i, 0], most[i, 0] = self.roll(vt[i, 0], push[i, 0], float(R[:, 0] @ tangent[i, 0]), self.mass * GROUND_OMEGA / count)
+            most[i, 0] *= min(1.0, 0.1 + 5 * light) if abs(vt[i, 0]) > 5 else 1.0      # ease off before it tips over
+        grip = np.clip(grip, -most, most)
         f = push[..., None] * normal - grip[..., None] * tangent
-        return f.sum(1), cross(np.broadcast_to(arms, f.shape), f).sum(1)
+        return f.sum(1), cross(arms, f).sum(1)
+
+    def roll(self, speed, load, right, stiff):
+        """Friction wanted from a wheel and the most it can have. `speed` is along the ground, and `right` says how much
+        the ship's right side points the same way."""
+        if self.drive and not self.brake:
+            return stiff * (speed - math.copysign(DRIVE_SPEED, self.drive * right)), min(MOTOR, TIRE_GRIP * load)
+        parked = self.brake or abs(speed) < 1.0
+        return stiff * speed, (TIRE_GRIP if parked else ROLLING) * load
 
     def weld_loads(self, F, T):
         """Load on each weld as a fraction of what it can take (local forces)."""
@@ -513,7 +538,7 @@ class Craft:
             F = F + drag @ R
         F = F + self.mass_i[:, None] * gravity @ R / self.scale
         contact, ground = self.impact @ R, None        # what other things do to each part
-        self.landed = False
+        self.landed = self.rolling = False
         body = world.nearest_body(self.pos)
         if self.anchor is None and not body.deadly and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
             ground, twist = self.ground_forces(body, R)
@@ -543,6 +568,10 @@ class Craft:
         self.spin += (cross(self.r, F).sum() + T.sum()) / self.inertia * dt
         self.pos = self.pos + self.vel * dt
         self.angle += self.spin * dt
+        if self.rolling:
+            along = float(self.vel @ R[:, 0])
+            for i in np.flatnonzero(self.wheels):
+                self.parts[i].turned -= along * dt / WHEEL
         return np.flatnonzero(crush > self.crush), np.flatnonzero(self.stress > 1)
 
     # ------------------------------------------------------------ coming apart

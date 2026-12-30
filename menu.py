@@ -6,6 +6,7 @@ import pygame
 import hyperbolic
 import levels
 import missions
+from cattle import draw_cow
 from ui import ACCENT, DIM, INK, LINE, PANEL, WARN, Buttons, text, wrapped
 
 CARD, GAP, EDGE, PICTURE = (320, 142), 14, 24, 88
@@ -41,6 +42,14 @@ def picture(key):
             disc(x, y - k * 0.3, k * 0.55, (150, 215, 230))
             pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
         disc(112, 128, 13, (130, 125, 115))
+    elif key == "farm":
+        disc(88, 330, 210, (110, 135, 95))
+        pygame.draw.polygon(s, (120, 230, 150), [(80, 44), (112, 44), (134, 124), (58, 124)], 2)
+        disc(96, 32, 15, (150, 215, 230))
+        pygame.draw.ellipse(s, (165, 170, 185), (54, 30, 84, 24))
+        pygame.draw.polygon(s, (165, 60, 50), [(16, 132), (16, 104), (31, 90), (46, 104), (46, 132)])
+        for x, y in ((96, 92), (134, 120)):
+            draw_cow(s, lambda u, v: (x + 13 * u, y - 13 * v), 0.0)
     elif key == "whale":
         skin, rim = (30, 34, 46), (84, 96, 120)
         for d in (-1, 1):

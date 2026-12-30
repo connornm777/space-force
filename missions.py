@@ -159,6 +159,29 @@ def send_saucers(world):
             hostiles.spawn(world, "saucer")
 
 
+def nearest_enemy(world):
+    return min((c.pos for c in hostiles.enemies(world)), key=lambda p: math.hypot(*(p - world.player.pos)), default=None) if world.player else None
+
+
+def lowest_rustler(world):
+    """Where the nearest cow thief is, for the pilot to go to."""
+    thieves = [c for c in hostiles.enemies(world) if c.command.saucer and c.command.saucer.rustler]
+    return min((c.pos for c in thieves), key=lambda p: math.hypot(*(p - world.player.pos)), default=None) if world.player else None
+
+
+def send_rustlers(world):
+    if world.player is None or world.kills >= 4 or len(hostiles.enemies(world)) >= (1 if world.kills < 2 else 2):
+        world.mission.wait = 4.0
+    elif world.mission.wait <= 0 and world.herd.animals:
+        hostiles.spawn(world, "saucer")
+
+
+def farm_state(world):
+    if world.herd.taken >= world.herd.size:
+        return "They took everyone. Restart to try again"
+    return f"Shoot down cow thieves: {min(world.kills, 4)} of 4. Taken: {world.herd.taken} of {world.herd.size}"
+
+
 def whale_state(world):
     whale = world.whale
     return "Harpoon it and wind yourself in" if not whale.ridden else f"Stay on its back: {min(whale.ridden, 20):.0f} of 20 seconds"
@@ -212,8 +235,11 @@ MISSIONS = [
                   lambda w: w.fort.nearest(w))], ships=["corsair", "longbow"]),
     Mission("saucers", "They came from space", "Destroy six flying saucers. Their beams throw rocks and drag you in. A tractor beam of "
             "your own can throw rocks back.", "saucers",
-            [Goal(lambda w: f"Destroy flying saucers: {min(w.kills, 6)} of 6", lambda w: w.kills >= 6)], None, send_saucers,
+            [Goal(lambda w: f"Destroy flying saucers: {min(w.kills, 6)} of 6", lambda w: w.kills >= 6, lowest_rustler)], None, send_saucers,
             ships=["corsair", "whaler"]),
+    Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the ground. Drive after them in the buggy and shoot them "
+            "down. Whoever is on board floats back to safety.", "farm",
+            [Goal(farm_state, lambda w: w.kills >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy"]),
     Mission("whale", "Whale rider", "Something enormous is out there, and it eats ships. Get out of its way, harpoon it and ride it until "
             "it gives in. Hardly anything can kill it.", "whale",
             [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos)], ships=["whaler", "longbow"]),
