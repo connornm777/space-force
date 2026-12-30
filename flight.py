@@ -28,6 +28,7 @@ DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over p
 PICK_PIXELS = 45    # how close to a target the mouse must be to lead it or lock on
 RADAR_PICK = 14     # the same on the radar, where everything is small
 CLOSEST = 16.0      # pixels per unit when zoomed in all the way
+PLASMA = (225, 120, 255)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
@@ -326,6 +327,9 @@ class Flight:
         for b in self.world.bullets:
             if not self.visible(b.pos, 5):
                 continue
+            if b.touched is not None:
+                self.draw_plasma(surf, b)
+                continue
             color = (255, 110, 90) if b.hostile else (255, 240, 130)
             streak = (b.vel - (world.player.vel if world.player else 0) * world.scale(b.pos)) * 0.012
             pygame.draw.line(surf, color, self.px(b.pos - streak), self.px(b.pos), max(1, int(0.15 * self.shown_zoom)))
@@ -479,7 +483,10 @@ class Flight:
     def draw_tracks(self, surf):
         """Rocks that are going to hit, and where to aim guns."""
         world, craft = self.world, self.world.player
-        guns = craft and any(p.kind == "gun" for p in craft.parts)
+        key = craft and self.chosen_weapons()
+        armed = {p.kind for p in craft.parts if key in p.keys} if key else set()
+        speed = weapons.PLASMA_SPEED if "plasma" in armed and "gun" not in armed else weapons.BULLET_SPEED
+        guns = craft and ("plasma" in armed or any(p.kind == "gun" for p in craft.parts))
         chosen = craft and craft.aim is not None and world.radar.pick(craft.aim, world.pick_radius)
         for t in world.radar.tracks.values():
             if not self.visible(t.thing.pos, t.thing.radius):
@@ -490,7 +497,7 @@ class Flight:
                 pygame.draw.circle(surf, WARN, (x, y), k, 1)
                 text(surf, f"{t.impact:.0f} s", (x, y - k - 4), WARN, 18, "midbottom")
             if guns and (t.ship or t is chosen):
-                lead = weapons.intercept(world, craft.pos, craft.vel, t.thing)
+                lead = weapons.intercept(world, craft.pos, craft.vel, t.thing, speed)
                 if lead is not None:
                     a, b = self.px(lead)
                     pygame.draw.circle(surf, WARN, (a, b), 7, 2 if t is chosen else 1)
@@ -593,6 +600,17 @@ class Flight:
                 pygame.draw.lines(surf, color, False, [(x + sx * k * 0.5, y + sy * k), (x + sx * k, y + sy * k),
                                                        (x + sx * k, y + sy * k * 0.5)], 2)
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
+
+    def draw_plasma(self, surf, bolt):
+        """A glowing ball with a flickering tail."""
+        world = self.world
+        r = max(2.0, bolt.size * world.scale(bolt.pos) * self.shown_zoom)
+        back = (bolt.vel - (world.player.vel if world.player else 0) * world.scale(bolt.pos)) * 0.012
+        for k in range(4, 0, -1):
+            shade = 0.75 - 0.15 * k
+            pygame.draw.circle(surf, tuple(int(c * shade) for c in PLASMA), self.px(bolt.pos - back * k), r * (1.1 - 0.17 * k))
+        pygame.draw.circle(surf, PLASMA, self.px(bolt.pos), r * random.uniform(1.0, 1.2))
+        pygame.draw.circle(surf, (255, 235, 255), self.px(bolt.pos), r * 0.55)
 
     def draw_warp(self, surf):
         """The bubble, light streaking past it, and what the pilot needs to know."""
@@ -741,10 +759,11 @@ class Flight:
             cx, cy = self.px(centre)
             flame = random.uniform(0.7, 1.2) * ({"side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
-            if p.kind in ("gun", "laser", "rail"):
+            if p.kind in ("gun", "laser", "rail", "plasma"):
                 aim = up / z
                 if craft.aim is not None:
-                    aim = (weapons.gun_aim(self.world, craft, centre) if p.kind == "gun" else craft.aim) - centre
+                    aim = (weapons.gun_aim(self.world, craft, centre, weapons.PLASMA_SPEED if p.kind == "plasma" else weapons.BULLET_SPEED)
+                           if p.kind in ("gun", "plasma") else craft.aim) - centre
                 aim = aim / max(math.hypot(*aim), 1e-6) * 0.55 * z
                 pygame.draw.line(surf, INK, (cx, cy), (cx + aim[0], cy - aim[1]), max(2, int(z * 0.14)))
             if p.damage > 0.05:
@@ -806,7 +825,10 @@ class Flight:
         for b in world.bullets:
             p = spot(b.pos)
             if near(p, 0):
-                dial.fill(BAD if b.hostile else INK, (*p, 1, 1))
+                if b.touched is None:
+                    dial.fill(BAD if b.hostile else INK, (*p, 1, 1))
+                else:
+                    pygame.draw.circle(dial, PLASMA, p, 2)
         for points, hostile in world.beams:
             pygame.draw.aalines(dial, BAD if hostile else GOOD, False, [spot(p) for p in points])
         for a, b in zip(self.slug_path, self.slug_path[1:]):

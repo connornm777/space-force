@@ -235,7 +235,7 @@ class Hyperbolic(World):
         """Gravity fades so quickly here that bullets just fly straight."""
         weapons.move_bullets(self, dt)
 
-    def intercept(self, start, vel, thing):
+    def intercept(self, start, vel, thing, speed=weapons.BULLET_SPEED):
         """See weapons.intercept. A bullet from the player's ship stays on a line through the centre."""
         from radar import Contact
         ghost, step, t, before = Contact(thing), 0.1, 0.0, None

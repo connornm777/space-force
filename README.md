@@ -41,7 +41,8 @@ python main.py
 | Harpoon | Hooks asteroids, ships and planets on a chain, to pull, fling and swing. |
 | Ammo store | 1000 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
-| Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
+| Plasma cannon | Slow, wide bolts that go right through ships and burn every part on the way. Uses the battery. |
+| Force field | Switch on and off. Turns away most shots and nudges rocks. Shots aimed at the ship's middle get through but are slowed, so they hurt less. Softens explosions. Lasers pass. Drains the battery. |
 | Battery | Powers lasers, ion thrusters and force fields. Does not charge by itself. |
 | Warp drive | A short, very fast and very risky jump. Takes most of a full battery. |
 | Solar panel | Slowly charges the batteries. Breaks easily. |
@@ -67,12 +68,12 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field, `T` warp drive,
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `6` plasma cannons, `G` force field, `T` warp drive,
 `Space` separators. All sit under the left hand, and all can be changed.
 
 **Always by hand.** Separators, force fields and warp drives always use their own keys.
 
-**Weapons.** Guns, lasers, missiles, rail guns and harpoons are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles, rail guns, harpoons and plasma cannons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -87,6 +88,9 @@ much stronger ones. When they are full (see the Wheel bar) only thrusters can tu
 
 **Guns.** Bullets are real things that fall under gravity, and they hurt by how fast they hit. Flying away from
 a shot softens it, and flying into one makes it worse.
+
+**Plasma.** Hold the click to fire a bolt every 1.2 seconds, for 15 battery charge each. Bolts fly half as fast as bullets, so lead your target. Nothing but the ground
+stops one: it burns every part, asteroid and missile it touches once, and cools a little with each part.
 
 **Radar.** The dial at bottom right is always on and sees far more than the main view. It draws
 rocks, planets, black holes and wreckage as white outlines and enemy ships as red flying saucers. Rocks that will hit you if you

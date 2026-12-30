@@ -38,8 +38,8 @@ REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "d
 # How the hangar sorts the parts.
 SECTIONS = {"Engines": ("thruster", "side", "ion", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
             "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field"),
-            "Weapons": ("gun", "laser", "missile", "rail", "harpoon"), "Weapon storage": ("ammo", "rack", "slugs")}
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon"}    # fired with the mouse
+            "Weapons": ("gun", "laser", "missile", "rail", "harpoon", "plasma"), "Weapon storage": ("ammo", "rack", "slugs")}
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon", "plasma": "plasma"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -150,8 +150,11 @@ PART_TYPES = {
     "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid, a ship or a planet, hold the click to wind in "
                         "the chain, right click to let go. Swing the catch around and fling it.",
                         (150, 150, 120), 1.2, strength=2.5, crush=3000, key="5"),
-    "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
-                      "ones aimed straight at you. Lasers pass through.",
+    "plasma": PartType("Plasma cannon", "Its key selects it, then click to fire at the mouse. A slow, wide bolt that goes right through ships and "
+                       "burns every part on its way. Runs on the battery.",
+                       (190, 90, 210), 1.4, strength=1.5, needs_power=True, key="6"),
+    "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots. Ones aimed straight at you "
+                      "get through, but slowed down. Softens explosions too. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
     "warpdrive": PartType("Warp drive (beta)", "Its key wraps the ship in a bubble for 4 seconds. Click where to go and it races there. Uses most of a "
                           "full battery. Touching anything destroys the ship. The key again bursts the bubble early.",
@@ -215,7 +218,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"ion": "battery", "laser": "battery", "field": "battery", "warpdrive": "battery", "gun": "ammo",
+        return {"ion": "battery", "laser": "battery", "field": "battery", "plasma": "battery", "warpdrive": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -438,6 +441,11 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "laser":
         box(dark, -0.45, -0.5, 0.45, -0.1)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
+    elif k == "plasma":
+        box(dark, -0.45, -0.5, 0.45, -0.1)
+        size = math.dist(to_screen(0, 0), to_screen(0.4, 0))
+        pygame.draw.circle(surf, c, to_screen(0, 0), max(2, size))
+        pygame.draw.circle(surf, (255, 215, 255), to_screen(0, 0), max(1, size * 0.45))
     elif k == "warpdrive":
         box(dark, -0.5, -0.5, 0.5, 0.5)
         for y in (-0.38, -0.08, 0.22):              # arrowheads

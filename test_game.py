@@ -1051,7 +1051,7 @@ def test_old_right_hand_keys_move_left():
 
 
 def test_every_usual_key_is_under_the_left_hand():
-    left = set("12345qwertasdfgzxcvb") | {"space"}
+    left = set("123456qwertasdfgzxcvb") | {"space"}
     assert {t.key for t in parts.PART_TYPES.values() if t.key} | set(Controls().keys.values()) <= left
     for name in SHIPS:
         assert {k for p in Design.load(name).parts.values() for k in p.keys} <= left
@@ -2171,3 +2171,72 @@ def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
     for _ in range(5):
         f.update(DT)
     assert not f.world.bullets and not f.world.beams and f.world.player.ammo() == rounds
+
+
+# ---------------------------------------------------------------- plasma cannon and a stronger force field
+
+def test_plasma_goes_through_a_ship_and_burns_each_part_on_its_way_once():
+    ship = [Part("command", 0, 0), *(Part("armor", 0, y) for y in (1, 2, 3, -1, -2)), Part("strut", 4, 0), *(Part("strut", x, 0) for x in (1, 2, 3))]
+    w = empty_space(Craft(ship, (0, 0)))
+    bolt = weapons.Plasma(w.player.world_parts()[3] + (0, 20.0), np.array([0, -weapons.PLASMA_SPEED]), True)
+    w.bullets = [bolt]
+    run(w, 0.6)
+    assert bolt in w.bullets and bolt.pos[1] < w.player.world_parts()[:, 1].min() - 5       # out on the other side
+    line = [p for p in w.player.parts if p.x == 0 and p.kind == "armor"]
+    assert all(0 < p.damage < 0.15 for p in line) and w.player.parts[0].damage > 0
+    assert line[2].damage > line[4].damage                             # it cools on the way
+    assert next(p for p in w.player.parts if p.x == 4).damage == 0
+
+
+def test_plasma_cannon_runs_on_battery_and_is_slow():
+    w = armed(Part("plasma", 0, 1, keys=["6"]))
+    foe = Craft([Part("command", 0, 0), Part("tank", 0, 1)], w.player.pos + (0, 60.0))
+    w.crafts.append(foe)
+    foe.command.used = False
+    w.hostile_wait = math.inf
+    run(w, 0.1, fire="6", aim=(0, 60))
+    assert len(w.bullets) == 1 and w.player.charge() == pytest.approx(200 - weapons.PLASMA_COST, abs=1)
+    assert np.hypot(*(w.bullets[0].vel - w.player.vel)) < 0.6 * weapons.BULLET_SPEED
+    run(w, 1, fire="6", aim=(0, 60))
+    assert len(w.bullets) == 1                       # still reloading
+    w.player.batteries[0].charge = 5
+    run(w, 1, fire="6", aim=(0, 60))
+    assert len(w.bullets) == 1 and w.player.charge() == pytest.approx(5, abs=1)
+
+
+def test_plasma_burns_through_asteroids_and_stops_at_the_ground():
+    w = armed()
+    rocks = [Asteroid(w.player.pos + (100.0 + 20 * k, 100.0), (0, 0), 2) for k in range(3)]
+    w.asteroids = list(rocks)
+    w.bullets = [weapons.Plasma(w.player.pos + (80.0, 100.0), np.array([weapons.PLASMA_SPEED, 0]), False)]
+    run(w, 1)
+    assert all(a.damage > 0 or a not in w.asteroids for a in rocks) and w.bullets
+    w = World(Design.load("scout").flight_parts(), "orbit")
+    w.populate, w.asteroids = (lambda: None), []
+    w.bullets = [weapons.Plasma(w.home.pos + (0, w.home.radius + 30.0), np.array([0, -weapons.PLASMA_SPEED]), False)]
+    run(w, 1)
+    assert not w.bullets
+
+
+def test_force_field_softens_direct_hits_of_every_projectile():
+    def harm(kind, on):
+        w = armed(Part("field", 0, 1, keys=["g"]), Part("armor", 1, 0), Part("armor", -1, 0))
+        if on:
+            w.press("g")
+            run(w, DT)
+        here, way = w.player.pos + (0, 60.0), np.array([0, -1.0])
+        if kind == "slug":
+            w.slugs = [rail.Slug(here, way * rail.TOP_SPEED / 2)]
+            while w.slugs[0].pos[1] > w.player.pos[1] + w.player.radius + 5:
+                w.step()
+            return np.hypot(*(w.slugs[0].vel - w.player.vel)) ** 2
+        if kind == "blast":
+            missiles.blast(w, w.player.pos + (0, 9.0), np.zeros(2))
+        else:
+            w.bullets = [(weapons.Bullet if kind == "bullet" else weapons.Plasma)(here, way * kind_speed[kind], True)]
+            run(w, 1.2)
+        return sum(p.damage for p in w.player.parts)
+    kind_speed = {"bullet": weapons.BULLET_SPEED, "plasma": weapons.PLASMA_SPEED}
+    for kind, most in (("bullet", 0.25), ("plasma", 0.8), ("slug", 0.75), ("blast", 0.75)):
+        bare, shielded = harm(kind, False), harm(kind, True)
+        assert 0 < shielded < most * bare, kind

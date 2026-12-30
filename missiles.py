@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from radar import Contact, token
-from weapons import PART_RADIUS, closest, may_hit
+from weapons import FIELD_BLAST, PART_RADIUS, closest, may_hit
 
 LOCK_TIME = 0.4                     # seconds of hovering
 EJECT_SPEED, IGNITION_DELAY, RELOAD = 25.0, 0.25, 0.7
@@ -200,7 +200,7 @@ def blast(world, pos, vel, power=1.0):
             if dist < reach:
                 force = 1 - dist / reach
                 craft.hit(i, away / max(dist, 0.1) * BLAST_PUSH * force / len(craft.parts))
-                wounded.append((craft.parts[i], BLAST_DAMAGE * power * force))
+                wounded.append((craft.parts[i], BLAST_DAMAGE * power * force * (1 if craft.field_hits is None else FIELD_BLAST)))
     for part, amount in wounded:       # ships may come apart as we go
         for craft in world.crafts:
             if part in craft.parts:
