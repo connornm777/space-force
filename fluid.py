@@ -290,5 +290,5 @@ class Fluid(World):
         if self.player is None:
             return
         here = self.player.pos
-        self.asteroids = [a for a in self.asteroids if self.distance(a.pos, here) < 1.1 * ROCK_RANGE]
+        self.asteroids = [a for a in self.asteroids if self.away(a.pos) < 1.1 * ROCK_RANGE]
         self.add_rock(0.75 * ROCK_RANGE)

@@ -181,6 +181,11 @@ class World:
     def distance(self, a, b):
         return self.toward(a, b)[1]
 
+    def away(self, pos):
+        """How far something is from the player, or from an end of the wormhole if that is closer."""
+        ends = [end.pos for end in self.warp.ends] if self.warp else []
+        return min(self.distance(pos, p) for p in [self.player.pos, *ends])
+
     def circle(self, centre, radius):
         return centre, radius
 
@@ -399,7 +404,7 @@ class World:
         if self.player:
             boss = self.boss and self.boss.craft(self)
             self.crafts = [c for c in self.crafts if c in (self.player, boss) or c.anchor is not None or
-                           ((c.command or c.age < 120) and self.distance(c.pos, self.player.pos) <
+                           ((c.command or c.age < 120) and self.away(c.pos) <
                             (hostiles.LOSE_AT if c.command else 3000))]
             if len(self.crafts) > 40:      # drop the oldest wreckage first
                 kept = [c for c in self.crafts if c.command or c.anchor is not None]
@@ -561,7 +566,7 @@ class World:
         if self.player is None:
             return
         here = self.player.pos
-        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - here)) < ASTEROID_RANGE * 1.15]
+        self.asteroids = [a for a in self.asteroids if self.away(a.pos) < ASTEROID_RANGE * 1.15]
         body = self.nearest_body(here)
         r = np.hypot(*(here - body.pos))
         fresh = self.time < 1                    # fill everything at once, later they come in from out of sight
@@ -572,7 +577,17 @@ class World:
             return
         a = random.uniform(0, 2 * math.pi)
         far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
-        pos = here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)])
+        self.add_orbiting(here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)]))
+
+    def seed_rocks(self, place):
+        """Put some asteroids near a place far from the pilot, which would be empty otherwise."""
+        if self.home and self.distance(place, self.player.pos) > ASTEROID_RANGE:
+            for _ in range(8):
+                a = random.uniform(0, 2 * math.pi)
+                self.add_orbiting(place + random.uniform(60, 400) * np.array([math.cos(a), math.sin(a)]))
+
+    def add_orbiting(self, pos):
+        """Add an asteroid in orbit there, unless that is too close to the ground."""
         body = self.nearest_body(pos)
         rel = pos - body.pos
         r = np.hypot(*rel)

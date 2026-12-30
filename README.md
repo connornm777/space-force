@@ -39,7 +39,7 @@ python main.py
 | Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters, force fields and the warp drive. The command module slowly recharges it. |
-| Warp drive (beta) | Opens a wormhole to a far place. Takes half a full battery. |
+| Warp drive (beta) | Shoots out the two ends of a wormhole. Takes half a full battery. |
 
 ## Flight
 
@@ -67,7 +67,7 @@ thrusters stop at a quarter of the battery if lasers or a force field need the r
 
 **Always by hand.** Boosters, separators and force fields always use their own keys.
 
-**Weapons.** Guns, lasers, missiles and rail guns are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles, rail guns and the warp drive are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -98,12 +98,14 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
 
-**Warp drive (beta).** Press `T`, click the exit on the radar, then click the entrance close to your ship (within
-120). For places the radar does not reach, press `Tab` and click the exit on the map. A wormhole opens between the two, and you have
-15 seconds to fly into it. If you are not through by then, it collapses and destroys your ship, wherever you are.
-You cannot call it off once it is there; `T` only cancels while you are still clicking. The entrance drifts along with you, and
-stays put if you are hovering or on the ground. You come out with the speed you had. Opening one takes 50 battery charge.
-Neither end can be inside a planet, and it does not work in hyperbolic space. The starter ship `voyager` has one.
+**Warp drive (beta).** It works like a gun. Press `T` to select it, then hold the click: both ends of a wormhole shoot out
+towards the mouse. One is slow and stays close, the other gets faster and faster. Let go, and they stop there and open for
+15 seconds. The longer you hold, the further it reaches: about 1,000 after 2 seconds, 11,000 after 6. After 9 seconds, or
+when the fast end reaches a planet, they open by themselves. The map (`Tab`) and the radar show both ends.
+Ships, asteroids and shots pass through in both directions, and hostile ships will follow you. Time running out does you no harm,
+unless part of your ship is inside either end when it closes: those parts are cut away. The same goes for everyone else.
+Both ends drift along the orbit you were on, or stay put if you were hovering or on the ground. Firing takes 50 battery
+charge. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
 from a planet, two at most. Radar shows them in red. Hits wear parts down until

@@ -80,10 +80,16 @@ def steer(world, c, target):
     way, dist, theirs = world.toward(c.pos, target.pos, target.vel)
     dist = max(dist, 1e-6)
     own = c.vel / c.scale
+    door = shortcut(world, c, target, dist)
 
     # the velocity it would like, and the change needed to get it
     speed = min(45.0, (dist - FAR) * 0.3) if dist > FAR else -12.0 if dist < CLOSE else 0.0
-    change = theirs + way * speed - own - world.gravity(c.pos[None])[0] / c.scale
+    if door:                       # chase it through the wormhole
+        path = door.pos - c.pos
+        change = door.vel + path / max(math.hypot(*path), 1e-6) * 25.0 - own
+    else:
+        change = theirs + way * speed - own
+    change = change - world.gravity(c.pos[None])[0] / c.scale
     body = world.nearest_body(c.pos)
     up = c.pos - body.pos
     height = math.hypot(*up)
@@ -99,7 +105,7 @@ def steer(world, c, target):
     wander = 0.07 * math.sin(world.time * 1.3 + id(c.command) % 7)
     shot = math.atan2(lead[1], lead[0]) + wander
     push = math.hypot(*change)
-    attack = dist < GUN_REACH and world.time % 4.0 < 2.0   # take turns between shooting and flying
+    attack = not door and dist < GUN_REACH and world.time % 4.0 < 2.0   # take turns between shooting and flying
     moving = push > 2.0 and not attack or dodging is not None
     want = math.atan2(change[1], change[0]) if moving else shot
 
@@ -118,6 +124,18 @@ def steer(world, c, target):
         elif p.kind == "laser":
             p.on = attack and dist < LASER_REACH
     defend(world, c)
+
+
+def shortcut(world, c, target, dist):
+    """The end of an open wormhole to fly into, if the player is closer that way."""
+    hole = world.warp
+    if not (hole and hole.open) or c.radius > hole.radius:
+        return None
+    for here, there in (hole.ends, hole.ends[::-1]):
+        to = math.hypot(*(here.pos - c.pos))
+        if to < LOSE_AT and to + math.hypot(*(target.pos - there.pos)) < 0.7 * dist:
+            return here
+    return None
 
 
 def dodge(world, c):
