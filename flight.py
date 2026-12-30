@@ -35,7 +35,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Weapon keys", "choose which weapons the mouse fires"),
         ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
-        ("T", "warp drive (default key, beta): click an exit on the radar, then an entrance near the ship, and fly in"),
+        ("T", "warp drive (default key, beta): hold the click to shoot out both ends of a wormhole, let go to open them"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
@@ -72,9 +72,7 @@ class Flight:
         self.world = make_world(self.parts_factory(), self.start)
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
-        self.picking = None                        # which end of a wormhole the next click places: "exit" or "entrance"
-        self.far = None                            # where the exit was placed
-        self.wormhole, self.flash = None, 0.0      # the one open in the last frame, and the wave after passing it
+        self.last, self.flash = None, 0.0          # where the ship was in the last frame, and the wave after a wormhole
         self.shown_zoom = self.world.zoom
         self.via_radar = False                     # whether the button went down on the radar
         self.map_zoom = self.world.map_zoom
@@ -104,7 +102,6 @@ class Flight:
                 if not self.help:
                     self.fly_key(self.controls.action(name))
                     self.choose_weapons(name)
-                    self.warp_key(name)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
             self.held.discard(pygame.key.name(e.key))
@@ -113,8 +110,6 @@ class Flight:
             self.trigger = False
             self.world.targeting = None
             rail.disarm(self.world.player)
-        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.picking:
-            self.place_wormhole()
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (self.over_radar() or not self.map):
             self.via_radar = self.over_radar()
             self.trigger = True
@@ -125,37 +120,6 @@ class Flight:
             self.map_zoom = max(least, min(max(3.0, 5 * least), self.map_zoom * 1.2 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0] and not self.trigger:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
-
-    def warp_key(self, key):
-        """The warp drive's key: start placing a wormhole, or stop placing it."""
-        craft = self.world.player
-        if craft and any(p.kind == "warp" and key in p.keys for p in craft.parts):
-            why = None if self.picking else warp.problem(self.world)
-            if why:
-                self.refuse(why)
-                return
-            self.picking, self.trigger = None if self.picking else "exit", False
-            self.world.targeting = None
-            rail.disarm(craft)
-            self.speaker.play("click")
-
-    def refuse(self, why):
-        self.world.events.append(why)
-        self.speaker.play("deny")
-
-    def place_wormhole(self):
-        """A click while placing one: first the exit, then the entrance."""
-        world, place = self.world, self.pointer()
-        if self.picking == "exit":
-            why = warp.bad_exit(world, place) if self.over_radar() or self.map else "Click the exit on the radar or the map"
-            if why:
-                self.refuse(why)
-                return
-            self.far, self.picking = place, "entrance"
-            self.map, self.pan = False, np.zeros(2)
-            self.speaker.play("click")
-        elif warp.start(world, place, self.far):
-            self.picking = None
 
     def fly_key(self, action):
         """A flight key went down. Pushing and turning act for as long as it is held, see update."""
@@ -181,7 +145,7 @@ class Flight:
 
     def choose_weapons(self, key):
         if key in self.weapon_groups() and key != self.chosen_weapons():
-            self.armed, self.picking = key, None
+            self.armed = key
             self.world.targeting = None        # changing weapons never fires anything
             rail.disarm(self.world.player)
             self.speaker.play("click")
@@ -216,12 +180,10 @@ class Flight:
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
-        if warp.drive(craft) is None:
-            self.picking = None
         self.flash = max(0.0, self.flash - 1.5 * dt)
-        if self.wormhole and not self.world.warp:           # just flew through, or it collapsed
-            self.flash, self.shown_zoom = 1.0, self.map_zoom if self.map else self.world.zoom
-        self.wormhole = self.world.warp
+        if craft and self.last is not None and math.hypot(*(craft.pos - self.last)) > 30 + 3 * dt * math.hypot(*craft.vel):
+            self.flash = 1.0                       # it just went through a wormhole
+        self.last = craft.pos.copy() if craft else None
         target = self.map_zoom if self.map else self.world.zoom
         self.shown_zoom *= (target / self.shown_zoom) ** min(1.0, dt * 12)
 
@@ -281,9 +243,9 @@ class Flight:
                  and self.visible(b.pos, b.radius * 12)]
         real, jump = len(holes), self.world.warp
         if jump:                                   # both ends of a wormhole bend light as well
-            for end in (jump.pos, jump.far):
-                if self.visible(end, 12 * jump.radius):
-                    holes.append(SimpleNamespace(pos=end, radius=jump.size() / 2))
+            for end in jump.ends:
+                if self.visible(end.pos, 12 * jump.radius):
+                    holes.append(SimpleNamespace(pos=end.pos, radius=jump.size() / 2))
         if self.world.fluid:
             self.draw_fluid(surf)
         for tile, drift, stars in self.stars if not (self.world.curved or self.world.fluid) else ():
@@ -295,12 +257,15 @@ class Flight:
                 for corner in corners:
                     surf.blit(tile, corner)
         if holes:
-            self.draw_bent_grid(surf, holes, 1.0 if real else min(1.0, jump.age / warp.FORMING), jump)
+            self.draw_bent_grid(surf, holes, 1.0 if real else 0.3 + 0.7 * min(1.0, jump.age / warp.FORMING), jump)
         for b in self.world.bodies:
             self.draw_body(surf, b)
         self.draw_path(surf)
         self.draw_tracks(surf)
         world = self.world
+        hole = world.warp
+        for here, there in (hole.ends, hole.ends[::-1]) if hole else ():       # behind the ships that are in it
+            self.draw_mouth(surf, hole, here.pos, there.pos)
         for a in self.world.asteroids:
             if self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
@@ -565,35 +530,25 @@ class Flight:
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
 
     def draw_warp(self, surf):
-        """Placing a wormhole, its two ends, and the time left to fly through."""
+        """How long the wormhole is, how long it stays open, and where it is."""
         world, craft, hole = self.world, self.world.player, self.world.warp
-        w, h = self.size
+        w = self.size[0]
         if self.flash:                             # waves running out from the ship
             for k in (1.0, 0.7, 0.4):
                 pygame.draw.circle(surf, tuple(int(c * self.flash) for c in VIOLET), self.px(self.cam),
                                    max(1, (1 - self.flash) * 420 * k), 2)
-        if craft is None:
+        if not hole or craft is None:
             return
-        if self.picking:
-            place, first = self.pointer(), self.picking == "exit"
-            why = warp.bad_exit(world, place) if first else warp.bad_entrance(world, place)
-            if not self.on_radar():
-                size = max(6, warp.mouth_radius(craft) * self.shown_zoom)
-                if not first or self.map:
-                    pygame.draw.circle(surf, BAD if why else VIOLET, self.px(place), size, 2)
-            if not first:
-                pygame.draw.circle(surf, (70, 55, 110), self.px(craft.pos), warp.REACH * self.shown_zoom, 1)
-            text(surf, "Wormhole: click the exit on the radar, or on the map (Tab)" if first else
-                 "Now click the entrance, close to your ship", (w / 2, 118), VIOLET, 26, "center")
-            note = why or f"{math.hypot(*(place - craft.pos)):,.0f} away" if not first or self.over_radar() or self.map else ""
-            text(surf, note, (w / 2, 144), WARN if why else DIM, 20, "center")
-        if hole:
-            self.draw_mouth(surf, hole, hole.far, hole.pos)
-            self.draw_mouth(surf, hole, hole.pos, hole.far)
-            color = BAD if hole.left < HURRY else VIOLET
-            text(surf, "Fly into the wormhole before it collapses" if hole.open else "A wormhole is opening", (w / 2, 118), color, 26, "center")
-            text(surf, f"{hole.left:.1f}", (w / 2, 150), color, 44, "center")
-            self.point_to(surf, hole.pos, color)
+        near = min((end.pos for end in hole.ends), key=lambda p: math.hypot(*(p - craft.pos)))
+        if hole.flying:
+            text(surf, "Let go to open the wormhole", (w / 2, 118), VIOLET, 26, "center")
+            text(surf, f"{hole.apart():,.0f} long", (w / 2, 150), VIOLET, 36, "center")
+            return
+        inside = hole.left < HURRY and math.hypot(*(near - craft.pos)) < hole.radius + craft.radius and warp.caught(craft, hole)
+        color = BAD if hole.left < HURRY else VIOLET
+        text(surf, "Get out, it is about to close on you" if inside else "The wormhole is open", (w / 2, 118), color, 26, "center")
+        text(surf, f"{hole.left:.1f}", (w / 2, 150), color, 44, "center")
+        self.point_to(surf, near, color)
 
     def draw_mouth(self, surf, hole, here, there):
         """One end of a wormhole. Inside it you see the space around the other end."""
@@ -628,8 +583,8 @@ class Flight:
             view.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
             surf.blit(view, (x - n, y - n))
         pygame.draw.circle(surf, VIOLET, (x, y), max(2, r), 3)
-        if here is hole.pos and hole.open:         # the time left, as a ring that runs out
-            k, share = r + 9, hole.left / warp.OPEN_TIME
+        if not hole.flying:                        # the time left, as a ring that runs out
+            k, share = r + 9, min(1.0, hole.left / warp.OPEN_TIME)
             pygame.draw.arc(surf, BAD if hole.left < HURRY else INK, (x - k, y - k, 2 * k, 2 * k),
                             math.pi / 2, math.pi / 2 + 2 * math.pi * share, 3)
 
@@ -832,14 +787,11 @@ class Flight:
             c, s = math.cos(craft.angle), math.sin(craft.angle)
             pygame.draw.lines(dial, INK, False, [(size + x * c - y * s, size - x * s - y * c)
                                                  for x, y in ((-5, -6), (0, 8), (5, -6), (3, -4), (-3, -4))], 1)
-        if craft and self.on_radar() and self.weapon_groups() and not self.picking:
+        if craft and self.on_radar() and self.weapon_groups():
             aimed = world.radar.pick(self.pointer(), RADAR_PICK / scale)
             if aimed:
                 pygame.draw.circle(dial, WARN, spot(aimed.thing.pos), 10, 1)
-        ends = [world.warp.pos, world.warp.far] if world.warp else [self.far] if self.picking == "entrance" else []
-        if self.picking and self.on_radar():
-            ends.append(self.pointer())
-        for end in ends:
+        for end in [end.pos for end in world.warp.ends] if world.warp else ():
             if near(spot(end), 0):
                 pygame.draw.circle(dial, VIOLET, spot(end), 6, 2)
         mask = pygame.Surface(dial.get_size(), pygame.SRCALPHA)

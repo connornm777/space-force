@@ -255,7 +255,7 @@ def flight_loops(world, ear):
     if world.player:
         loops["arming"] = max((p.armed for p in world.player.parts), default=0.0)
     if world.warp:
-        loops["warp"] = 1 - 0.7 * world.warp.left / (warp.FORMING + warp.OPEN_TIME)
+        loops["warp"] = 0.5 if world.warp.flying else 1 - 0.7 * world.warp.left / (warp.FORMING + warp.OPEN_TIME)
     boss = world.boss and world.boss.craft(world)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)

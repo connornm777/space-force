@@ -35,7 +35,7 @@ NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys befo
 # What parts that no longer exist turn into when an old design is opened.
 REPLACED = {"turret": "gun", "bomb": "strut"}
 
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns"}    # fired with the mouse
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "warp": "warp drive"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -130,8 +130,8 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "warp": PartType("Warp drive (beta)", "Opens a wormhole for half a battery. Press its key, click the exit on the radar or the map, "
-                     "then the entrance near the ship, and fly in. Be quick: it destroys your ship when it closes.",
+    "warp": PartType("Warp drive (beta)", "Its key selects it. Hold the click to shoot out both ends of a wormhole, one slow and one fast, "
+                     "and let go to open them. Ships and rocks pass both ways. Do not be inside when it closes.",
                      (120, 80, 200), 1.5, needs_power=True, key="t"),
 }
 
@@ -190,7 +190,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "gun": "ammo",
+        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "warp": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
