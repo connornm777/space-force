@@ -1,223 +1,159 @@
-"""The warp drive (beta): a gun that shoots out the two ends of a wormhole.
+"""The warp drive (beta): wraps the ship in a bubble of bent space that races off the way the nose points.
 
-Hold the mouse button and both ends fly off towards the mouse, one slow and one that gets faster and
-faster. Let go and they stop there and open. After that they fall along an orbit like the ship did when it
-fired. While the wormhole is open, whatever flies into one end leaves the other, in both directions: ships, rocks
-and shots. It keeps its speed as seen from the end it went through. When the wormhole closes, it
-cuts away everything that is inside either end. Nothing else is harmed.
+It takes a few seconds to charge, and gets faster the longer it runs. In the bubble the engines, weapons and gravity do nothing: the
+pilot can only bend the course a little, and that takes a moment to have any effect. Shutting it down takes a while
+too, and the ship keeps going meanwhile. Afterwards it has the speed it had before. Whatever the bubble
+touches destroys the ship, and is not harmed itself.
 """
 import math
 
 import numpy as np
 
-from radar import token
-
-POWER = 50.0                         # battery charge it takes to fire one
-SLOW, FAST, GROWTH = 12.0, 300.0, 0.5       # speed of the slow end, and of the fast one, which grows by this rate per second
-LONGEST = 9.0                        # seconds of flight after which they open by themselves
-APART = 60.0                         # they do not open closer together than this
-FORMING, OPEN_TIME = 0.5, 15.0       # seconds until things can pass, and until it closes
-MOUTH, ROOM = 9.0, 3.0               # radius of the ends, and the least room they leave around the ship
-STANDING = 8.0                       # a ship slower than this is standing or hovering, so the ends stay put as well
-HOP = 40.0                           # longest move of an end between looks at what is in its way
+CHARGE_TIME, CHARGE_COST = 3.0, 30.0        # seconds before it goes, and the battery charge that takes
+DRAIN = 8.0                                 # battery charge per second while it runs
+SLOWEST, START, FASTEST, SPEED_UP = 60.0, 300.0, 900.0, 40.0       # speeds, and how much it gains per second
+SPOOL = 1.0                                 # seconds from SLOWEST to START
+STOP_TIME = 2.5                             # seconds it takes to shut down
+TURN, LAG = 0.21, 0.9                       # most radians per second it can turn, and seconds until a turn takes hold
+GAP = 1.0                                   # room between the ship and the edge of the bubble
+LOOK = 4.0                                  # seconds ahead that it warns of things in the way
 
 
 def drive(craft):
-    return craft and next((p for p in craft.parts if p.kind == "warp"), None)
-
-
-def mouth_radius(craft):
-    return max(MOUTH, craft.radius + ROOM)
-
-
-class End:
-    """One end. `vel` is that of its orbit; while it is being shot out, `Wormhole.fly` moves it on top of that."""
-
-    def __init__(self, pos, vel, fixed):
-        self.pos, self.vel, self.fixed = pos, vel, fixed
-        self.stopped = False         # it has run into the ground
-
-    def drift(self, world, dt):
-        if not self.fixed:
-            world.coast(self, dt)
-
-    def meet_ground(self, world, radius):
-        """Stop on top of a planet. Returns the black hole it fell into, if any."""
-        for b in world.bodies:
-            rel = self.pos - b.pos
-            dist = math.hypot(*rel)
-            if b.hole and dist < b.radius + radius:
-                return b
-            if not b.hole and dist < b.radius + radius:
-                self.pos = b.pos + rel / max(dist, 1e-6) * (b.radius + radius + 1)
-                self.vel, self.fixed, self.stopped = np.zeros(2), True, True
-
-
-class Wormhole:
-    def __init__(self, craft, way):
-        self.radius, self.way = mouth_radius(craft), way
-        fixed = craft.landed or math.hypot(*craft.vel) < STANDING
-        vel = np.zeros(2) if fixed else craft.vel
-        start = craft.pos + way * (craft.radius + self.radius + 2)
-        self.near, self.far = (End(start.copy(), vel.copy(), fixed) for _ in range(2))
-        self.flying, self.flown = True, 0.0
-        self.age = 0.0               # seconds since it opened
-        self.passed = set()          # things that came through and are still in the end they came out of
-
-    @property
-    def ends(self):
-        return self.near, self.far
-
-    @property
-    def open(self):
-        return not self.flying and self.age >= FORMING
-
-    @property
-    def left(self):
-        """Seconds until it closes."""
-        return FORMING + OPEN_TIME - self.age
-
-    def size(self):
-        """Radius as drawn: small in flight, then it grows, and shivers more and more towards the end."""
-        if self.flying:
-            return 0.25 * self.radius
-        fear = max(0.0, 1 - self.left / OPEN_TIME)
-        return self.radius * min(1.0, 0.25 + self.age / FORMING) * (1 + 0.08 * fear ** 2 * math.sin(self.age * 30))
-
-    def apart(self):
-        return math.hypot(*(self.far.pos - self.near.pos))
-
-    def fly(self, world, dt):
-        """Move both ends on. Returns the black hole that swallowed one of them, if any."""
-        self.flown += dt
-        for end, speed in ((self.near, SLOW), (self.far, FAST * math.exp(GROWTH * self.flown))):
-            if end.stopped:
-                continue
-            end.drift(world, dt)
-            steps = math.ceil(speed * dt / HOP)
-            for _ in range(steps):
-                end.pos = end.pos + self.way * speed * dt / steps
-                hole = end.meet_ground(world, self.radius)
-                if hole or end.stopped:
-                    break
-            if hole:
-                return hole
+    return craft and next((p for p in craft.parts if p.kind == "drive"), None)
 
 
 def problem(world):
-    """Why no wormhole can be fired now, or None."""
+    """Why the drive cannot be started now, or None."""
     craft = world.player
-    if world.warp:
-        return "One wormhole at a time"
     if world.curved:
         return "The warp drive does not work in curved space"
+    if craft.landed:
+        return "Take off before you warp"
     if not craft.batteries:
         return "The warp drive needs a battery"
-    if craft.charge() < POWER:
-        return f"A wormhole takes {POWER:.0f} battery charge, you have {craft.charge():.0f}"
+    if craft.charge() < CHARGE_COST + DRAIN:
+        return f"The warp drive needs {CHARGE_COST + DRAIN:.0f} battery charge, you have {craft.charge():.0f}"
 
 
-def trigger(world):
-    """Fire when the button goes down, and stop the two ends when it is let go."""
-    craft, hole = world.player, world.warp
-    gun = drive(craft)
-    if gun and gun.on and not gun.warned and craft.aim is not None:
-        gun.warned = True                          # once for each press
+def switch(world):
+    """The drive's key went down: start it, call it off, or shut it down."""
+    craft, warp = world.player, world.warp
+    if warp is None:
         why = problem(world)
         if why:
             world.events.append(why)
             world.noise("deny", craft.pos)
-            return
-        craft.draw_power(POWER)
-        rel = craft.aim - craft.pos
-        world.warp = Wormhole(craft, rel / max(math.hypot(*rel), 1e-6))
-        world.noise("warp-go", craft.pos)
-    elif hole and hole.flying and hole.apart() >= APART and \
-            (not (gun and gun.on) or hole.far.stopped or hole.flown >= LONGEST):
-        hole.flying = False
-        world.noise("warp-out", hole.near.pos)
-        world.seed_rocks(hole.far.pos)
-    if gun and not gun.on:
-        gun.warned = False
-
-
-def update(world, dt):
-    if world.player:
-        trigger(world)
-    elif world.warp and world.warp.flying:
+        else:
+            world.warp = Warp()
+    elif not warp.running:
         world.warp = None
-    hole = world.warp
-    if hole is None:
-        return
-    if hole.flying:
-        swallowed = hole.fly(world, dt)
+        world.events.append("Warp called off")
     else:
-        hole.age += dt
-        for end in hole.ends:
-            end.drift(world, dt)
-        swallowed = next(filter(None, [end.meet_ground(world, hole.radius) for end in hole.ends]), None)
-    if swallowed:
-        world.warp = None
-        world.events.append(f"{swallowed.name} swallowed the wormhole")
-    elif hole.left <= 0:
-        world.warp = None
-        close(world, hole)
-    elif hole.open:
-        carry(world, hole)
+        warp.stop(world)
 
 
-def carry(world, hole):
-    """Whatever has come as near to the middle of one end as it will get goes on from the middle of the other."""
-    things = [c for c in world.crafts if c.anchor is None and c.radius <= hole.radius] + world.asteroids + \
-        world.missiles + world.slugs + world.bullets
-    inside = set()
-    for thing in things:
-        key = id(token(thing)) if hasattr(thing, "parts") else id(thing)
-        for here, there in (hole.ends, hole.ends[::-1]):
-            rel, vel = thing.pos - here.pos, thing.vel - here.vel
-            if rel @ rel >= hole.radius ** 2:
-                continue
-            inside.add(key)
-            if key not in hole.passed and rel @ vel >= 0:
-                hole.passed.add(key)
-                thing.pos, thing.vel = there.pos + rel, there.vel + vel
-                if hasattr(thing, "parts"):
-                    come_out(world, thing)
-            break
-    hole.passed &= inside
+class Warp:
+    def __init__(self):
+        self.charged = 0.0            # seconds of charging done
+        self.running = False
+        self.speed, self.way, self.bend = 0.0, None, 0.0     # bend: how fast the course turns now
+        self.before = None            # the ship's velocity when it started
+        self.stopping = None          # seconds until it has shut down
+        self.threats, self.names = {}, {}     # what it is about to hit: {id: seconds from now}
 
+    @property
+    def danger(self):
+        """Seconds until it hits something, or None."""
+        return min(self.threats.values(), default=None)
 
-def come_out(world, craft):
-    """Push aside loose things that are already where a ship appears."""
-    craft.landed = False
-    for thing in [*world.asteroids, *(c for c in world.crafts if c is not craft and c.anchor is None)]:
-        rel = thing.pos - craft.pos
-        gap, room = math.hypot(*rel), thing.radius + craft.radius + 1
-        if gap < room:
-            thing.pos = craft.pos + (rel / gap if gap > 1e-6 else np.array([1.0, 0.0])) * room
-    world.noise("warp-out", craft.pos)
-    if craft is world.player:
+    def strength(self):
+        """How strongly space is bent, from 0 to 1."""
+        if not self.running:
+            return 0.5 * (self.charged / CHARGE_TIME) ** 2
+        return 1.0 if self.stopping is None else 0.3 + 0.7 * self.stopping / STOP_TIME
+
+    def stop(self, world):
+        if self.stopping is None:
+            self.stopping, self.top = STOP_TIME, self.speed
+            world.events.append("Shutting the warp drive down")
+
+    def begin(self, world):
+        craft = world.player
+        self.running, self.speed, self.before = True, SLOWEST, craft.vel.copy()
+        self.way = np.array([-math.sin(craft.angle), math.cos(craft.angle)])
         world.targeting = None
-        world.events.append("Through the wormhole")
+        for p in craft.parts:
+            p.firing, p.armed = 0.0, 0.0
+            if p.kind == "field":
+                p.on = False
+        world.noise("warp-go", craft.pos)
 
+    def end(self, world):
+        craft = world.player
+        craft.vel, craft.spin, world.warp = self.before, 0.0, None
+        world.noise("warp-end", craft.pos)
+        world.events.append("Out of warp")
 
-def caught(craft, hole):
-    """The parts of a ship that are inside either end."""
-    spots = craft.world_parts()
-    return [i for i, p in enumerate(spots) if any(math.hypot(*(p - end.pos)) < hole.radius for end in hole.ends)]
+    def update(self, world, dt):
+        craft = world.player
+        if craft is None:
+            world.warp = None
+        elif not self.running:
+            self.charged += dt
+            if not drive(craft) or craft.landed or craft.draw_power(CHARGE_COST / CHARGE_TIME * dt) < 0.99:
+                world.warp = None
+                world.events.append("The warp drive went out")
+                world.noise("deny", craft.pos)
+            elif self.charged >= CHARGE_TIME:
+                self.begin(world)
+        else:
+            self.move(world, craft, dt)
 
+    def move(self, world, craft, dt):
+        if not drive(craft) or craft.draw_power(DRAIN * dt) < 0.99:
+            self.stop(world)
+        if self.stopping is None:
+            gain = (START - SLOWEST) / SPOOL if self.speed < START else SPEED_UP
+            self.speed = min(FASTEST, self.speed + gain * dt)
+        else:
+            self.stopping -= dt
+            self.speed = SLOWEST + (self.top - SLOWEST) * max(0.0, self.stopping / STOP_TIME)
+        self.bend += (world.steer * TURN - self.bend) * dt / LAG
+        c, s = math.cos(self.bend * dt), math.sin(self.bend * dt)
+        self.way = np.array([c * self.way[0] - s * self.way[1], s * self.way[0] + c * self.way[1]])
+        craft.angle, craft.spin = math.atan2(self.way[1], self.way[0]) - math.pi / 2, self.bend
+        craft.vel = self.way * self.speed          # radar and hostile ships go by this
+        self.threats = self.look(world, craft)
+        nearest = min(self.threats, key=self.threats.get, default=None)
+        hit = self.names[nearest] if nearest and self.threats[nearest] <= dt else None
+        craft.pos = craft.pos + craft.vel * dt
+        if hit:
+            world.warp = None
+            world.events.append(f"Hit {hit} at warp speed")
+            world.break_up(craft, range(len(craft.parts)), ())
+        elif self.stopping is not None and self.stopping <= 0:
+            self.end(world)
 
-def close(world, hole):
-    for end in hole.ends:
-        world.noise("warp-out", end.pos)
-    for craft in list(world.crafts):
-        if min(math.hypot(*(craft.pos - end.pos)) for end in hole.ends) > hole.radius + craft.radius:
-            continue
-        cut = caught(craft, hole)
-        if cut:
-            if craft is world.player:
-                world.events.append("The wormhole closed on your ship")
-            world.break_up(craft, cut, ())
-    for a in list(world.asteroids):
-        if any(math.hypot(*(a.pos - end.pos)) < hole.radius for end in hole.ends):
-            world.shatter(a, a.vel, scores=False)
+    def obstacles(self, world):
+        """Everything it can run into, as (thing, its name, its velocity, its radius)."""
+        still = np.zeros(2)
+        yield from ((b, b.name, still, b.radius) for b in world.bodies)
+        yield from ((a, "an asteroid", a.vel, a.radius) for a in world.asteroids)
+        yield from ((c, "a ship" if c.command else "wreckage", c.vel, c.radius) for c in world.crafts if c is not world.player)
+        yield from ((m, "a missile", m.vel, 0.5) for m in world.missiles)
+        yield from ((s, "a slug", s.vel, s.radius) for s in world.slugs)
+
+    def look(self, world, craft):
+        """What is in the way if it holds this course: {id: seconds until the bubble touches it}."""
+        things = list(self.obstacles(world))
+        rel = np.array([t[0].pos for t in things]) - craft.pos
+        path = np.array([t[2] for t in things]) - craft.vel
+        reach = np.array([t[3] for t in things]) + craft.radius + GAP
+        # the times when the distance equals the reach solve a quadratic
+        a, b, c = (path ** 2).sum(1), (rel * path).sum(1), (rel ** 2).sum(1) - reach ** 2
+        inside = b ** 2 - a * c
+        when = np.where(c <= 0, 0.0, (-b - np.sqrt(np.maximum(inside, 0))) / np.maximum(a, 1e-9))
+        hits = (c <= 0) | (inside > 0) & (b < 0) & (when < LOOK)
+        self.names = {id(t[0]): t[1] for t, hit in zip(things, hits) if hit}
+        return {id(t[0]): float(s) for t, s, hit in zip(things, when, hits) if hit}

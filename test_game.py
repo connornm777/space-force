@@ -26,6 +26,7 @@ import radar
 import rail
 import sound
 import warp
+import wormhole
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
@@ -1493,17 +1494,17 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     assert keys[:3] == ["1", "2", "3"] and len(set(keys)) == 6 and not set(keys[3:]) & set("fvtzxc")
 
 
-# ---------------------------------------------------------------- warp drive
+# ---------------------------------------------------------------- wormhole
 
-def wormhole(seconds=2.0, aim=(100.0, 0), ship="voyager", start="orbit"):
+def open_wormhole(seconds=2.0, aim=(100.0, 0), ship="voyager", start="orbit"):
     """A ship that holds the button for so long and lets go, and the wormhole that opens."""
     w = World(Design.load(ship).flight_parts(), start)
     w.hostile_wait, w.populate, w.seed_rocks = math.inf, lambda: None, lambda place: None
-    hold_warp(w, seconds, aim)
+    hold_trigger(w, seconds, aim)
     return w
 
 
-def hold_warp(w, seconds, aim=(100.0, 0)):
+def hold_trigger(w, seconds, aim=(100.0, 0)):
     for _ in range(round(seconds / DT)):
         w.hold(set(), None, w.player.pos + aim, "t")
         w.step()
@@ -1514,93 +1515,93 @@ def hold_warp(w, seconds, aim=(100.0, 0)):
 def fly_in(w):
     """Steer at the slow end the way a pilot would. Returns the seconds it took."""
     c, began = Computer(), w.time
-    while w.warp and w.player and "Through the wormhole" not in w.events:
-        craft, gap = w.player, w.warp.near.pos - w.player.pos
+    while w.wormhole and w.player and "Through the wormhole" not in w.events:
+        craft, gap = w.player, w.wormhole.near.pos - w.player.pos
         nose = np.array([-math.sin(craft.angle), math.cos(craft.angle)])
         way = gap / math.hypot(*gap)
         turn = "left" if cross(nose, way) > 0.15 or nose @ way < -0.9 else "right" if cross(nose, way) < -0.15 else ""
-        closing = float((craft.vel - w.warp.near.vel) @ way)
+        closing = float((craft.vel - w.wormhole.near.vel) @ way)
         stick = {"turn left": turn == "left", "turn right": turn == "right", "forward": nose @ way > 0.95 and closing < 12}
         pilot(w, DT, ",".join(k for k, on in stick.items() if on), c)
     return w.time - began
 
 
-def test_warp_shoots_one_end_slowly_and_one_fast():
-    w = wormhole(2.0)
-    hole, here = w.warp, w.player.pos
+def test_wormhole_shoots_one_end_slowly_and_one_fast():
+    w = open_wormhole(2.0)
+    hole, here = w.wormhole, w.player.pos
     assert not hole.flying and 20 < math.hypot(*(hole.near.pos - here)) < 60
     assert 900 < math.hypot(*(hole.far.pos - here)) < 1200
-    assert math.hypot(*(wormhole(5.0).warp.far.pos - here)) > 5000
+    assert math.hypot(*(open_wormhole(5.0).wormhole.far.pos - here)) > 5000
     gap = hole.near.pos - here
     run(w, 10)
-    assert math.hypot(*(w.warp.near.pos - w.player.pos - gap)) < 20        # it drifts along with the ship
+    assert math.hypot(*(w.wormhole.near.pos - w.player.pos - gap)) < 20        # it drifts along with the ship
 
 
 def test_ends_open_by_themselves_and_stop_at_planets():
-    w = wormhole(warp.LONGEST + 1)
-    assert w.warp and not w.warp.flying and w.warp.age > 0.5
-    w = wormhole(3.0, (0, -100.0))
-    height = math.hypot(*(w.warp.far.pos - w.home.pos)) - w.home.radius
-    assert w.warp.far.stopped and w.warp.radius < height < w.warp.radius + 3 and not w.warp.flying
-    w = wormhole(1.0, (0, 100.0), start="pad")
-    before = [end.pos.copy() for end in w.warp.ends]
+    w = open_wormhole(wormhole.LONGEST + 1)
+    assert w.wormhole and not w.wormhole.flying and w.wormhole.age > 0.5
+    w = open_wormhole(3.0, (0, -100.0))
+    height = math.hypot(*(w.wormhole.far.pos - w.home.pos)) - w.home.radius
+    assert w.wormhole.far.stopped and w.wormhole.radius < height < w.wormhole.radius + 3 and not w.wormhole.flying
+    w = open_wormhole(1.0, (0, 100.0), start="pad")
+    before = [end.pos.copy() for end in w.wormhole.ends]
     run(w, 5)
-    assert np.allclose([end.pos for end in w.warp.ends], before)
+    assert np.allclose([end.pos for end in w.wormhole.ends], before)
 
 
 @pytest.mark.parametrize("aim", [(100.0, 0), (0, 100.0), (-100.0, 40.0)])
 def test_ship_can_fly_through_and_keeps_its_speed(aim):
-    w = wormhole(3.0, aim)
+    w = open_wormhole(3.0, aim)
     parts = len(w.player.parts)
     seconds = fly_in(w)
-    assert "Through the wormhole" in w.events and len(w.player.parts) == parts and seconds < 0.8 * warp.OPEN_TIME
-    assert math.hypot(*(w.player.pos - w.warp.far.pos)) < w.warp.radius
-    assert math.hypot(*(w.player.vel - w.warp.far.vel)) < 20
+    assert "Through the wormhole" in w.events and len(w.player.parts) == parts and seconds < 0.8 * wormhole.OPEN_TIME
+    assert math.hypot(*(w.player.pos - w.wormhole.far.pos)) < w.wormhole.radius
+    assert math.hypot(*(w.player.vel - w.wormhole.far.vel)) < 25
     run(w, 1)
-    assert math.hypot(*(w.player.pos - w.warp.near.pos)) > 1000            # it does not bounce back
+    assert math.hypot(*(w.player.pos - w.wormhole.near.pos)) > 1000            # it does not bounce back
 
 
 def test_rocks_ships_and_shots_pass_both_ways():
     for source, target in ((0, 1), (1, 0)):
-        w = wormhole(3.0)
+        w = open_wormhole(3.0)
         run(w, 1)
-        here, there = w.warp.ends[source], w.warp.ends[target]
-        rock = Asteroid(here.pos + (0, 40.0), here.vel + (0, -20.0), 3)
-        foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), here.pos + (40.0, 0), 0.0, here.vel - (30.0, 0))
+        here, there = w.wormhole.ends[source], w.wormhole.ends[target]
+        rock = Asteroid(here.pos + (0, 40.0), here.vel + (0, -(20.0, 110.0)[source]), 3)          # the far end takes some speed to enter
+        foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), here.pos + ((40.0, 90.0)[source], 0), 0.0, here.vel - ((30.0, 110.0)[source], 0))
         slug = rail.Slug(here.pos - (200.0, 60.0), here.vel + (300.0, 90.0))
         w.asteroids, w.slugs = [rock], [slug]
         w.crafts.append(foe)
         w.boss = SimpleNamespace(core=foe.command, craft=lambda w: foe, update=lambda *a: None)    # it does not steer
         run(w, 4)
         for thing in (rock, foe):
-            assert math.hypot(*(thing.pos - there.pos)) < 200 < math.hypot(*(thing.pos - here.pos))
+            assert math.hypot(*(thing.pos - there.pos)) < 450 < math.hypot(*(thing.pos - here.pos))
         assert math.hypot(*(slug.pos - here.pos)) > 1000
 
 
 def test_hostile_ships_follow_through_the_wormhole():
     random.seed(1)
-    w = wormhole(4.5, (0, 100.0))
+    w = open_wormhole(4.5, (0, 100.0))
     foe = hostiles.spawn(w, "raider", w.player.pos + (-60.0, 0), w.player.vel.copy())
-    w.player.pos, w.player.vel = w.warp.far.pos + (0, 40.0), w.warp.far.vel.copy()
+    w.player.pos, w.player.vel = w.wormhole.far.pos + (0, 40.0), w.wormhole.far.vel.copy()
     run(w, 14)
     foe = next(c for c in w.crafts if c.command is foe.command)
     assert math.hypot(*(foe.pos - w.player.pos)) < 600
 
 
 def test_closing_only_harms_what_is_inside():
-    w = wormhole(3.0)
+    w = open_wormhole(3.0)
     whole = len(w.player.parts)
     run(w, 20)
-    assert w.warp is None and len(w.player.parts) == whole
+    assert w.wormhole is None and len(w.player.parts) == whole
     for offset, survives in ((0.0, False), (10.0, True)):
-        w = wormhole(3.0)
+        w = open_wormhole(3.0)
         rock = Asteroid((0, 0), (0, 0), 2)
         w.asteroids = [rock]
-        while w.warp:
-            end = w.warp.far
+        while w.wormhole:
+            end = w.wormhole.far
             w.player.pos, w.player.vel, w.player.spin, w.player.angle = end.pos + (offset, 0), end.vel.copy(), 0.0, 0.0
-            w.warp.passed = {id(w.player.command), id(rock)}
-            rock.pos, rock.vel = w.warp.near.pos.copy(), w.warp.near.vel.copy()
+            w.wormhole.passed = {id(w.player.command), id(rock)}
+            rock.pos, rock.vel = w.wormhole.near.pos.copy(), w.wormhole.near.vel.copy()
             w.step()
         assert bool(w.player) == survives and rock not in w.asteroids
         assert "The wormhole closed on your ship" in w.events
@@ -1609,27 +1610,27 @@ def test_closing_only_harms_what_is_inside():
 
 
 def test_when_wormholes_cannot_be_fired():
-    w = wormhole(1.0)
-    hole, charge = w.warp, w.player.charge()
-    hold_warp(w, 0.5)
-    assert w.warp is hole and "One wormhole at a time" in w.events and w.player.charge() >= charge
+    w = open_wormhole(1.0)
+    hole, charge = w.wormhole, w.player.charge()
+    hold_trigger(w, 0.5)
+    assert w.wormhole is hole and "One wormhole at a time" in w.events and w.player.charge() >= charge
     w = World(Design.load("voyager").flight_parts(), "orbit")
     w.player.draw_power(w.player.charge() - 20)
-    assert "battery charge" in warp.problem(w)
-    assert "curved" in warp.problem(levels.make_world(Design.load("voyager").flight_parts(), "hyperbolic"))
-    bare = empty_space(Craft([Part("command", 0, 0), Part("warp", 0, 1)], (0, 0)))
-    assert "needs a battery" in warp.problem(bare)
+    assert "battery charge" in wormhole.problem(w)
+    assert "curved" in wormhole.problem(levels.make_world(Design.load("voyager").flight_parts(), "hyperbolic"))
+    bare = empty_space(Craft([Part("command", 0, 0), Part("wormhole", 0, 1)], (0, 0)))
+    assert "needs a battery" in wormhole.problem(bare)
 
 
 def test_wormhole_that_meets_a_black_hole_is_gone():
     w = levels.make_world(Design.load("voyager").flight_parts(), "hole")
     w.populate = lambda: None
     w.player.vel = np.zeros(2)
-    hold_warp(w, 3.0, w.bodies[0].pos - w.player.pos)
-    assert w.warp is None and any("swallowed the wormhole" in e for e in w.events)
+    hold_trigger(w, 3.0, w.bodies[0].pos - w.player.pos)
+    assert w.wormhole is None and any("swallowed the wormhole" in e for e in w.events)
 
 
-def test_warp_drive_is_chosen_and_fired_like_a_weapon(monkeypatch):
+def test_wormhole_is_chosen_and_fired_like_a_weapon(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     pygame.init()
     screen = pygame.display.set_mode((1400, 860))
@@ -1640,16 +1641,158 @@ def test_warp_drive_is_chosen_and_fired_like_a_weapon(monkeypatch):
     zoom, rounds = f.shown_zoom, f.world.player.ammo()
     f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
     f.update(DT)
-    assert f.chosen_weapons() == "t" and f.world.warp is None
+    assert f.chosen_weapons() == "t" and f.world.wormhole is None
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 430)))
     for _ in range(60):
         f.update(DT)
         f.draw(screen)
-    assert f.world.warp.flying
+    assert f.world.wormhole.flying
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(900, 430)))
     f.update(DT)
     f.draw(screen)
-    assert not f.world.warp.flying and f.shown_zoom == pytest.approx(zoom) and f.world.player.ammo() == rounds
+    assert not f.world.wormhole.flying and f.shown_zoom == pytest.approx(zoom) and f.world.player.ammo() == rounds
+
+
+def test_near_end_sucks_enemies_in_and_far_end_spits_them_out():
+    for name in ("raider", "gunboat"):
+        w = open_wormhole(3.0)
+        near, far = w.wormhole.ends
+        foe = hostiles.spawn(w, name, near.pos + (0, 50.0), near.vel.copy())
+        gone = 0.0
+        for _ in range(int(12 / DT)):
+            w.step()
+            foe = next(c for c in w.crafts if c.command is foe.command)
+            if math.hypot(*(foe.pos - near.pos)) > 1000:
+                gone = max(gone, math.hypot(*(foe.pos - far.pos)))
+        assert gone > 100, name
+        assert math.hypot(*(w.player.pos - near.pos)) < 200            # the ship that fired it stays behind
+    rock = Asteroid(far.pos + (15.0, 0), far.vel.copy(), 2)
+    w = open_wormhole(3.0)
+    rock.pos, rock.vel = w.wormhole.far.pos + (15.0, 0), w.wormhole.far.vel.copy()
+    w.asteroids = [rock]
+    run(w, 4)
+    assert (rock.vel - w.wormhole.far.vel)[0] > 15
+
+
+# ---------------------------------------------------------------- warp drive
+
+def in_warp(seconds=2.0, start="orbit"):
+    """A ship in orbit that charged its warp drive and has been going for so long, away from the planet."""
+    w = levels.make_world(Design.load("voyager").flight_parts(), start)
+    w.populate, w.hostile_wait = lambda: None, math.inf
+    w.asteroids = []
+    w.press("5")
+    run(w, warp.CHARGE_TIME + 0.1)
+    assert w.warping
+    run(w, seconds)
+    return w
+
+
+def test_warp_is_fast_and_gives_the_old_speed_back():
+    w = levels.make_world(Design.load("voyager").flight_parts(), "orbit")
+    w.populate, w.hostile_wait, w.asteroids = (lambda: None), math.inf, []
+    w.press("5")
+    run(w, 2.8)
+    assert w.warp and not w.warping
+    run(w, 0.3)
+    here, charge, before = w.player.pos.copy(), w.player.charge(), w.warp.before.copy()
+    run(w, 6)
+    assert math.hypot(*(w.player.pos - here)) > 1800 and w.player.charge() < charge
+    w.press("5")
+    there = w.player.pos.copy()
+    run(w, 2)
+    assert w.warping                                    # it takes a while to stop
+    run(w, 0.6)
+    assert w.warp is None and math.hypot(*(w.player.pos - there)) > 400
+    assert math.hypot(*(w.player.vel - before)) < 5 and len(w.player.parts) == len(Design.load("voyager").parts)
+
+
+def test_warp_hardly_steers():
+    w = in_warp()
+    way = w.warp.way.copy()
+    for _ in range(60):
+        w.steer = 1
+        w.step()
+    assert 0.03 < cross(way, w.warp.way) < 0.2
+    assert np.allclose(w.warp.way, (-math.sin(w.player.angle), math.cos(w.player.angle)))
+
+
+@pytest.mark.parametrize("what", ["rock", "ship", "planet"])
+def test_touching_anything_in_warp_destroys_only_the_ship(what):
+    w = in_warp()
+    ahead = w.player.pos + w.warp.way * 900
+    rock = Asteroid(ahead + (0, 0), (0, 0), 1.2)
+    if what == "rock":
+        w.asteroids = [rock]
+    elif what == "ship":
+        foe = hostiles.spawn(w, "raider", ahead, np.zeros(2))
+        w.fall_all = lambda *a: (0, 0, 0)
+    else:
+        w.home.pos = w.player.pos + w.warp.way * 1500
+    run(w, 1)
+    assert w.player and w.warp.danger < 4
+    run(w, 5)
+    assert w.player is None and w.warp is None and any("at warp speed" in e for e in w.events)
+    if what == "rock":
+        assert w.asteroids == [rock] and rock.damage == 0
+
+
+def test_when_the_warp_drive_does_not_start():
+    w = World(Design.load("voyager").flight_parts(), "pad")
+    run(w, 1)
+    w.press("5")
+    assert w.warp is None and "Take off before you warp" in w.events
+    w = World(Design.load("voyager").flight_parts(), "orbit")
+    w.press("5")
+    run(w, 1)
+    w.press("5")
+    assert w.warp is None and "Warp called off" in w.events
+    w.player.draw_power(w.player.charge() - 20)
+    assert "battery charge" in warp.problem(w)
+    assert "curved" in warp.problem(levels.make_world(Design.load("voyager").flight_parts(), "hyperbolic"))
+    w = in_warp()
+    w.player.draw_power(w.player.charge() - 1)
+    w.player.recharge = lambda amount: None
+    run(w, 4)
+    assert w.warp is None and w.player                    # an empty battery shuts it down
+
+
+def test_far_radar_does_not_fire_and_old_warp_parts_become_wormholes(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    pygame.init()
+    screen = pygame.display.set_mode((1400, 860))
+    silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
+    f = Flight(lambda: Design.load("voyager").flight_parts(), "orbit", None, silent)
+    f.world.populate = lambda: None
+    (cx, cy), _, scale = f.dial()
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(cx) + 60, int(cy)))
+    key = lambda k: f.handle(pygame.event.Event(pygame.KEYDOWN, key=k))
+    click = lambda: f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0)))
+    key(pygame.K_r)
+    assert f.dial()[2] == pytest.approx(scale / 10)
+    click()
+    assert not f.trigger
+    key(pygame.K_t)
+    click()
+    assert f.trigger                                       # wormholes may be aimed there
+    f.trigger = False
+    key(pygame.K_r)
+    key(pygame.K_1)
+    click()
+    assert f.trigger
+    f.trigger = False
+    key(pygame.K_r)
+    key(pygame.K_5)
+    for _ in range(300):
+        f.update(DT)
+        f.draw(screen)
+    assert f.world.warping
+    row = {"x": 0, "y": 0, "rot": 0, "toggle": False, "layout": 5}
+    (tmp_path / "old.json").write_text(json.dumps([{**row, "kind": "command", "keys": ["r"]},
+                                                   {**row, "kind": "warp", "x": 1, "keys": ["t"]},
+                                                   {**row, "kind": "gun", "x": -1, "keys": ["r"]}]))
+    old = Design.load("old", tmp_path).flight_parts()
+    assert [p.kind for p in old] == ["command", "wormhole", "gun"] and old[1].keys == ["t"] and old[2].keys != ["r"]
 
 
 def test_a_missile_can_be_dodged():

@@ -26,17 +26,17 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 5                         # saved with every part; the oldest designs have none
+LAYOUT = 6                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
-LEFT_KEYS = "5bgr"
+LEFT_KEYS = "5bgy"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side"}
+REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole"}
 
 GROUPS = ("thruster", "tank", "separator", "gun")      # the hangar's part list leaves a gap before these
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "warp": "warp drive"}    # fired with the mouse
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "wormhole": "wormhole"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -132,9 +132,12 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "warp": PartType("Warp drive (beta)", "Its key selects it. Hold the click to shoot out both ends of a wormhole, one slow and one fast, "
-                     "and let go to open them. Ships and rocks pass both ways. Do not be inside when it closes.",
+    "wormhole": PartType("Wormhole generator", "Its key selects it. Hold the click to shoot out both ends of a wormhole, one slow and one fast, "
+                     "and let go to open them. The near end sucks things in, the far end spits them out. Do not be inside when it closes.",
                      (120, 80, 200), 1.5, needs_power=True, key="t"),
+    "drive": PartType("Warp drive (beta)", "Very fast and very risky. Its key charges it, then you shoot off the way the nose points. You can "
+                      "hardly steer, stopping takes a while, and touching anything destroys the ship. The key again shuts it down.",
+                      (70, 170, 215), 1.5, needs_power=True, key="5"),
 }
 
 
@@ -192,7 +195,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "warp": "battery", "gun": "ammo",
+        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "drive": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -287,6 +290,8 @@ class Design:
             number_weapons(parts)
         if before < 5:
             move_keys([p for p in parts if p.kind != "rail"], "4")
+        if before < 6:                              # R now switches the radar
+            move_keys([p for p in parts if p.usable], "r")
         return cls(name, parts)
 
     @staticmethod
@@ -366,12 +371,16 @@ def draw_part(surf, part, to_screen, flame=0.0):
     elif k == "laser":
         box(dark, -0.45, -0.5, 0.45, -0.1)
         pygame.draw.circle(surf, c, to_screen(0, 0), max(2, math.dist(to_screen(0, 0), to_screen(0.32, 0))))
-    elif k == "warp":
+    elif k == "wormhole":
         box(dark, -0.48, -0.48, 0.48, 0.48)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))
         pygame.draw.circle(surf, light, to_screen(0, 0), max(2, size))
         pygame.draw.circle(surf, (30, 16, 60), to_screen(0, 0), max(1, size * 0.7))
         poly((200, 170, 255), (0, 0.3), (0.12, 0), (0, -0.3), (-0.12, 0))
+    elif k == "drive":
+        box(dark, -0.5, -0.5, 0.5, 0.5)
+        for y in (-0.38, -0.08, 0.22):              # arrowheads
+            poly(c if y < 0.2 else (200, 240, 255), (-0.36, y - 0.08), (0, y + 0.2), (0.36, y - 0.08), (0.36, y + 0.04), (0, y + 0.32), (-0.36, y + 0.04))
     elif k == "field":
         box(dark, -0.45, -0.5, 0.45, 0.5)
         size = math.dist(to_screen(0, 0), to_screen(0.4, 0))

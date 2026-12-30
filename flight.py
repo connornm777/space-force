@@ -14,6 +14,7 @@ import rail
 import sound
 import warp
 import weapons
+import wormhole
 from computer import SIDES, Computer
 from craft import WHEEL_LIMIT
 from fluid import CELL, COLUMNS, ROWS
@@ -26,16 +27,19 @@ from world import DT
 DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over planets
 PICK_PIXELS = 45    # how close to a target the mouse must be to lead it or lock on
 RADAR_PICK = 14     # the same on the radar, where everything is small
+FAR_RADAR = 10.0    # how much further the radar sees on its far setting
+BIG_ROCK = 5.5      # smaller asteroids are left out there
 HURRY = 5.0         # seconds left at which the wormhole countdown turns red
 FAR_VIEW = 220.0    # how much of the far side shows inside a wormhole, in units from its middle
-VIOLET, GOOD = (185, 140, 255), (110, 225, 130)
+VIOLET, GOOD, WARP_BLUE = (185, 140, 255), (110, 225, 130), (120, 205, 255)
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse, or at that spot on the radar"),
         ("Weapon keys", "choose which weapons the mouse fires"),
         ("Missiles", "hold the click on a target, on the radar too, to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
-        ("T", "warp drive (default key, beta): hold the click to shoot out both ends of a wormhole, let go to open them"),
+        ("T", "wormhole (default key): hold the click to shoot out both ends, let go to open them"),
+        ("5", "warp drive (default key, beta): charge and go, again to shut down; turn keys steer a little"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
@@ -99,7 +103,7 @@ class Flight:
         if self.world.curved:                      # the map shows all of space at once
             self.map_zoom = 0.46 * pygame.display.get_surface().get_height() / DISK
         self.map, self.pan = False, np.zeros(2)
-        self.clock = 0.0
+        self.clock, self.far = 0.0, False          # far: the radar's setting
         self.cam = self.world.player.pos.copy()
         self.messages, self.path, self.path_age = [], ([], None), 99
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
@@ -132,7 +136,10 @@ class Flight:
             rail.disarm(self.world.player)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (self.over_radar() or not self.map):
             self.via_radar = self.over_radar()
-            self.trigger = True
+            if self.via_radar and self.far and not self.aiming_wormhole():
+                self.world.events.append("Weapons can only be aimed on the near radar")
+            else:
+                self.trigger = True
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
         elif e.type == pygame.MOUSEWHEEL and self.map:
@@ -143,7 +150,15 @@ class Flight:
 
     def fly_key(self, action):
         """A flight key went down. Pushing and turning act for as long as it is held, see update."""
-        if action in controls.MANEUVERS:
+        if action == "radar":
+            if self.world.curved:
+                self.world.events.append("The radar already shows all of space here")
+            else:
+                self.far = not self.far
+                self.speaker.play("click")
+        elif self.world.warping:
+            return
+        elif action in controls.MANEUVERS:
             self.computer.choose(self.world, action)
             self.speaker.play("click")
         elif action in SIDES and self.world.player and self.computer.mode != "hover":
@@ -163,6 +178,9 @@ class Flight:
         groups = self.weapon_groups()
         return self.armed if self.armed in groups else next(iter(groups), None)
 
+    def aiming_wormhole(self):
+        return self.weapon_groups().get(self.chosen_weapons()) == {WEAPONS["wormhole"]}
+
     def choose_weapons(self, key):
         if key in self.weapon_groups() and key != self.chosen_weapons():
             self.armed = key
@@ -180,7 +198,12 @@ class Flight:
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
-            push, turn = self.computer.fly(self.world, stick)
+            self.world.steer = bool(stick & {"left", "turn left"}) - bool(stick & {"right", "turn right"})
+            if self.world.warping:
+                self.computer.mode = self.computer.heading = None
+                push, turn = (0.0, 0.0), None
+            else:
+                push, turn = self.computer.fly(self.world, stick)
             self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None, push)
             self.world.step()
         run = self.world.mission
@@ -195,7 +218,9 @@ class Flight:
         if craft:
             self.cam = craft.pos.copy()
             self.path_age += 1
-            if self.path_age > 8 or self.world.curved:
+            if self.world.warping:
+                self.path, self.path_age = ([craft.pos + craft.vel * 0.25 * k for k in range(41)], None), 99
+            elif self.path_age > 8 or self.world.curved:
                 self.path, self.path_age = self.world.predict(craft, 120 if self.world.curved else 205), 0
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
@@ -236,7 +261,7 @@ class Flight:
         """The radar's middle on screen, its radius, and its pixels per unit."""
         w, h = pygame.display.get_surface().get_size()
         size = max(90, int(0.2 * min(h, 0.7 * w)))
-        return (w - size - 16, h - size - 16), size, size / (DISK if self.world.curved else self.world.radar_range)
+        return (w - size - 16, h - size - 16), size, size / (DISK if self.world.curved else self.world.radar_range * (FAR_RADAR if self.far else 1))
 
     def over_radar(self):
         (cx, cy), size, _ = self.dial()
@@ -261,11 +286,13 @@ class Flight:
             self.draw_floor(surf)
         holes = [b for b in self.world.bodies if b.hole and b.radius * self.shown_zoom > 2
                  and self.visible(b.pos, b.radius * 12)]
-        jump = self.world.warp
+        jump = self.world.wormhole
         if jump:                                   # both ends of a wormhole bend light as well
             for end in jump.ends:
                 if self.visible(end.pos, 12 * jump.radius):
                     holes.append(SimpleNamespace(pos=end.pos, radius=0.8 * jump.size()))
+        if self.world.warp and self.world.player:  # and so does a warp bubble
+            holes.append(SimpleNamespace(pos=self.world.player.pos, radius=0.8 * self.bubble() * self.world.warp.strength()))
         if self.world.fluid:
             self.draw_fluid(surf)
         if not (self.world.curved or self.world.fluid):
@@ -283,7 +310,7 @@ class Flight:
         self.draw_path(surf)
         self.draw_tracks(surf)
         world = self.world
-        hole = world.warp
+        hole = world.wormhole
         for here, there in (hole.ends, hole.ends[::-1]) if hole else ():       # behind the ships that are in it
             self.draw_mouth(surf, hole, here.pos, there.pos)
         for a in self.world.asteroids:
@@ -323,6 +350,7 @@ class Flight:
         for m in self.world.missiles:
             self.draw_missile(surf, m)
         self.draw_sights(surf)
+        self.draw_wormhole(surf)
         self.draw_warp(surf)
         self.slug_path = self.aim_rail()
         self.draw_hud(surf)
@@ -557,9 +585,9 @@ class Flight:
                                                        (x + sx * k, y + sy * k * 0.5)], 2)
         text(surf, "LOCKED, let go to launch" if t.locked else "Locking", (x, y + k + 6), color, 18, "midtop")
 
-    def draw_warp(self, surf):
+    def draw_wormhole(self, surf):
         """How long the wormhole is, how long it stays open, and where it is."""
-        world, craft, hole = self.world, self.world.player, self.world.warp
+        world, craft, hole = self.world, self.world.player, self.world.wormhole
         w = self.size[0]
         if self.flash:                             # waves running out from the ship
             for k in (1.0, 0.7, 0.4):
@@ -572,11 +600,50 @@ class Flight:
             text(surf, "Let go to open the wormhole", (w / 2, 118), VIOLET, 26, "center")
             text(surf, f"{hole.apart():,.0f} long", (w / 2, 150), VIOLET, 36, "center")
             return
-        inside = hole.left < HURRY and math.hypot(*(near - craft.pos)) < hole.radius + craft.radius and warp.caught(craft, hole)
+        inside = hole.left < HURRY and math.hypot(*(near - craft.pos)) < hole.radius + craft.radius and wormhole.caught(craft, hole)
         color = BAD if hole.left < HURRY else VIOLET
         text(surf, "Get out, it is about to close on you" if inside else "The wormhole is open", (w / 2, 118), color, 26, "center")
         text(surf, f"{hole.left:.1f}", (w / 2, 150), color, 44, "center")
         self.point_to(surf, near, color)
+
+    def bubble(self):
+        """Radius of the warp bubble."""
+        return self.world.player.radius + warp.GAP
+
+    def draw_warp(self, surf):
+        """The bubble, light streaking past it, and what the pilot needs to know."""
+        run, craft, (w, h) = self.world.warp, self.world.player, self.size
+        if run is None or craft is None:
+            return
+        (x, y), r, power = self.px(craft.pos), self.bubble() * self.shown_zoom, run.strength()
+        r *= 1 if run.running else run.charged / warp.CHARGE_TIME
+        for k in range(4):
+            glow = power * (1 - k / 4)
+            pygame.draw.circle(surf, tuple(int(c * glow) for c in WARP_BLUE), (x, y), max(1, r + 3 * k), 2)
+        key = next((p.keys[0].upper() for p in craft.parts if p.kind == "drive" and p.keys), "")
+        if not run.running:
+            text(surf, "Charging the warp drive. Point the nose at open space", (w / 2, 118), WARP_BLUE, 26, "center")
+            text(surf, f"{warp.CHARGE_TIME - run.charged:.1f}", (w / 2, 150), WARP_BLUE, 44, "center")
+            nose = np.array([-math.sin(craft.angle), math.cos(craft.angle)])
+            pygame.draw.aaline(surf, WARP_BLUE, self.px(craft.pos + nose * self.bubble()), self.px(craft.pos + nose * 2 * max(self.size) / self.shown_zoom))
+            return
+        way = np.array([run.way[0], -run.way[1]])
+        side = np.array([-way[1], way[0]])
+        dice, reach = random.Random(3), math.hypot(w, h)
+        for _ in range(int(50 * power)):           # streaks of light, parting around the bubble
+            off, start, pace = dice.uniform(-0.5, 0.5) * reach, dice.random(), dice.uniform(0.6, 1.4)
+            along = (0.5 - (start + pace * self.world.time * run.speed / 400) % 1) * reach
+            off = math.copysign(math.hypot(off, 1.2 * r * math.exp(-(along / (3 * r)) ** 2)), off)
+            a = np.array([x, y]) + way * along + side * off
+            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * run.speed * 0.12 * pace)
+        if run.stopping is not None:
+            text(surf, f"Shutting down, {max(0.0, run.stopping):.1f}", (w / 2, 118), WARP_BLUE, 26, "center")
+        else:
+            text(surf, f"Warp speed {run.speed:.0f}    {key} shuts it down", (w / 2, 118), WARP_BLUE, 26, "center")
+        if run.danger is not None:
+            nearest = min(run.threats, key=run.threats.get)
+            name = run.names[nearest].replace("an ", "").replace("a ", "")
+            text(surf, f"{name.upper()} AHEAD  {run.danger:.1f}", (w / 2, 152), BAD, 40, "center")
 
     def draw_mouth(self, surf, hole, here, there):
         """One end of a wormhole. Inside it you see the space around the other end."""
@@ -612,7 +679,7 @@ class Flight:
             surf.blit(view, (x - n, y - n))
         pygame.draw.circle(surf, VIOLET, (x, y), max(2, r), 3)
         if not hole.flying:                        # the time left, as a ring that runs out
-            k, share = r + 9, min(1.0, hole.left / warp.OPEN_TIME)
+            k, share = r + 9, min(1.0, hole.left / wormhole.OPEN_TIME)
             pygame.draw.arc(surf, BAD if hole.left < HURRY else INK, (x - k, y - k, 2 * k, 2 * k),
                             math.pi / 2, math.pi / 2 + 2 * math.pi * share, 3)
 
@@ -771,10 +838,10 @@ class Flight:
         least = 3.2 if len(world.asteroids) < 100 else 1.5       # pixels; smaller in a crowd
         for a in world.asteroids:
             p = spot(a.pos)
-            if near(p):
+            if near(p) and not (self.far and a.size < BIG_ROCK):
                 track = world.radar.tracks.get(id(a))
                 jagged = [(t, 1 + 2.5 * (j - 0.96)) for t, j in a.shape]
-                k = max((least + 0.6 * a.size) * (world.scale(a.pos) ** 0.5 if world.curved else 1), a.radius * scale)
+                k = max((least + 0.6 * a.size) * (0.4 if self.far else 1) * (world.scale(a.pos) ** 0.5 if world.curved else 1), a.radius * scale)
                 outline(WARN if track and track.impact is not None else INK, p,
                         [(k * j * math.cos(t + a.angle), k * j * math.sin(t + a.angle)) for t, j in jagged])
         for b in world.bullets:
@@ -815,17 +882,19 @@ class Flight:
             c, s = math.cos(craft.angle), math.sin(craft.angle)
             pygame.draw.lines(dial, INK, False, [(size + x * c - y * s, size - x * s - y * c)
                                                  for x, y in ((-5, -6), (0, 8), (5, -6), (3, -4), (-3, -4))], 1)
-        if craft and self.on_radar() and self.weapon_groups():
+        if craft and self.on_radar() and self.weapon_groups() and not self.far:
             aimed = world.radar.pick(self.pointer(), RADAR_PICK / scale)
             if aimed:
                 pygame.draw.circle(dial, WARN, spot(aimed.thing.pos), 10, 1)
-        for end in [end.pos for end in world.warp.ends] if world.warp else ():
+        for end in [end.pos for end in world.wormhole.ends] if world.wormhole else ():
             if near(spot(end), 0):
                 pygame.draw.circle(dial, VIOLET, spot(end), 6, 2)
         mask = pygame.Surface(dial.get_size(), pygame.SRCALPHA)
         pygame.draw.circle(mask, (255, 255, 255, 235), middle, size)
         dial.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         surf.blit(dial, (cx - size, cy - size))
+        if not world.curved:
+            text(surf, f"{self.controls.keys['radar'].upper()}  {'Far' if self.far else 'Near'} radar", (cx, cy - size - 4), WARN if self.far else DIM, 18, "midbottom")
         pygame.draw.circle(surf, (90, 110, 130), (cx, cy), size, 1)
 
     def draw_mission(self, surf, run):
@@ -864,6 +933,9 @@ class Flight:
         chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else name.capitalize()}")
                  for name in controls.MANEUVERS]
         x = w / 2 - 56 * len(chips)
+        if self.world.warping:
+            text(surf, "In warp only the turn and slide keys work, and they bend your course a little", (w / 2, h - 46), DIM, 18, "midbottom")
+            return
         for name, label in chips:
             on = self.controls.steady if name == "steady" else self.computer.mode == name
             box = pygame.Rect(x + 3, h - 38, 106, 26)
