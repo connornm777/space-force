@@ -494,7 +494,7 @@ def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
     (tmp_path / "old.json").write_text(json.dumps(rows))
     d = Design.load("old")
     assert [(p.kind, p.keys) for p in d.parts.values()] == \
-           [("command", []), ("gun", ["t"]), ("strut", []), ("missile", ["3"]), ("gun", ["1"])]
+           [("command", []), ("gun", ["t"]), ("strut", []), ("missile", ["2"]), ("gun", ["1"])]
     assert len(d.connected()) == 5
 
 
@@ -1042,10 +1042,10 @@ def test_old_right_hand_keys_move_left():
         rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": keys} for x, (k, keys) in enumerate(rows)]
         (parts.SAVE_DIR / "old.json").write_text(json.dumps(rows))
         return [p.keys for p in Design.load("old").parts.values()]
-    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [[], ["2"], ["3"], []]
-    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [[], ["t"], ["2"], ["p"]]
+    assert load(("command", ["r"]), ("laser", ["l"]), ("missile", ["m"]), ("ion", ["i"])) == [[], ["1"], ["2"], []]
+    assert load(("command", ["r"]), ("turret", ["t"]), ("laser", ["l"]), ("laser", ["p"])) == [[], ["t"], ["1"], ["p"]]
     ship = Design.load("old")
-    ship.parts[2, 0].keys = ["l"]                # chosen on purpose, so it stays
+    ship.parts[2, 0].keys, ship.parts[2, 0].chosen = ["l"], True          # chosen on purpose, so it stays
     ship.save()
     assert Design.load("old").parts[2, 0].keys == ["l"]
 
@@ -1298,8 +1298,15 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     assert game.screen is game.menu
     game.frame([], DT)
     names = [level.key for level in levels.LEVELS if level.free] + missions.MISSIONS
-    cards = game.menu.buttons.items[:len(names)]
-    for (rect, _), start in zip(cards, names):
+    free = len(names) - len(missions.MISSIONS)
+    for (rect, _), start in zip(game.menu.buttons.items[:free], names):
+        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
+        assert game.editor.start == start
+    game.menu.scroll = game.menu.hidden          # the missions are further down
+    game.frame([], DT)
+    game.frame([], DT)
+    cards = game.menu.buttons.items[-len(missions.MISSIONS) - 2:-2]
+    for (rect, _), start in zip(cards, missions.MISSIONS):
         game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
         assert game.editor.start == start
     press(pygame.K_ESCAPE)
@@ -1577,7 +1584,7 @@ def whaler(size=3.0, place=(0, 50.0), vel=(0, 0)):
     rock = Asteroid(w.player.pos + place, vel, size)
     w.asteroids = [rock]
     for _ in range(60):
-        w.hold(set(), 0, rock.pos + np.array(vel) * 0.3, "5")
+        w.hold(set(), 0, rock.pos + np.array(vel) * 0.3, "2")
         w.step()
         if w.hooks and w.hooks[0].holding:
             break
@@ -1593,7 +1600,7 @@ def test_harpoon_winds_a_rock_in_without_ramming_the_ship(size):
     parts, start = len(w.player.parts), math.hypot(*(rock.pos - w.player.pos))
     momentum = lambda: w.player.vel * w.player.mass + rock.vel * rock.mass
     before = momentum()
-    run(w, 12, turn=0, fire="5", aim=(0, 50))
+    run(w, 12, turn=0, fire="2", aim=(0, 50))
     gap = math.hypot(*(rock.pos - w.player.pos)) - rock.radius - w.player.radius
     assert 0.5 < gap < 6 < start and len(w.player.parts) == parts and all(p.damage == 0 for p in w.player.parts)
     assert np.allclose(momentum(), before, atol=1.0)
@@ -1601,7 +1608,7 @@ def test_harpoon_winds_a_rock_in_without_ramming_the_ship(size):
 
 def test_a_rock_on_a_chain_circles_and_flies_off_when_let_go():
     w, rock = whaler(2.0, vel=(12.0, 0))
-    run(w, 1.5, turn=0, fire="5", aim=(0, 50))
+    run(w, 1.5, turn=0, fire="2", aim=(0, 50))
     speed = math.hypot(*(rock.vel - w.player.vel))
     assert speed > 14                                       # winding it in makes it faster
     run(w, 3)
@@ -1619,7 +1626,7 @@ def ground_hook():
     w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
     w.player.pos, w.player.vel, w.player.angle = w.home.pos + (0, w.home.radius + 120.0), np.zeros(2), math.pi
     for _ in range(60):
-        w.hold(set(), 0, w.home.pos, "5")
+        w.hold(set(), 0, w.home.pos, "2")
         w.step()
     assert w.hooks[0].ground and math.hypot(*(w.hooks[0].pos - w.home.pos)) == pytest.approx(w.home.radius)
     return w
@@ -1628,7 +1635,7 @@ def ground_hook():
 def test_harpoon_hooks_a_planet_and_winds_the_ship_down_gently():
     w = ground_hook()
     parts = len(w.player.parts)
-    run(w, 12, turn=0, fire="5", aim=(0, -50))
+    run(w, 12, turn=0, fire="2", aim=(0, -50))
     assert w.player.landed and len(w.player.parts) == parts
 
 
@@ -1658,11 +1665,11 @@ def test_chain_ends():
     w.break_up(w.player, [w.player.parts.index(w.hooks[0].part)], ())
     w.step()
     assert not w.hooks
-    w.hold(set(), None, w.player.pos + (0, 100.0), "5")
+    w.hold(set(), None, w.player.pos + (0, 100.0), "2")
     w.step()
     assert not w.hooks                                       # no harpoon left
     w = empty_space(Craft(Design.load("whaler").flight_parts(), (0, 0)))
-    run(w, 3, fire="5", aim=(0, 50))
+    run(w, 3, fire="2", aim=(0, 50))
     assert not w.hooks                                       # a miss, and one press shoots once
 
 
@@ -1672,7 +1679,7 @@ def test_harpoon_pulls_ships_and_right_click_lets_go(monkeypatch):
     foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (0, 45.0), 0.0, w.player.vel.copy())
     w.crafts.append(foe)
     w.boss = SimpleNamespace(core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_5))
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(700, 70)))
     for _ in range(120):
         f.update(DT)
@@ -1830,7 +1837,7 @@ def rail_shot(seconds, aim=(0, 400.0)):
     w = World(Design.load("longbow").flight_parts(), "orbit")
     w.populate, w.hostile_wait = (lambda: None), math.inf
     for _ in range(int(seconds / DT)):
-        w.hold(set(), 0, w.player.pos + aim, "4")
+        w.hold(set(), 0, w.player.pos + aim, "3")
         w.step()
     before = w.player.vel.copy()
     w.hold(set(), 0, w.player.pos + aim, None)
@@ -1919,7 +1926,7 @@ def test_choosing_another_weapon_does_not_fire_the_rail_gun(monkeypatch):
     pygame.display.set_mode((800, 600))
     silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
     f = Flight(lambda: Design.load("longbow").flight_parts(), "orbit", None, silent)
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_4))
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_3))
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0)))
     for _ in range(30):
         f.update(DT)
@@ -2240,3 +2247,125 @@ def test_force_field_softens_direct_hits_of_every_projectile():
     for kind, most in (("bullet", 0.25), ("plasma", 0.8), ("slug", 0.75), ("blast", 0.75)):
         bare, shielded = harm(kind, False), harm(kind, True)
         assert 0 < shielded < most * bare, kind
+
+
+# ---------------------------------------------------------------- weapon numbers, deleting ships, the giant planet
+
+def weapon_keys(design):
+    return {p.kind: p.keys for p in design.parts.values() if p.weapon}
+
+
+def test_weapons_are_numbered_without_gaps_in_menu_order():
+    d = Design("new")
+    for x, kind in enumerate(("plasma", "harpoon", "laser", "strut"), 1):
+        d.place(kind, x, 0)
+    assert weapon_keys(d) == {"laser": ["1"], "harpoon": ["2"], "plasma": ["3"]}
+    d.place("gun", 0, 1)
+    assert weapon_keys(d) == {"gun": ["1"], "laser": ["2"], "harpoon": ["3"], "plasma": ["4"]}
+    d.remove(3, 0)
+    assert weapon_keys(d) == {"gun": ["1"], "harpoon": ["2"], "plasma": ["3"]}
+    assert weapon_keys(Design.load("corsair")) == {"gun": ["1"], "laser": ["2"], "missile": ["3"], "plasma": ["4"]}
+
+
+def test_picked_weapon_keys_stay_and_their_number_is_skipped():
+    e = quiet_editor()
+    e.design = Design("mine")
+    for x, kind in enumerate(("gun", "laser", "harpoon"), 1):
+        e.design.place(kind, x, 0)
+    e.changed()
+    pick = lambda x, key: (e.set("selected", [e.design.parts[x, 0]]), e.bind(key))
+    pick(3, "1")
+    assert weapon_keys(e.design) == {"harpoon": ["1"], "gun": ["2"], "laser": ["3"]}
+    pick(1, "q")
+    e.save()
+    assert weapon_keys(Design.load("mine")) == {"harpoon": ["1"], "gun": ["q"], "laser": ["2"]}
+    e.clear_keys()                               # back to a number
+    assert weapon_keys(e.design) == {"harpoon": ["1"], "gun": ["2"], "laser": ["3"]}
+
+
+def quiet_editor():
+    pygame.init()
+    pygame.display.set_mode((1280, 800))
+    return Editor(lambda *a: None, SimpleNamespace(play=lambda *a: None, update=lambda *a: None))
+
+
+def test_saved_ships_can_be_deleted_but_starter_ships_stay():
+    e = quiet_editor()
+    e.new()
+    mine = e.design.name
+    e.save()
+    e.open("scout")
+    e.design.place("strut", 5, 5)
+    e.save()
+    assert e.saved == {mine, "scout"} and (5, 5) in Design.load("scout").parts
+    e.scroll = len(e.names) - 1                  # so that only the last ships are listed
+
+    def press(name, label):
+        """Click a button in the row of this ship."""
+        e.scroll = e.names.index(name)
+        e.draw(pygame.display.get_surface())
+        rows = [b for b in e.buttons.items if b[0].x < 220 and b[0].width in ((26,) if label == "x" else (44,))]
+        rect = rows[0 if label in ("x", "Yes") else 1][0]
+        e.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
+
+    press(mine, "x")
+    assert e.doomed == mine
+    press(mine, "No")
+    assert e.doomed is None and mine in Design.names()
+    press(mine, "x")
+    press(mine, "Yes")
+    assert mine not in e.names and e.design.name == "scout"
+    press("scout", "x")
+    press("scout", "Yes")
+    assert "scout" in e.names and (5, 5) not in e.design.parts and not e.saved
+    Design.delete("scout")                       # there is nothing of the pilot's left to delete
+    assert Design.load("scout").parts
+
+
+@pytest.mark.parametrize("name", SHIPS)
+def test_ships_can_stand_on_the_giant_planet(name):
+    w = levels.make_world(Design.load(name).flight_parts(), "giant")
+    n = len(w.player.parts)
+    run(w, 5)
+    assert w.player.landed and len(w.player.parts) == n and not w.asteroids
+
+
+def climb(name, seconds=90):
+    """Fly the mission with the flight controls: straight up first, then leaning over."""
+    w = levels.make_world(Design.load(name).flight_parts(), next(m for m in missions.MISSIONS if m.key == "giant"))
+    computer, planet, tank = Computer(), w.bodies[0], sum(p.fuel for p in w.player.parts if p.kind == "tank")
+    for _ in range(int(seconds / DT)):
+        c = w.player
+        if c is None or w.mission.done:
+            break
+        rel = c.pos - planet.pos
+        r = np.hypot(*rel)
+        up, side = rel / r, np.array([rel[1], -rel[0]]) / r
+        most = computer.able(w, c)["forward"] / c.mass
+        rise, want = c.vel @ up, np.clip((400 - (r - planet.radius)) * 0.15, -30, 45)
+        lift = np.clip(planet.pull(r) - (c.vel @ side) ** 2 / r + want - rise, 0, most) if r - planet.radius > 40 else most
+        way = up * lift + side * math.sqrt(max(0.0, most ** 2 - lift ** 2))
+        w.hold(set(), computer.point(c, way, (0, 1)), push=(0.0, computer.able(w, c)["forward"]))
+        w.step()
+    left = sum(p.fuel for p in w.player.parts if p.kind == "tank") / tank if w.player else 0
+    return w, left
+
+
+def test_strong_ships_reach_orbit_around_the_giant_and_weak_ones_do_not_lift_off():
+    w, left = climb("whaler")
+    assert w.mission.done and 0.1 < left < 0.7
+    assert missions.lowest_point(w) > missions.SAFE_HEIGHT
+    w, left = climb("two-stage", 15)
+    assert w.player.landed and not w.mission.done
+
+
+def test_an_orbit_counts_only_if_it_stays_above_the_ground_and_closes():
+    w = levels.make_world(Design.load("scout").flight_parts(), "giant")
+    b = w.bodies[0]
+    w.player.pos = np.array([0, b.radius + 500.0])
+    speed = b.orbit_speed(b.radius + 500)
+    for share, good in ((0.0, False), (0.95, False), (1.0, True), (1.2, True), (1.5, False)):
+        w.player.vel = np.array([share * speed, 0.0])
+        assert missions.in_orbit(w) == good
+    w.player.vel = np.array([speed, 0.0])
+    assert missions.lowest_point(w) == pytest.approx(500, abs=1)

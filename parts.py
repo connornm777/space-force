@@ -26,7 +26,7 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 7                         # saved with every part; the oldest designs have none
+LAYOUT = 8                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
 LEFT_KEYS = "5bgy"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
@@ -169,6 +169,7 @@ class Part:
     y: int
     rot: int = 0
     keys: list = field(default_factory=list)
+    chosen: bool = False   # a weapon whose keys the pilot picked; the others are numbered, see Design.number
     toggle: bool = False   # press on / press off, instead of hold
     # flight state
     fuel: float = -1.0
@@ -245,6 +246,18 @@ class Design:
         if command is None or command.kind != "command":
             command = self.parts[0, 0] = Part("command", 0, 0)
         command.keys, command.droplet = [], self.droplet
+        self.number()
+
+    def number(self):
+        """Give each kind of weapon the lowest number that is free, in the order of the parts list."""
+        weapons = [p for p in self.parts.values() if p.weapon and not p.chosen]
+        taken = {k for p in self.parts.values() if not p.weapon or p.chosen for k in p.keys}
+        free = (str(n) for n in range(1, 10) if str(n) not in taken)
+        for kind in WEAPONS:
+            some = [p for p in weapons if p.kind == kind]
+            key = next(free, PART_TYPES[kind].key) if some else None
+            for p in some:
+                p.keys = [key]
 
     def place(self, kind, x, y, rot=0):
         if (x, y) in self.parts:
@@ -252,11 +265,13 @@ class Design:
         key = PART_TYPES[kind].key
         part = Part(kind, x, y, rot, [key] if key else [])
         self.parts[x, y] = part
+        self.number()
         return part
 
     def remove(self, x, y):
         if (x, y) != (0, 0):
             self.parts.pop((x, y), None)
+            self.number()
 
     def connected(self):
         """Parts that are actually attached to the command module."""
@@ -289,7 +304,8 @@ class Design:
     def save(self):
         SAVE_DIR.mkdir(exist_ok=True)
         rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle,
-                 "layout": LAYOUT} | ({"manual": bool(p.keys)} if p.kind in ENGINES else {}) for p in self.parts.values()]
+                 "layout": LAYOUT} | ({"manual": bool(p.keys)} if p.kind in ENGINES else {})
+                | ({"chosen": True} if p.chosen else {}) for p in self.parts.values()]
         text = "[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n"
         (SAVE_DIR / f"{self.name}.json").write_text(text)
 
@@ -325,7 +341,24 @@ class Design:
             for p in parts:
                 if p.kind == "separator":
                     p.keys = ["space" if k == "b" else k for k in p.keys]
+        if before < 8:                              # weapons each had a fixed number
+            for p in parts:
+                p.chosen = p.weapon and p.keys not in ([], [p.type.key])
         return cls(name, parts)
+
+    @staticmethod
+    def saved():
+        """Names of the ships the player saved, including changed versions of the starter ships."""
+        return {f.stem for f in SAVE_DIR.glob("*.json")}
+
+    @staticmethod
+    def starter(name):
+        return (DESIGN_DIR / f"{name}.json").exists()
+
+    @staticmethod
+    def delete(name):
+        """Remove a saved ship. Starter ships stay: only the player's version of one goes."""
+        (SAVE_DIR / f"{name}.json").unlink(missing_ok=True)
 
     @staticmethod
     def names():

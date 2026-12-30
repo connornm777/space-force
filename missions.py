@@ -10,6 +10,7 @@ from craft import perp
 from mothership import Mothership
 
 DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
+SAFE_HEIGHT = 150.0                  # an orbit counts if it never gets lower than this
 STAND_TIME = 1.5                     # seconds a ship has to rest on the ground to have landed
 
 
@@ -105,6 +106,38 @@ def hopped(world):
     return len(seen - {"Pip"})
 
 
+def lowest_point(world):
+    """How high above the ground the ship's unpowered path stays, or None if it leaves the planet for good."""
+    craft = world.player
+    if craft is None:
+        return -math.inf
+    b = world.nearest_body(craft.pos)
+    rel = craft.pos - b.pos
+    r, v2 = math.hypot(*rel), craft.vel @ craft.vel
+    energy, turning = v2 / 2 - b.mu / r, rel[0] * craft.vel[1] - rel[1] * craft.vel[0]
+    if energy >= 0:
+        return None
+    return b.mu / (-2 * energy) * (1 - math.sqrt(max(0.0, 1 + 2 * energy * (turning / b.mu) ** 2))) - b.radius
+
+
+def climbing(world):
+    """Progress towards an orbit: what counts is speed along the ground, not height."""
+    craft = world.player
+    if craft is None:
+        return "Reach orbit"
+    b = world.nearest_body(craft.pos)
+    rel = craft.pos - b.pos
+    r = math.hypot(*rel)
+    if lowest_point(world) is None:
+        return "Too fast, you are leaving for good. Slow down into orbit"
+    return f"Reach orbit: sideways speed {abs(craft.vel @ perp(rel / r)):.0f} of about {b.orbit_speed(r):.0f}"
+
+
+def in_orbit(world):
+    low = lowest_point(world)
+    return low is not None and low > SAFE_HEIGHT
+
+
 # ------------------------------------------------------------ the missions
 
 def send_ambush(world):
@@ -157,6 +190,8 @@ MISSIONS = [
                   lambda w: np.zeros(2)),
              Goal(lambda w: f"Get 1,000 away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > 1000)],
             ships=["scout", "two-stage"]),
+    Mission("giant", "Heavy world", "Reach orbit around Colossus, a huge planet with crushing gravity. Weak ships cannot even "
+            "lift off, so bring thrust and fuel.", "giant", [Goal(climbing, in_orbit)], ships=["whaler", "longbow"]),
     Mission("siege", "Siege of Anvil", "Destroy the base's three buildings. Rail guns shoot from far away, so keep "
             "changing course, or sneak in low behind the planet.", "fort",
             [Goal(lambda w: f"Destroy the base: {3 - len(w.fort.buildings)} of 3 buildings", lambda w: not w.fort.buildings,

@@ -19,6 +19,7 @@ python main.py
   Pressing a key the selection already has takes it away.
 - The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
+- The `x` next to a ship you saved deletes it. Starter ships cannot be deleted; if you saved a changed one, `x` brings the original back.
 - **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
 
 | Part | What it does |
@@ -68,8 +69,10 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `6` plasma cannons, `G` force field, `T` warp drive,
-`Space` separators. All sit under the left hand, and all can be changed.
+**Usual part keys.** Weapons are numbered from `1` in the order of the parts list, without gaps: a ship with
+only lasers and a harpoon has them on `1` and `2`. `G` force field, `T` warp drive,
+`Space` separators. All sit under the left hand, and all can be changed. Give a weapon your own key and it keeps
+that; *Automatic* gives it a number again.
 
 **Always by hand.** Separators, force fields and warp drives always use their own keys.
 
@@ -116,7 +119,7 @@ through it at up to 700, then brakes. Hold the click to follow the mouse. Engine
 bubble early. Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Afterwards you have the speed
 you had before. It costs 150 battery charge, and a full battery holds 200. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
-**Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
+**Harpoon.** Select it, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
 To fling something, get it circling you, wind it in to make it faster, and let go: the yellow dots show where it would fly.
 Hooked to a planet, you swing around that spot, and winding in lets you down to the ground.
@@ -133,9 +136,13 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are nine, from landing on
+**Missions.** They are in the level menu. There are ten, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
+
+**Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
+mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
+ship can lift off from the chosen level. Climb a little, then lean over: speed along the ground is what counts.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
@@ -180,7 +187,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `craft.py` | Rigid body flight and the weld stress check |
 | `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
-| `levels.py`, `menu.py` | The list of levels, the ring and pocket levels, and the level menu |
+| `levels.py`, `menu.py` | The list of levels, the ring, pocket and giant planet levels, and the level menu |
 | `warp.py` | The warp drive |
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
