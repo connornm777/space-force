@@ -11,6 +11,7 @@ import hostiles
 import missiles
 import rail
 import missions
+import warp
 import weapons
 from craft import CONTACT_TIME, SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
@@ -133,7 +134,8 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
-        self.course = None         # where the droplet is flying, see droplet.py
+        self.course = None         # where the droplet or a warp bubble is flying, see droplet.py
+        self.warp = None           # the warp bubble around the player's ship, see warp.py
         self.hooks = []            # harpoons in flight or holding something
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
@@ -285,6 +287,10 @@ class World:
         if craft is None:
             return
         fired = []
+        if any(p.kind == "warpdrive" and key in p.keys for p in craft.parts):
+            warp.switch(self)
+        if self.warp:                      # nothing else works in there
+            return
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
@@ -304,13 +310,15 @@ class World:
         mouse points, and the key of the weapon group it is firing."""
         if self.player is None:
             return
+        if self.warp:
+            keys, turn, fire, push = (), None, None, None
         self.player.turn, self.player.aim, self.player.push = turn, aim, push
         lock = False
         for p in self.player.parts:
             if p.weapon:
                 p.on = fire in p.keys
                 lock |= p.on and p.kind == "missile"
-            elif not p.toggle and p.kind not in ("separator", "field"):
+            elif not p.toggle and p.kind not in ("separator", "field", "warpdrive"):
                 p.on = any(k in keys for k in p.keys)
 
         # missiles lock while the button is held and launch when it is let go
@@ -356,7 +364,13 @@ class World:
         if self.mission:
             self.mission.update(self, dt)
         harpoon.update(self, dt)
+        if self.player is None:
+            self.warp = None
         for craft in list(self.crafts):
+            if craft is self.player and self.warp:
+                craft.recharge(sum(p.type.solar for p in craft.parts) * dt)
+                self.warp.move(self, craft, dt)
+                continue
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
             crushed, broken = craft.step(self, local)

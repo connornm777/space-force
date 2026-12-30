@@ -28,6 +28,7 @@ import radar
 import rail
 import sound
 import droplet
+import warp
 import weapons
 from world import DT, HOLE_GROWTH, Asteroid, World
 
@@ -107,8 +108,6 @@ def test_starter_ships_stand_fly_and_hold_together(name):
     n = len(w.player.parts)
     run(w, 5)
     assert abs(altitude(w)) < 12 and abs(w.player.angle) < 0.02 and w.player.landed
-    if name == "heavy-lifter":
-        w.press("space")
     pilot(w, 6, "forward")
     assert altitude(w) > 40
     assert len(w.player.parts) == n
@@ -121,7 +120,7 @@ def test_blocked_engine_and_stage_separation():
     assert engines[0].firing and not engines[1].firing
     upper_fuel = sum(p.fuel for p in w.player.parts if p.kind == "tank" and p.y > -4)
     assert upper_fuel == pytest.approx(8)          # fuel does not cross the separator
-    w.press("b")
+    w.press("space")
     assert len(w.crafts) == 2 and engines[0] not in w.player.parts
     pilot(w, 1, "forward")
     assert engines[1].firing
@@ -2072,17 +2071,103 @@ def test_wheel_zooms_the_main_view_as_far_as_the_radar_sees(monkeypatch):
     assert f.zoom == before                         # the map has its own zoom
 
 
-def test_part_list_offers_every_part(monkeypatch):
+def test_part_list_offers_every_part_in_rows_of_one_kind(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     pygame.init()
     screen = pygame.display.set_mode((1400, 860))
-    listed = [k for kinds in parts.SECTIONS.values() for k in kinds] + [k for pair in parts.ARMS.items() for k in pair if k]
-    assert set(listed) == set(parts.PART_TYPES) - {"command"} and set(parts.ARMS) == set(parts.WEAPONS)
+    listed = [k for kinds in parts.SECTIONS.values() for k in kinds]
+    assert sorted(listed) == sorted(set(parts.PART_TYPES) - {"command"})
     e = Editor(lambda *a: None, SimpleNamespace(play=lambda *a: None, update=lambda *a: None))
     e.draw(screen)
-    found = set()
-    for rect, action in list(e.buttons.items):
-        if rect.right < 220 and rect.y < 700:
-            action()
-            found.add(e.tool)
-    assert set(listed) <= found
+    found, sizes = [], set()
+    for rect, action in list(e.buttons.items)[1:len(listed) + 1]:
+        action()
+        found.append(e.tool)
+        sizes.add(rect.size)
+    assert found == listed and len(sizes) == 1
+
+
+def test_separators_use_space():
+    assert parts.PART_TYPES["separator"].key == "space"
+    for name in ("two-stage", "heavy-lifter"):
+        assert [p.keys for p in Design.load(name).parts.values() if p.kind == "separator"] == [["space"]]
+    row = {"y": 0, "rot": 0, "toggle": False, "layout": 6}
+    parts.SAVE_DIR.mkdir(exist_ok=True)
+    for other, key in ((["g"], "space"), (["space"], "b")):       # unless Space already does something else
+        (parts.SAVE_DIR / "old.json").write_text(json.dumps([{**row, "kind": "command", "x": 0, "keys": []},
+            {**row, "kind": "separator", "x": 1, "keys": ["b"]}, {**row, "kind": "field", "x": 2, "keys": other}]))
+        assert Design.load("old").parts[1, 0].keys == [key]
+
+
+# ---------------------------------------------------------------- warp drive
+
+def warping(*things):
+    w = empty_space(Craft(Design.load("voyager").flight_parts(), (0, 0), 0.0, (10.0, 5.0)))
+    w.asteroids = [Asteroid(w.player.pos + at, (0, 0), 3) for at in things]
+    w.press("t")
+    return w
+
+
+def test_warp_goes_where_you_click_for_a_short_time_and_costs_a_lot():
+    w = warping()
+    start, n = w.player.pos.copy(), len(w.player.parts)
+    assert w.warp and w.player.charge() == pytest.approx(400 - warp.COST)
+    w.course = droplet.Course(start + (900.0, 300.0))
+    nearest = math.inf
+    for _ in range(int(3.5 / DT)):
+        w.step()
+        nearest = min(nearest, math.hypot(*(w.player.pos - start - (900, 300))))
+    assert nearest < 12 and w.warp and np.hypot(*w.player.vel) < 5          # through the point, then it stops
+    run(w, 1)
+    assert w.warp is None and len(w.player.parts) == n
+    np.testing.assert_allclose(w.player.vel, (10, 5), atol=0.5)             # back to the speed it had
+
+
+def test_anything_the_bubble_touches_is_lethal_but_unharmed():
+    w = warping((300.0, 0.0))
+    rock = w.asteroids[0]
+    w.course = droplet.Course(w.player.pos + (600.0, 0.0))
+    run(w, 3)
+    assert w.player is None and rock in w.asteroids and "Hit an asteroid at warp speed" in w.events and w.warp is None
+    w = World(Design.load("voyager").flight_parts(), "orbit")
+    w.populate, w.asteroids = (lambda: None), []
+    w.press("t")
+    w.course = droplet.Course(w.home.pos)
+    run(w, 3)
+    assert w.player is None and any("Hit Home" in e for e in w.events)
+
+
+def test_when_warp_is_refused_and_what_it_switches_off():
+    w = warping((8.0, 0.0))
+    assert w.warp is None and "Too close to an asteroid to warp" in w.events
+    w = warping()
+    rounds = w.player.ammo()
+    w.hold({"w"}, 1, w.player.pos + (50, 0), "1", (0, 500.0))
+    w.step()
+    assert not w.bullets and w.player.ammo() == rounds and w.player.spin == 0
+    w.press("t")                                       # the key again bursts it
+    assert w.warp is None
+    w.press("t")
+    w.press("t")
+    w.press("t")
+    assert w.warp is None and any("battery charge" in e for e in w.events)
+    landed = World(Design.load("voyager").flight_parts())
+    run(landed, 1)
+    landed.press("t")
+    assert landed.warp is None
+
+
+def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
+    f, screen = flying("voyager", monkeypatch, (900, 100))
+    f.world.asteroids = []
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 100)))
+    assert f.world.warp and f.world.course and f.world.course.thing is None
+    rounds = f.world.player.ammo()
+    f.update(DT)
+    f.draw(screen)
+    assert f.world.player.vel[1] > 0
+    f.world.warp.end(f.world)
+    for _ in range(5):
+        f.update(DT)
+    assert not f.world.bullets and not f.world.beams and f.world.player.ammo() == rounds

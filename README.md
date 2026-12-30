@@ -43,6 +43,7 @@ python main.py
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters and force fields. Does not charge by itself. |
+| Warp drive | A short, very fast and very risky jump. Takes most of a full battery. |
 | Solar panel | Slowly charges the batteries. Breaks easily. |
 
 ## Flight
@@ -66,10 +67,10 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field,
-`B` separators. All sit under the left hand, and all can be changed.
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field, `T` warp drive,
+`Space` separators. All sit under the left hand, and all can be changed.
 
-**Always by hand.** Separators and force fields always use their own keys.
+**Always by hand.** Separators, force fields and warp drives always use their own keys.
 
 **Weapons.** Guns, lasers, missiles, rail guns and harpoons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
@@ -105,6 +106,11 @@ and speed, and whatever it meets has to take up its momentum. At full speed it s
 the shock snaps welds all over a ship. Your own ship gets the same push backwards, so mount the gun near the middle line.
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
+
+**Warp drive (beta).** `T` wraps the ship in a bubble for 4 seconds. Click a place, in the main view or on the radar, and the ship races
+through it at up to 700, then brakes. Hold the click to follow the mouse. Engines and weapons rest meanwhile, and `T` again bursts the
+bubble early. Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Afterwards you have the speed
+you had before. It costs 150 battery charge, and a full battery holds 200. It does not work in hyperbolic space. The starter ship `voyager` has one.
 
 **Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
@@ -171,6 +177,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
 | `levels.py`, `menu.py` | The list of levels, the ring and pocket levels, and the level menu |
+| `warp.py` | The warp drive |
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |
