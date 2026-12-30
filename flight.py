@@ -264,7 +264,7 @@ class Flight:
     def dial(self):
         """The radar's middle on screen, its radius, and its pixels per unit."""
         w, h = pygame.display.get_surface().get_size()
-        size = max(90, int(0.2 * min(h, 0.7 * w)))
+        size = max(90, int(0.16 * min(h, 0.7 * w)))
         return (w - size - 16, h - size - 16), size, size / (DISK if self.world.curved else self.world.radar_range * (FAR_RADAR if self.far else 1))
 
     def over_radar(self):
@@ -632,7 +632,7 @@ class Flight:
         pygame.draw.circle(surf, (225, 220, 190), (x1, y1), max(3, 0.35 * self.shown_zoom))
         if hook.holding:
             fling = hook.vel - craft.vel
-            if math.hypot(*fling) > 3:
+            if math.hypot(*fling) > 3 and not hook.ground:
                 for k in range(1, 9):
                     pygame.draw.circle(surf, WARN, self.px(hook.pos + fling * 0.2 * k), 2)
             text(surf, "Hold click to wind in, right click to let go", (self.size[0] / 2, 118), WARN, 20, "center")

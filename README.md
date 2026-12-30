@@ -34,10 +34,11 @@ python main.py
 | Battering ram | For flying into other ships. Soaks up the knock. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
 | Missile launcher | Launches homing missiles, one at a time. Holds 2. |
-| Missile store | Holds 8 more missiles, shared by every launcher on the ship. |
-| Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Needs an ammo store. |
-| Harpoon | Hooks asteroids and ships on a chain, to pull and fling them. |
-| Ammo store | 1000 rounds for guns and 10 slugs for rail guns, shared by the whole ship. |
+| Missile store | Holds 10 more missiles, shared by every launcher on the ship. |
+| Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Holds 2 slugs. |
+| Slug store | Holds 10 more slugs, shared by every rail gun on the ship. |
+| Harpoon | Hooks asteroids, ships and planets on a chain, to pull, fling and swing. |
+| Ammo store | 1000 rounds, shared by every gun on the ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters, force fields and wormholes. Does not charge by itself. |
@@ -114,9 +115,10 @@ the ground, and a black hole swallows the wormhole. It stays open for 15 seconds
 inside either end when it closes: those parts are cut away. Hostile ships may follow you through. Opening one takes 50 battery
 charge. It does not work in hyperbolic space. The starter ship `voyager` has a generator.
 
-**Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship or wreckage up to 110 away. Hold the click to wind the chain in and
+**Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
 To fling something, get it circling you, wind it in to make it faster, and let go: the yellow dots show where it would fly.
+Hooked to a planet, you swing around that spot, and winding in lets you down to the ground.
 Other weapons can be used while the chain holds. The starter ship `whaler` has a harpoon and a gyroscope.
 
 **Battering ram.** Put it at the very front and fly into things. It takes hard knocks and passes on only a tenth of them, so the ship you hit

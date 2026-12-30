@@ -512,14 +512,14 @@ def test_missile_needs_a_lock_and_fires_one_at_a_time():
     w = armed(Part("missile", 1, 0, keys=["v"]), Part("missile", -1, 0, keys=["v"]), Part("rack", 0, 1))
     rock = Asteroid(w.player.pos + (0, 28.0), (0, -1.5), 3)
     w.asteroids = [rock]
-    assert w.player.missile_count() == 12
+    assert w.player.missile_count() == 14
     run(w, 0.5)
     shoot_missile(w, rock, hold=0.1)
     assert not w.missiles                              # let go too early
     shoot_missile(w, Asteroid(w.player.pos - (0, 25.0), (0, 0), 3))
     assert not w.missiles                              # nothing there
     shoot_missile(w, rock)
-    assert len(w.missiles) == 1 and w.player.missile_count() == 11
+    assert len(w.missiles) == 1 and w.player.missile_count() == 13
 
 
 def test_missile_prefers_ships_over_rocks_under_the_mouse(monkeypatch):
@@ -1774,6 +1774,38 @@ def test_a_rock_on_a_chain_circles_and_flies_off_when_let_go():
     assert np.allclose(rock.vel, going) and math.hypot(*(rock.pos - w.player.pos)) > 70
 
 
+def ground_hook():
+    """The whaler standing still above Home with its hook in the ground below."""
+    w = World(Design.load("whaler").flight_parts(), "orbit")
+    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
+    w.player.pos, w.player.vel, w.player.angle = w.home.pos + (0, w.home.radius + 120.0), np.zeros(2), math.pi
+    for _ in range(60):
+        w.hold(set(), 0, w.home.pos, "5")
+        w.step()
+    assert w.hooks[0].ground and math.hypot(*(w.hooks[0].pos - w.home.pos)) == pytest.approx(w.home.radius)
+    return w
+
+
+def test_harpoon_hooks_a_planet_and_winds_the_ship_down_gently():
+    w = ground_hook()
+    parts = len(w.player.parts)
+    run(w, 12, turn=0, fire="5", aim=(0, -50))
+    assert w.player.landed and len(w.player.parts) == parts
+
+
+def test_ship_swings_around_a_hook_in_the_ground():
+    w = ground_hook()
+    w.hold(set(), 0, w.home.pos, None)
+    spot = w.hooks[0].pos.copy()
+    w.hooks[0].length = 100.0
+    w.player.pos, w.player.vel = spot + (0, 100.0), np.array([40.0, 0])
+    far = 0
+    for _ in range(90):
+        w.step()
+        far = max(far, math.hypot(*(w.player.pos - spot)))
+    assert w.hooks and far < 112 and w.player.pos[0] - spot[0] > 40 and w.player.vel[1] < -20
+
+
 def test_chain_ends():
     w, rock = whaler()
     w.shatter(rock, np.array([1.0, 0]))
@@ -1796,7 +1828,7 @@ def test_chain_ends():
 
 
 def test_harpoon_pulls_ships_and_right_click_lets_go(monkeypatch):
-    f, screen = flying("whaler", monkeypatch, (700, 430 - 45 * 8))
+    f, screen = flying("whaler", monkeypatch, (700, 430 - 290))
     w = f.world
     foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (0, 45.0), 0.0, w.player.vel.copy())
     w.crafts.append(foe)
@@ -1914,7 +1946,7 @@ def test_clicking_flies_the_droplet_and_keys_take_over(monkeypatch):
     click(pygame.MOUSEBUTTONDOWN)
     click(pygame.MOUSEBUTTONUP)
     goal = f.world.course.pos.copy()
-    assert np.allclose(goal - f.world.player.pos, (25, 130 / 8), atol=0.5)
+    assert np.allclose(goal - f.world.player.pos, (200 / 6.5, 130 / 6.5), atol=0.5)
     for _ in range(20):
         f.update(DT)
         f.draw(screen)
@@ -1972,7 +2004,7 @@ def test_rail_gun_arms_slowly_and_kicks_with_the_slugs_momentum():
     w, before = rail_shot(rail.ARM_TIME + 0.1)
     slug, = w.slugs
     assert np.hypot(*(slug.vel - before)) == pytest.approx(rail.TOP_SPEED, rel=0.02)
-    assert w.player.slug_count() == 9
+    assert w.player.slug_count() == 11
     gravity = w.gravity(w.player.pos[None])[0]
     run(w, rail.RECOIL_TIME + 0.1)
     kick = w.player.vel - before - gravity * (rail.RECOIL_TIME + 0.1)
@@ -2033,9 +2065,9 @@ def test_slug_grinds_up_big_rocks_and_loses_speed():
     assert not w.asteroids and 0 < w.slugs[0].vel[1] < 200
 
 
-def test_ammo_stores_hold_ten_slugs_and_none_means_no_shot():
-    assert Craft([Part("command", 0, 0), Part("ammo", 0, 1), Part("ammo", 0, 2)], (0, 0)).slug_count() == 20
-    w = armed(Part("rail", 0, 1, keys=["4"]))
+def test_slug_stores_hold_ten_and_none_means_no_shot():
+    assert Craft([Part("command", 0, 0), Part("ammo", 0, 1), Part("slugs", 0, 2), Part("rail", 0, 3)], (0, 0)).slug_count() == 12
+    w = armed(Part("rail", 0, 1, keys=["4"], slugs=0))
     for fire in ("4", None):
         for _ in range(60):
             w.hold(set(), None, w.player.pos + (0, 100.0), fire)
