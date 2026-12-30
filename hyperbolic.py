@@ -231,6 +231,10 @@ class Hyperbolic(World):
         """Light goes straight, which only looks straight if the line passes through the player."""
         return self.along(start, ray, np.linspace(0, 7 * CURVE, 45))
 
+    def move_bullets(self, dt):
+        """Gravity fades so quickly here that bullets just fly straight."""
+        weapons.move_bullets(self, dt)
+
     def intercept(self, start, vel, thing):
         """See weapons.intercept. A bullet from the player's ship stays on a line through the centre."""
         from radar import Contact
@@ -272,7 +276,7 @@ class Hyperbolic(World):
             if hasattr(thing, "angle"):
                 thing.angle += math.atan2(stretch.imag, stretch.real)
         for thing in (*self.crafts, *self.bullets, *self.asteroids, *self.missiles, *self.slugs,
-                      *(m.target for m in self.missiles if m.target)):
+                      *(m.target for m in self.missiles if m.target), *([self.course] if self.course else [])):
             carry(thing)
         for b in self.bodies:
             b.heart = (b.heart - a) / (1 - k * b.heart)

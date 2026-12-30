@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import droplet
+import harpoon
 import hostiles
 import missiles
 import rail
@@ -20,7 +21,6 @@ DT = 1 / 60
 ASTEROID_RANGE, ASTEROID_MAX = 1000.0, 90
 RAM_WEAR = 0.04            # damage a battering ram does to an asteroid, for each unit of impulse
 REFUEL_RATE = 0.8          # per tank per second while landed
-GENERATOR = 5.0            # battery charge per second from the command module
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
 RESTOCK_RATE = 0.2         # share of each ammo store refilled per second while landed
 KILL_SCORE = 100
@@ -134,8 +134,9 @@ class World:
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
-        self.wormhole = None           # the wormhole that is open, see wormhole.py
-        self.placing = None        # the far end of a wormhole, once clicked, until the near end is too
+        self.wormhole = None       # the one in flight or open, see wormhole.py
+        self.course = None         # where the droplet is flying, see droplet.py
+        self.hooks = []            # harpoons in flight or holding something
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -261,6 +262,11 @@ class World:
         return pull, clock, inside
 
     def move_bullets(self, dt):
+        """Bullets fall like everything else."""
+        if self.bullets:
+            pos, vel = np.array([b.pos for b in self.bullets]), np.array([b.vel for b in self.bullets])
+            for b, pull in zip(self.bullets, self.fall_all(self.bullets, pos, vel, 0.0)[0]):
+                b.vel = b.vel + pull * dt
         weapons.move_bullets(self, dt)
 
     def predict(self, craft, steps=205, longest=20.0):
@@ -292,9 +298,7 @@ class World:
         for i, p in enumerate(craft.parts):
             if key not in p.keys:
                 continue
-            if p.kind == "booster":
-                p.on = True
-            elif p.kind == "field":
+            if p.kind == "field":
                 p.on = not p.on
                 self.noise("field-on" if p.on else "field-off", craft.pos)
             elif p.kind == "separator":
@@ -316,7 +320,7 @@ class World:
             if p.weapon:
                 p.on = fire in p.keys
                 lock |= p.on and p.kind == "missile"
-            elif not p.toggle and p.kind not in ("booster", "separator", "field"):
+            elif not p.toggle and p.kind not in ("separator", "field"):
                 p.on = any(k in keys for k in p.keys)
 
         # missiles lock while the button is held and launch when it is let go
@@ -362,6 +366,7 @@ class World:
         if self.mission:
             self.mission.update(self, dt)
         wormhole.update(self, dt)
+        harpoon.update(self, dt)
         for craft in list(self.crafts):
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
@@ -371,7 +376,7 @@ class World:
             self.limit_speed(craft)
             docked = craft.landed and craft is self.player and np.hypot(*craft.vel) < 1
             if craft.command:
-                craft.recharge((GENERATOR + DOCK_CHARGE * docked) * dt)
+                craft.recharge((sum(p.type.solar for p in craft.parts) + DOCK_CHARGE * docked) * dt)
             if docked:
                 for p in craft.parts:
                     p.damage = max(0.0, p.damage - REPAIR_RATE * dt)

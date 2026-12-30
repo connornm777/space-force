@@ -12,7 +12,7 @@ from pathlib import Path
 import pygame
 
 DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
-EXHAUST_SPEED = 1600.0         # thrust = exhaust speed * fuel burned per second
+EXHAUST_SPEED = 3200.0         # thrust = exhaust speed * fuel burned per second
 
 ION_POWER = 4.0                # battery charge an ion thruster uses per second
 
@@ -33,10 +33,10 @@ NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole", "drive": "strut"}
+REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "wormhole", "drive": "strut", "booster": "thruster"}
 
-GROUPS = ("thruster", "tank", "separator", "gun")      # the hangar's part list leaves a gap before these
-WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "wormhole": "wormhole"}    # fired with the mouse
+GROUPS = ("thruster", "tank", "gyro", "gun")      # the hangar's part list leaves a gap before these
+WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon"}    # fired with the mouse
 
 
 def left_hand_keys(rows):
@@ -83,6 +83,9 @@ class PartType:
     missiles: int = 0
     slugs: int = 0         # rail gun projectiles
     needs_power: bool = False
+    solar: float = 0.0     # battery charge it makes per second
+    torque: float = 0.0    # how hard its wheel can turn the ship
+    spin_room: float = 0.0 # angular momentum the wheel can hold
     exhaust: float = EXHAUST_SPEED   # higher means less fuel for the same push
     strength: float = 1.0  # how strong its welds are
     crush: float = 1500.0  # direct hit force that destroys it
@@ -91,25 +94,27 @@ class PartType:
 
 
 PART_TYPES = {
-    "command": PartType("Command module", "The pilot. Lose it and you lose. Its reaction wheel turns the ship, and it carries the radar.",
-                        (225, 228, 235), 2.0, crush=2500),
+    "command": PartType("Command module", "The pilot. Lose it and you lose. Its small reaction wheel turns the ship, and it carries the radar.",
+                        (225, 228, 235), 2.0, crush=2500, torque=90.0, spin_room=150.0),
     "thruster": PartType("Main thruster", "The strong one: lifts off, lands and makes the big burns. "
                          "Blocked while a part sits right behind its nozzle.",
                          (130, 140, 155), 1.5, thrust=260),
     "side": PartType("Side thruster", "The nimble one: turns, slides and brakes. Sips fuel, a quarter of what a main thruster "
                      "needs for the same push. Turns best far from the middle.",
                      (110, 190, 160), 0.3, thrust=30, exhaust=4 * EXHAUST_SPEED),
-    "ion": PartType("Ion thruster", "The patient one: a gentle push on battery power, no fuel at all. The command module "
-                    "makes enough power to run one all day. The flight computer uses it first, but saves a quarter of the "
+    "ion": PartType("Ion thruster", "The patient one: a gentle push on battery power, no fuel at all. One solar panel "
+                    "keeps one running. The flight computer uses it first, but saves a quarter of the "
                     "battery for weapons and force fields.",
                     (100, 120, 190), 0.6, thrust=45, needs_power=True),
-    "booster": PartType("Solid booster", "The brute: stronger than a main thruster and carries its own fuel, but once lit it "
-                        "burns for 10 seconds and cannot be stopped. Drop it when it is empty.",
-                        (205, 90, 70), 1.0, fuel=5.0, thrust=320, exhaust=640.0, key="space"),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
-    "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
-                        (70, 150, 95), 0.8, charge=100),
+    "battery": PartType("Battery", "Powers lasers, ion thrusters, force fields and wormholes. Solar panels and landing refill it.",
+                        (70, 150, 95), 0.8, charge=200),
+    "solar": PartType("Solar panel", "Slowly charges the batteries, enough to keep one ion thruster running. Light, but breaks easily.",
+                      (60, 90, 170), 0.3, crush=700, solar=4.0),
+    "gyro": PartType("Gyroscope", "A heavy wheel that takes up the ship's spin, so the ship turns harder and stays steady "
+                     "without burning fuel. Works from anywhere on the ship. When it is full, thrusters have to help.",
+                     (150, 130, 200), 1.8, strength=1.5, torque=180.0, spin_room=900.0),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
                           (70, 74, 84), 0.3, strength=0.6, key="b"),
     "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
@@ -120,24 +125,27 @@ PART_TYPES = {
                     "ship does not. Works as armor too. Put it at the very front, and hit hard.",
                     (190, 120, 60), 4.0, strength=3.0, crush=9000, jolt=0.1),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
-                    (170, 110, 150), 0.9, ammo=60, key="1"),
+                    (170, 110, 150), 0.9, ammo=150, key="1"),
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
-                        "locks, then let go to launch one. Holds 1.",
-                        (165, 160, 110), 1.0, missiles=1, key="3"),
-    "rack": PartType("Missile store", "Holds 4 more missiles for the launchers on this ship. Land to restock.",
-                     (140, 110, 90), 1.0, missiles=4),
-    "ammo": PartType("Ammo store", "Holds 500 rounds for every gun on the ship, and 5 slugs for rail guns. Land to restock.",
-                     (125, 115, 75), 0.8, ammo=500, slugs=5),
+                        "locks, then let go to launch one. Holds 2.",
+                        (165, 160, 110), 1.0, missiles=2, key="3"),
+    "rack": PartType("Missile store", "Holds 8 more missiles for the launchers on this ship. Land to restock.",
+                     (140, 110, 90), 1.0, missiles=8),
+    "ammo": PartType("Ammo store", "Holds 1000 rounds for every gun on the ship, and 10 slugs for rail guns. Land to restock.",
+                     (125, 115, 75), 0.8, ammo=1000, slugs=10),
     "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="2"),
     "rail": PartType("Rail gun", "Its key selects it. Hold the click to arm it, let go to fire. A heavy slug that wrecks what it meets, "
                      "with a huge kick. Needs an ammo store. Fired early, the slug is slow and can stay in orbit.",
                      (95, 125, 165), 2.5, strength=2.5, crush=3000, key="4"),
+    "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid or a ship, hold the click to wind in "
+                        "the chain, right click to let go. Swing the catch around and fling it.",
+                        (150, 150, 120), 1.2, strength=2.5, crush=3000, key="5"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
                       "ones aimed straight at you. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "wormhole": PartType("Wormhole generator", "Its key selects it. Click where the far end goes, then where the near end goes. "
-                     "The near end sucks things in, the far end spits them out. On a planet, it throws them at the ground.",
+    "wormhole": PartType("Wormhole generator", "Hold its key to shoot both ends of a wormhole at the mouse, one slow and one fast. "
+                     "Let go to open it, then fly in. For travelling far.",
                      (120, 80, 200), 1.5, needs_power=True, key="t"),
 }
 
@@ -158,7 +166,7 @@ class Part:
     slugs: float = -1.0
     damage: float = 0.0    # destroyed at 1
     tough: float = 1.0     # divides the damage it takes
-    wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel
+    wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel or a gyroscope
     on: bool = False
     firing: float = 0.0    # throttle of an engine that is burning
     used: bool = False
@@ -197,7 +205,7 @@ class Part:
 
     @property
     def runs_on(self):
-        return {"booster": "its own solid fuel", "ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "gun": "ammo",
+        return {"ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "gun": "ammo",
                 "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
@@ -359,10 +367,24 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(dark, -0.45, 0.25, 0.45, 0.5)
         for x in (-0.24, 0.24):
             poly(c, (x - 0.08, 0.25), (x + 0.08, 0.25), (x + 0.18, -0.3), (x - 0.18, -0.3))
-    elif k == "booster":
-        box(c, -0.4, -0.25, 0.4, 0.5)
-        box((240, 240, 240), -0.4, 0.15, 0.4, 0.3)
-        poly(dark, (-0.2, -0.25), (0.2, -0.25), (0.34, -0.5), (-0.34, -0.5))
+    elif k == "solar":
+        box(_shade(c, 0.5), -0.48, -0.42, 0.48, 0.42)
+        for x in (-0.44, -0.14, 0.16):
+            for y in (-0.37, 0.03):
+                box(c, x, y, x + 0.26, y + 0.34)
+                poly(light, (x, y + 0.34), (x + 0.12, y + 0.34), (x, y + 0.16))
+    elif k == "gyro":
+        ring = [(math.cos(a * math.pi / 8), math.sin(a * math.pi / 8)) for a in range(16)]
+        box(dark, -0.45, -0.45, 0.45, 0.45)
+        poly(light, *[(0.42 * x, 0.42 * y) for x, y in ring])
+        poly(dark, *[(0.3 * x, 0.3 * y) for x, y in ring])
+        poly(c, (-0.3, -0.06), (0.3, -0.06), (0.3, 0.06), (-0.3, 0.06))
+        poly(c, (-0.06, -0.3), (0.06, -0.3), (0.06, 0.3), (-0.06, 0.3))
+    elif k == "harpoon":
+        box(dark, -0.4, -0.5, 0.4, 0.0)
+        box(c, -0.28, -0.4, 0.28, 0.08)
+        box(light, -0.05, 0.0, 0.05, 0.4)
+        poly(light, (-0.2, 0.2), (0, 0.5), (0.2, 0.2), (0.0, 0.32))
     elif k == "separator":
         box(c, -0.5, -0.5, 0.5, 0.5)
         box((120, 100, 40) if part.used else (245, 205, 50), -0.5, 0.25, 0.5, 0.5)

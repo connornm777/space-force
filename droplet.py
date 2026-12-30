@@ -1,18 +1,73 @@
 """The droplet: a hidden ship. Name a ship "droplet" in the hangar to fly it.
 
 It is a single mirror-smooth drop that nothing can harm. It needs no fuel, turns on the spot, and its course follows
-its push almost at once instead of drifting on. It has no weapons, because it goes straight through whatever it hits.
+its push almost at once instead of drifting on. Click a place and it flies through it. It has no weapons, because it goes straight through whatever it hits.
 """
 import math
 
 import numpy as np
+
+from radar import token
 
 NAME = "droplet"
 ACCELERATION, TOP_SPEED = 600.0, 900.0
 TURN_RATE = 9.0                    # radians per second
 WIDTH = 0.9                        # how far to either side it cuts through things
 PIERCE = 10.0                      # speed it needs for that
+SWERVE = 2.0                       # it changes direction and brakes this much harder than it speeds up
+ARRIVED = 3.0                      # speed at which it has come to rest
 GAP = 0.8                          # height of its middle when it stands on the ground
+
+
+class Course:
+    """Where the pilot clicked. It follows an asteroid or ship that was clicked on."""
+
+    def __init__(self, pos, thing=None):
+        self.pos, self.vel = np.array(pos, float), np.zeros(2)
+        self.thing = token(thing) if thing else None
+        self.passed = self.resting = False
+
+    def follow(self, world):
+        if self.thing is None:
+            return
+        found = next((t for t in [*world.asteroids, *world.crafts] if t is self.thing or self.thing in getattr(t, "parts", ())), None)
+        if found is None:
+            self.thing, self.vel = None, np.zeros(2)
+        else:
+            self.pos, self.vel = found.pos.copy(), found.vel.copy()
+
+
+def seek(world, point):
+    """Fly through this point, or through the asteroid or ship that is there."""
+    track = world.radar.pick(point, world.pick_radius)
+    world.course = Course(point, track.thing if track else None)
+
+
+def steer(craft, world, course, dt):
+    """Speeds up all the way to the point, then brakes and stays where it stops. Returns the new velocity."""
+    still, scale = world.still(craft.pos), craft.scale
+    course.follow(world)
+    if course.passed:
+        rel = craft.vel - still
+        speed = math.hypot(*rel) / scale
+        course.resting = speed < ARRIVED
+        return still + rel * max(0.0, 1 - SWERVE * ACCELERATION * dt / max(speed, 1e-6))
+    way, dist, theirs = world.toward(craft.pos, course.pos, course.vel)
+    rel = craft.vel / scale - theirs
+    along = float(rel @ way)
+    aside = rel - along * way
+    drift = math.hypot(*aside)
+    aside = aside * max(0.0, 1 - SWERVE * ACCELERATION * dt / max(drift, 1e-6))
+    if along > 0 and along * drift / (SWERVE * ACCELERATION) > 0.5 * dist:      # it would be past before it is on line
+        along -= SWERVE * ACCELERATION * dt
+    else:
+        along = max(along, min(along + ACCELERATION * (SWERVE if along < 0 else 1) * dt, TOP_SPEED))
+    if along * dt >= dist:
+        course.passed, course.thing = True, None
+    off = math.atan2(way[1], way[0]) - math.pi / 2 - craft.angle
+    off = (off + math.pi) % (2 * math.pi) - math.pi
+    craft.angle += max(-2 * TURN_RATE * dt, min(2 * TURN_RATE * dt, off))
+    return (theirs + aside + way * along) * scale
 
 
 def fly(craft, world, dt):
@@ -21,14 +76,18 @@ def fly(craft, world, dt):
     craft.age += dt
     craft.impact[:] = 0
     craft.stress[:] = 0
-    craft.spin = (craft.turn or 0.0) * TURN_RATE
+    course = world.course if craft is world.player else None
+    craft.spin = 0.0 if course else (craft.turn or 0.0) * TURN_RATE
     craft.angle += craft.spin * dt
     still, scale = world.still(craft.pos), craft.scale
     vel = craft.vel + world.gravity(craft.pos[None])[0] * dt
     push = np.array(craft.push if craft.push is not None else (0.0, 0.0), float) / craft.mass
     strength = math.hypot(*push)
     pilot.firing = min(1.0, strength / ACCELERATION)
-    if strength > 1e-6:
+    if course:
+        vel = steer(craft, world, course, dt)
+        pilot.firing, strength = 0.0 if course.resting else 1.0, 0.0
+    elif strength > 1e-6:
         way = craft.rotation() @ push / strength
         gain = min(strength, ACCELERATION) * dt * scale
         rel = vel - still
@@ -50,6 +109,8 @@ def fly(craft, world, dt):
         craft.pos = body.pos + out * reach
         craft.vel = craft.vel - out * min(0.0, float(craft.vel @ out))
         craft.landed = True
+        if course and (course.pos - craft.pos) @ out < 0 and math.hypot(*(craft.vel - world.still(craft.pos))) < ARRIVED * scale:      # it cannot get any nearer
+            world.course = None
         if strength < 1e-6:
             craft.vel = craft.vel * 0.9
     return np.zeros(0, int), np.zeros(0, int)

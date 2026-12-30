@@ -25,22 +25,24 @@ python main.py
 | --- | --- |
 | Command module | Required. Turns the ship, runs the flight computer and carries the radar. Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
-| Main thruster | Strong, for lifting off, landing and big burns. One tank lasts it about 25 seconds at full thrust. Blocked while a part is right behind the nozzle. |
+| Main thruster | Strong, for lifting off, landing and big burns. One tank lasts it about 50 seconds at full thrust. Blocked while a part is right behind the nozzle. |
 | Side thruster | For turning, sliding and braking. Burns a quarter of the fuel for the same push. |
-| Ion thruster | Gentle, burns no fuel. The command module makes enough power to run one without stopping. |
-| Solid booster | Strongest. Own fuel for 10 seconds, cannot be shut off. |
+| Ion thruster | Gentle, burns no fuel. One solar panel makes enough power to run one without stopping. |
+| Gyroscope | Takes up the ship's spin, so it turns harder and stays steady without burning fuel. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
 | Battering ram | For flying into other ships. Soaks up the knock. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
-| Missile launcher | Launches homing missiles, one at a time. Holds 1. |
-| Missile store | Holds 4 more missiles, shared by every launcher on the ship. |
+| Missile launcher | Launches homing missiles, one at a time. Holds 2. |
+| Missile store | Holds 8 more missiles, shared by every launcher on the ship. |
 | Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Needs an ammo store. |
-| Ammo store | 500 rounds for guns and 5 slugs for rail guns, shared by the whole ship. |
+| Harpoon | Hooks asteroids and ships on a chain, to pull and fling them. |
+| Ammo store | 1000 rounds for guns and 10 slugs for rail guns, shared by the whole ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
-| Battery | Powers lasers, ion thrusters, force fields and wormholes. The command module slowly recharges it. |
-| Wormhole generator | Opens a wormhole with two clicks, far end first. Takes half a full battery. |
+| Battery | Powers lasers, ion thrusters, force fields and wormholes. Does not charge by itself. |
+| Solar panel | Slowly charges the batteries. Breaks easily. |
+| Wormhole generator | Shoots out the two ends of a wormhole, for travelling far. Takes a quarter of a full battery. |
 
 ## Flight
 
@@ -63,12 +65,12 @@ The arrow keys also push and turn. All of these can be changed in the hangar.
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
 thrusters stop at a quarter of the battery if lasers or a force field need the rest.
 
-**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `G` force field, `T` wormhole,
-`B` separators, `Space` boosters. All sit under the left hand, and all can be changed.
+**Usual part keys.** `1` guns, `2` lasers, `3` missiles, `4` rail guns, `5` harpoon, `G` force field, `T` wormhole,
+`B` separators. All sit under the left hand, and all can be changed.
 
-**Always by hand.** Boosters, separators and force fields always use their own keys.
+**Always by hand.** Separators, force fields and wormholes always use their own keys.
 
-**Weapons.** Guns, lasers, missiles, rail guns and wormholes are all fired with the left mouse button. Their
+**Weapons.** Guns, lasers, missiles, rail guns and harpoons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
@@ -77,8 +79,11 @@ selects it, and the mouse then fires that group. The groups are listed at top le
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
-module turns the ship with a reaction wheel that spins up the opposite way. When
-the wheel is full (see the Wheel bar) only thrusters can turn you further.
+module turns the ship with a small reaction wheel that spins up the opposite way, and gyroscopes add
+much stronger ones. When they are full (see the Wheel bar) only thrusters can turn you further.
+
+**Guns.** Bullets are real things that fall under gravity, and they hurt by how fast they hit. Flying away from
+a shot softens it, and flying into one makes it worse.
 
 **Radar.** The dial at bottom right is always on and sees far more than the main view, which has a fixed zoom. It draws
 rocks, planets, black holes and wreckage as white outlines and enemy ships as red flying saucers. Rocks that will hit you if you
@@ -100,17 +105,19 @@ Slugs never expire. They follow gravity like you do, so a fast one leaves the pl
 hits something, which may be you. The radar shows them as pale blue dots.
 
 **Radar range.** `R` switches the radar between near and far. Near is for dodging and shooting. Far sees ten times further, for
-finding your way and aiming wormholes: small asteroids are left out, and clicking there fires no other weapon.
+finding your way: small asteroids are left out, and clicking there fires nothing.
 
-**Wormhole.** Press `T` to select it, then click twice: first where the far end goes, then where the near end goes. Both clicks work in
-the main view, on the radar at either range, and on the map (`Tab`). Pressing `T` again before the second click calls it off.
-The near end sucks in ships, asteroids and shots around it, and the far end spits them out. Click the near end right on a hostile ship
-and it moves along with that ship and swallows it.
-If you click the far end on a planet, star or black hole, it sits on the surface and throws whatever comes out straight at the ground.
-That wrecks ships, yours too, so to travel somewhere, click beside the planet: the far end is then in orbit.
-The wormhole stays open for 15 seconds. Time running out does no harm, unless part of a ship is inside either end when it closes: those
-parts are cut away. Hostile ships may follow you through. Your own ship only feels the pull close by. Opening one takes 50 battery
+**Wormhole.** Hold `T` and both ends shoot off towards the mouse, a slow one that stays near and a fast one that keeps speeding up. Let go
+and they stop and open. Two seconds reach about 1,000 away, six about 11,000. Then fly into the near end. Ships, asteroids and shots
+can go through both ways. The near end sucks in a little, and only close by; the far end pushes out. An end that meets a planet stops above
+the ground, and a black hole swallows the wormhole. It stays open for 15 seconds. Time running out does no harm, unless part of a ship is
+inside either end when it closes: those parts are cut away. Hostile ships may follow you through. Opening one takes 50 battery
 charge. It does not work in hyperbolic space. The starter ship `voyager` has a generator.
+
+**Harpoon.** Press `5`, then click to shoot the hook at an asteroid, a ship or wreckage up to 110 away. Hold the click to wind the chain in and
+click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
+To fling something, get it circling you, wind it in to make it faster, and let go: the yellow dots show where it would fly.
+Other weapons can be used while the chain holds. The starter ship `whaler` has a harpoon and a gyroscope.
 
 **Battering ram.** Put it at the very front and fly into things. It takes hard knocks and passes on only a tenth of them, so the ship you hit
 breaks and yours holds. Asteroids crack or split. Hitting at 30 or so works well; much faster gets risky, because the wreckage can hit
@@ -179,6 +186,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `missiles.py` | Missile lock, homing and explosions |
 | `droplet.py` | A secret |
 | `wormhole.py` | Wormholes |
+| `harpoon.py` | The harpoon and its chain |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |

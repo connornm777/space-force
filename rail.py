@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 from craft import CONTACT_TIME
-from weapons import (BULLET_CHIP, BULLET_MASS, BULLET_SPEED, MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, closest,
+from weapons import (MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, closest,
                      gun_aim)
 
 SLUG_MASS, SLUG_SIZE = 0.7, 0.7
@@ -21,7 +21,7 @@ RECOIL_TIME, RELOAD = 0.6, 1.0
 MOST, FORGET = 40, 6000.0                  # slugs kept, and how far from the player
 STUCK = 6.0                                # slower than this inside a ship, it stays there
 ROCK_DENSITY = 0.6                         # see Asteroid.mass
-CHIP_PER_ENERGY = BULLET_CHIP / (0.5 * BULLET_MASS * BULLET_SPEED ** 2)
+CHIP_PER_ENERGY = 7.5 / 220
 
 
 class Slug:
@@ -63,7 +63,7 @@ def fire(world, dt):
                 if craft.slug_count():
                     p.armed = min(1.0, p.armed + dt / ARM_TIME)
                 elif not p.warned and craft is world.player:
-                    world.events.append("No slugs. Ammo stores hold 5 each")
+                    world.events.append("No slugs. Ammo stores hold 10 each")
                     world.noise("deny", craft.pos)
                 p.warned = True
             elif not p.on:

@@ -437,6 +437,7 @@ class Editor:
         starved = any(p.type.needs_power for p in c.parts) and not c.batteries
         problems = [
             (starved, "Needs a battery for its powered parts", WARN),
+            (c.batteries and not any(p.type.solar for p in c.parts), "No solar panel: batteries only charge when landed", WARN),
             (self.loose, f"{self.loose} loose part(s) will be left behind", BAD),
             (idle, f"{idle} part(s) have no key", WARN),
             (dry, f"{dry} engine(s) have no fuel tank joined on", WARN),
