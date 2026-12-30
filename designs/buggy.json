@@ -1,0 +1,15 @@
+[
+  {"kind": "armor", "x": -2, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "tank", "x": -1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "thruster", "x": 0, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "tank", "x": 1, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "armor", "x": 2, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "wheel", "x": -2, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "wheel", "x": 2, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "gun", "x": -2, "y": 0, "rot": 0, "keys": ["1"], "toggle": false, "layout": 8},
+  {"kind": "gyro", "x": -1, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "command", "x": 0, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "ammo", "x": 1, "y": 0, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "gun", "x": 2, "y": 0, "rot": 0, "keys": ["1"], "toggle": false, "layout": 8},
+  {"kind": "harpoon", "x": 0, "y": 1, "rot": 0, "keys": ["2"], "toggle": false, "layout": 8}
+]

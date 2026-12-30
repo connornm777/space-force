@@ -36,7 +36,7 @@ NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys befo
 REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "drive": "strut", "wormhole": "strut", "booster": "thruster"}
 
 # How the hangar sorts the parts.
-SECTIONS = {"Engines": ("thruster", "side", "ion", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
+SECTIONS = {"Engines": ("thruster", "side", "ion", "wheel", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
             "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field"),
             "Weapons": ("gun", "laser", "missile", "rail", "harpoon", "tractor", "plasma"), "Weapon storage": ("ammo", "rack", "slugs")}
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon", "tractor": "tractor beam",
@@ -111,6 +111,9 @@ PART_TYPES = {
                     "keeps one running. The flight computer uses it first, but saves a quarter of the "
                     "battery for weapons and force fields.",
                     (100, 120, 190), 0.6, thrust=45, needs_power=True),
+    "wheel": PartType("Wheel", "Drives on the ground with the slide keys, and brakes with the back key. Has a motor and a small shock absorber "
+                      "of its own, and needs no fuel or battery. Put two or more in a row under the ship.",
+                      (92, 96, 108), 0.8, strength=2.5, crush=2500, cushion=1400.0),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
     "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. Solar panels and landing refill it.",
@@ -194,6 +197,7 @@ class Part:
     squash: float = 0.0    # how far a shock absorber is pressed in, up to 1
     droplet: bool = False  # the hidden ship, see droplet.py
     saucer: object = None  # the pilot of a flying saucer, on its command module, see saucers.py
+    turned: float = 0.0    # how far a wheel has rolled, in radians
     footing: bool = False  # bolted to the ground, see fort.py
 
     def __post_init__(self):
@@ -409,6 +413,15 @@ def draw_part(surf, part, to_screen, flame=0.0):
         poly(c, (-0.5, -0.5), (0.5, -0.5), (0.42, 0.1), (0.16, 0.5), (-0.16, 0.5), (-0.42, 0.1))
         poly((60, 150, 220), (-0.22, 0.0), (0.22, 0.0), (0.1, 0.33), (-0.1, 0.33))
         box((200, 60, 60), -0.48, -0.4, 0.48, -0.27)
+    elif k == "wheel":
+        middle, rim = to_screen(0, 0), math.dist(to_screen(0, 0), to_screen(0.65, 0))
+        box(dark, -0.12, 0.0, 0.12, 0.5)
+        pygame.draw.circle(surf, (38, 40, 47), middle, rim)
+        pygame.draw.circle(surf, c, middle, rim * 0.62)
+        for n in range(5):
+            a = part.turned + n * 2 * math.pi / 5
+            pygame.draw.line(surf, dark, middle, to_screen(0.38 * math.cos(a), 0.38 * math.sin(a)), max(1, int(rim * 0.2)))
+        pygame.draw.circle(surf, light, middle, max(1, rim * 0.16))
     elif k == "tank":
         box(c, -0.48, -0.5, 0.48, 0.5)
         box(dark, -0.3, -0.4, 0.3, 0.4)

@@ -14,7 +14,7 @@ import rail
 import missions
 import warp
 import weapons
-from craft import CONTACT_TIME, SEPARATOR_KICK, Craft, cross, perp
+from craft import WHEEL, CONTACT_TIME, SEPARATOR_KICK, Craft, cross, perp
 from radar import Radar
 from weapons import PART_RADIUS
 
@@ -146,6 +146,7 @@ class World:
         self.tractor = None        # the player's tractor beam, while it has hold of something
         self.threw = False         # it has just thrown something and the button is still down
         self.whale = None          # see whale.py
+        self.herd = None           # cows and people, see herd.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
         self.score, self.time, self.events = 0, 0.0, []
@@ -164,7 +165,7 @@ class World:
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
         if start == "pad":
-            low = craft.r[:, 1].min() - 0.5
+            low = (craft.r[:, 1] - np.where(craft.wheels, WHEEL, 0.5)).min()
             craft.pos = self.home.pos + (0, self.home.radius - low)
         else:
             body = self.home or self.bodies[0]
@@ -414,6 +415,8 @@ class World:
         self.move_asteroids(dt)
         if self.whale:
             self.whale.update(self, dt)
+        if self.herd:
+            self.herd.update(self, dt)
         weapons.fire(self, dt)
         rail.fire(self, dt)
         weapons.run_fields(self, dt)
@@ -484,7 +487,21 @@ class World:
                 self.events.append("Command module lost")
         elif craft.command and craft.anchor is None and not any(c.command for c in pieces):
             self.count_kill(announce=not (self.boss and self.boss.core in craft.parts))
+            if craft.command.saucer:
+                self.blow_up(craft, pieces)
         return pieces
+
+    def blow_up(self, craft, pieces):
+        """A flying saucer goes up in sparks and leaves no wreckage to fall on anybody."""
+        self.blasts.append([craft.pos, 0.0])
+        self.burst(craft.pos, craft.vel, 60)
+        self.noise("boom", craft.pos)
+        for c in pieces:
+            c.age = math.inf
+
+    def sends_rustler(self):
+        """Whether the next saucer is after the herd instead of the player."""
+        return False
 
     def count_kill(self, announce=True):
         self.kills += 1

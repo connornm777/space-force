@@ -480,7 +480,7 @@ class Editor:
             (idle, f"{idle} part(s) have no key", WARN),
             (dry, f"{dry} engine(s) have no fuel tank joined on", WARN),
             (blocked, f"{blocked} engine(s) blocked by the part behind", WARN),
-            (ratio <= 1 and level.grounded, f"Too weak to lift off {level.name}, add thrusters", WARN),
+            (ratio <= 1 and level.grounded and not c.wheels.any(), f"Too weak to lift off {level.name}, add thrusters", WARN),
             (peak > 1, "Red welds will snap at full thrust", BAD),
         ]
         for wrong, message, color in problems:
@@ -523,7 +523,7 @@ class Editor:
         y += 27
         half, self.peek = (wide - 6) // 2, None
         for i, name in enumerate(("forward", "back", "left", "right", "turn left", "turn right")):
-            works = self.able["turn" if name in ("turn left", "turn right") else name] > 0
+            works = self.able["turn" if name in ("turn left", "turn right") else name] > 0 or self.craft.wheels.any() and name in ("left", "right", "back")
             r = self.buttons.add(surf, (x + i % 2 * (half + 6), y + i // 2 * 27, half, 24),
                                  f"{self.controls.keys[name].upper()}  {ACTIONS[name][0].lower()}",
                                  lambda name=name: self.select_engines(name), color=INK if works else BAD, align="left")
@@ -552,6 +552,9 @@ class Editor:
         best = max(self.able[way] for way in WAYS)
         level = levels.find(getattr(self.start, "start", self.start))
         if name in WAYS:
+            wheels = int(self.craft.wheels.sum())
+            if wheels and name != "forward":
+                return f"{'Brakes' if name == 'back' else 'Drives'} on the ground with {wheels}x wheel" + (f". In flight {fires}" if fires else ""), False
             if not engines:
                 return "No automatic engine can push this way", True
             return f"{fires}  ({self.able[name] / self.craft.mass / level.gravity:.1f}x weight)", False

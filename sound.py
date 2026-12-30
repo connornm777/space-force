@@ -104,6 +104,9 @@ def make_effects(rng):
         "contact": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
         "hole-go": 0.55 * fade(tone(1.4, 70, 900), 0.8, 0.02) + 0.4 * fade(n(1.4, 100, 2500), 0.4),
         "hole-out": 0.55 * fade(tone(1.0, 700, 45), 0.4, 0.01) + 0.4 * fade(n(1.0, 60, 1500), 0.25),
+        "moo": 0.4 * fade(np.tanh(2.5 * (tone(1.1, 150, 118) + 0.5 * tone(1.1, 300, 236) + 0.35 * tone(1.1, 450, 354))), 0.7, 0.12),
+        "help": 0.25 * fade(tone(0.5, 520, 900) + 0.4 * tone(0.5, 1040, 1800), 0.25, 0.04),
+        "beamed-up": 0.3 * join(*[fade(tone(0.08, p), 0.06) for p in (520, 700, 940, 1260)]),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
         "incoming": 0.35 * join(*[fade(tone(0.09, 880), 0.08), fade(tone(0.09, 622), 0.08)] * 3),
         "goal": 0.3 * join(fade(tone(0.15, 440), 0.12), fade(tone(0.35, 660), 0.2)),
@@ -132,6 +135,7 @@ def make_loops(rng):
         "tractor": 0.16 * (sine(74) + 0.6 * sine(111) + 0.35 * sine(222.5)) * (0.7 + 0.3 * sine(3)) + 0.05 * n(4, 300, 1200),
         "saucer": 0.14 * np.sin(2 * math.pi * 520 * t + 14 * slow(26)) + 0.08 * np.sin(2 * math.pi * 260 * t + 9 * slow(26)),
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
+        "motor": 0.3 * n(4, 60, 500) * (0.6 + 0.4 * slow(48)) + 0.12 * (sine(74) + 0.6 * sine(148)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
@@ -270,6 +274,8 @@ def flight_loops(world, ear):
     ufos = [nearness(ear, c.pos) for c in world.crafts if c.command and c.command.saucer]
     if ufos:
         loops["saucer"] = 0.7 * max(ufos)
+    if world.player and world.player.rolling:
+        loops["motor"] = min(0.6, math.hypot(*world.player.vel) / 45 + 0.25 * bool(world.player.drive))
     if world.tractor:
         loops["tractor"] = 0.5 + 0.4 * world.tractor.effort
     if world.warp:

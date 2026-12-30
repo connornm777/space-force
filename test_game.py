@@ -2537,6 +2537,102 @@ def test_saucer_mission_sends_six(monkeypatch):
     assert w.mission.done and w.kills == 6 and most == 3
 
 
+# ---------------------------------------------------------------- wheels, and cows
+
+def buggy():
+    w = World(Design.load("buggy").flight_parts())
+    w.populate, w.most_hostiles = lambda: None, 0
+    return w, Computer()
+
+
+def lean(w):
+    """How far the car leans over, in radians."""
+    up = w.player.pos - w.home.pos
+    return abs((w.player.angle - math.atan2(-up[0], up[1]) + math.pi) % (2 * math.pi) - math.pi)
+
+
+@pytest.mark.parametrize("way, sign", (("right", -1), ("left", 1)))
+def test_car_drives_both_ways_brakes_and_stays_parked(way, sign):
+    w, computer = buggy()
+    n = len(w.player.parts)
+    pilot(w, 12, way, computer)
+    c, up = w.player, w.player.pos - w.home.pos
+    assert c.rolling and np.hypot(*c.vel) > 30 and np.sign(cross(up, c.vel)) == sign
+    pilot(w, 11, "back", computer)
+    pilot(w, 3, "", computer)
+    assert np.hypot(*w.player.vel) < 0.3 and lean(w) < 0.1 and len(w.player.parts) == n
+    assert sum(p.fuel for p in w.player.parts) == pytest.approx(sum(p.type.fuel for p in w.player.parts))
+
+
+def test_car_goes_round_the_whole_planet():
+    w, computer = buggy()
+    n, seen = len(w.player.parts), set()
+    for _ in range(115):
+        pilot(w, 1, "right", computer)
+        up = w.player.pos - w.home.pos
+        seen.add(int(math.degrees(math.atan2(up[1], up[0])) // 45))
+    assert len(seen) == 8 and len(w.player.parts) == n
+
+
+def test_car_jumps_and_lands_on_its_wheels():
+    w, computer = buggy()
+    n = len(w.player.parts)
+    pilot(w, 5, "right", computer)
+    pilot(w, 1.5, "right,forward", computer)
+    assert not w.player.landed
+    pilot(w, 8, "", computer)
+    assert w.player.rolling and lean(w) < 0.1 and len(w.player.parts) == n
+
+
+def test_car_rolls_back_onto_its_wheels():
+    w, computer = buggy()
+    w.player.pos, w.player.angle = w.player.pos + (0, 2.0), 2.0
+    pilot(w, 8, "", computer)
+    assert w.player.rolling and lean(w) < 0.1
+
+
+def test_stop_key_brakes_a_car():
+    w, computer = buggy()
+    pilot(w, 4, "right", computer)
+    computer.choose(w, "stop")
+    pilot(w, 4, "", computer)
+    assert np.hypot(*w.player.vel) < 0.3 and computer.mode is None
+
+
+def rustled(seconds=20):
+    """The farm, with one saucer that has had time to take somebody."""
+    random.seed(4)
+    np.random.seed(4)
+    w = mission("farm", "buggy")
+    c = hostiles.spawn(w, "saucer", w.bodies[0].pos + (150.0, 520.0), np.zeros(2))
+    for _ in range(int(seconds / DT)):
+        w.player.pos, w.player.vel = np.array([0.0, -423.0]), np.zeros(2)        # out of the way
+        w.step()
+        if w.herd.taken and seconds == 20 or w.herd.gone:
+            break
+    return w, c
+
+
+def test_saucer_takes_somebody_who_floats_down_when_it_is_shot():
+    w, c = rustled()
+    assert w.herd.taken == 1 and len(w.herd.animals) == 24
+    c.command.damage = 5.0
+    c.command.used = True                        # nobody flies it any more
+    run(w, 15)
+    assert w.herd.taken == 0 and all(a.height == 0 and a.saucer is None for a in w.herd.animals)
+
+
+def test_full_saucer_leaves_with_its_catch():
+    w, c = rustled(90)
+    assert c not in w.crafts and w.herd.gone == 3 and len(w.herd.animals) == 21
+
+
+def test_every_second_saucer_of_the_invasion_is_after_the_cows():
+    w = mission("saucers", "corsair")
+    c = [hostiles.spawn(w, "saucer", np.array([0.0, 1000.0 + 50 * k]), np.zeros(2)) for k in range(4)]
+    assert [x.command.saucer.rustler for x in c] == [False, True, False, True]
+
+
 # ---------------------------------------------------------------- the giant whale
 
 def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
