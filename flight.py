@@ -713,7 +713,7 @@ class Flight:
             up = R @ np.array(p.facing, float) * z
             throttle = 0.35 + 0.65 * p.firing
             cx, cy = self.px(centre)
-            flame = random.uniform(0.7, 1.2) * ({"rcs": 0.6, "side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
+            flame = random.uniform(0.7, 1.2) * ({"side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
             draw_part(surf, p, lambda u, v: (cx + u * up[1] + v * up[0], cy + u * up[0] - v * up[1]), flame)
             if p.kind in ("gun", "laser", "rail"):
                 aim = up / z

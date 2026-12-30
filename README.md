@@ -25,9 +25,10 @@ python main.py
 | --- | --- |
 | Command module | Required. Turns the ship, runs the flight computer and carries the radar. Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
-| Thruster / small thruster | Burn tank fuel. Blocked while a part is right behind the nozzle. |
-| Side thruster | For sliding and turning. Burns a quarter of the fuel for the same push. |
-| Solid booster | Own fuel, cannot be shut off. |
+| Main thruster | Strong, for lifting off, landing and big burns. One tank lasts it about 25 seconds at full thrust. Blocked while a part is right behind the nozzle. |
+| Side thruster | For turning, sliding and braking. Burns a quarter of the fuel for the same push. |
+| Ion thruster | Gentle, burns no fuel. The command module makes enough power to run one without stopping. |
+| Solid booster | Strongest. Own fuel for 10 seconds, cannot be shut off. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
@@ -36,7 +37,6 @@ python main.py
 | Rail gun | Fires a heavy slug at up to 600, with a huge kick. Slow to arm. Needs an ammo store. |
 | Ammo store | 500 rounds for guns and 5 slugs for rail guns, shared by the whole ship. |
 | Laser | Follows the mouse, never misses, wears things down steadily. Big asteroids take much longer. |
-| Ion thruster | Weak, burns no fuel, runs on battery power. |
 | Force field | Switch on and off. Turns away most shots and nudges rocks, but shots aimed at the ship's middle get through, and so do lasers. Drains the battery. |
 | Battery | Powers lasers, ion thrusters, force fields and the warp drive. The command module slowly recharges it. |
 | Warp drive (beta) | Shoots out the two ends of a wormhole. Takes half a full battery. |

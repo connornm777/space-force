@@ -182,11 +182,11 @@ def test_wheel_fills_up_so_big_ships_need_thrusters():
 
 def test_side_thrusters_use_a_quarter_of_the_fuel():
     used = {}
-    for kind in ("rcs", "side"):
+    for kind in ("thruster", "side"):
         c = Craft([Part("command", 0, 0), Part("tank", 0, -1), Part(kind, 1, 0, 3, on=True)], (0, 0))
         push = np.abs(c.engine_forces(0.5)).sum()
         used[kind] = (4 - c.parts[1].fuel) / push
-    assert used["side"] == pytest.approx(used["rcs"] / 4)
+    assert used["side"] == pytest.approx(used["thruster"] / 4)
 
 
 def test_breaking_up_conserves_angular_momentum():
@@ -307,8 +307,30 @@ def test_laser_fires_on_click_and_needs_charge():
     assert not w.beams
 
 
+def test_fuel_lasts_and_the_command_module_can_run_one_ion_thruster():
+    c = Craft([Part("command", 0, 0), Part("tank", 0, -1), Part("thruster", 0, -2, on=True)], (0, 0))
+    seconds = 0
+    while c.parts[1].fuel > 0:
+        c.engine_forces(1.0)
+        seconds += 1
+    assert 20 < seconds < 30
+    w = empty_space(Craft([Part("command", 0, 0), Part("battery", 0, -1), Part("ion", 0, -2, keys=["i"])], (0, 0)))
+    run(w, 40, {"i"})
+    assert w.player.charge() > 95
+
+
+def test_old_small_thrusters_become_side_thrusters(tmp_path):
+    row = {"kind": "rcs", "x": 1, "y": 0, "rot": 2, "toggle": False, "layout": 5}
+    (tmp_path / "old.json").write_text(json.dumps([{**row, "kind": "command", "x": 0, "keys": []},
+                                                   {**row, "keys": [], "manual": False},
+                                                   {**row, "x": -1, "keys": ["g"], "manual": True}]))
+    parts = Design.load("old", tmp_path).flight_parts()
+    assert [(p.kind, p.keys) for p in parts[1:]] == [("side", []), ("side", ["g"])]
+
+
 def test_ion_thruster_uses_charge_not_fuel():
     w = armed(Part("ion", 0, -2, keys=["i"]))
+    w.player.recharge = lambda amount: None
     run(w, 5, {"i"})
     assert w.player.vel[1] > 10 and w.player.charge() < 90
 
@@ -863,7 +885,7 @@ def test_pushing_goes_straight_without_spinning(name):
 
 def test_lopsided_ship_still_flies_straight():
     ship = [Part("command", 0, 0), Part("tank", 0, -1), Part("tank", 1, -1), Part("tank", -1, -1),
-            Part("thruster", 1, -2), Part("rcs", -1, -2)]
+            Part("thruster", 1, -2), Part("side", -1, -2)]
     w = empty_space(Craft(ship, (0, 0)))
     pilot(w, 2, "forward")
     assert w.player.vel[1] > 5 and abs(w.player.spin) < 0.1
@@ -984,7 +1006,7 @@ def test_hover_can_land_every_starter_ship_on_pebble_from_orbit(name):
 
 def test_new_ion_thrusters_are_flown_by_the_computer_and_spare_the_battery():
     d = Design("new")
-    for kind, x, y in (("battery", 0, -1), ("ion", 0, -2), ("laser", 0, 1)):
+    for kind, x, y in (("battery", 0, -1), ("ion", 0, -2), ("ion", 1, -1), ("ion", -1, -1), ("laser", 0, 1)):
         d.place(kind, x, y, 0)
     assert d.parts[0, -2].automatic
     w = empty_space(Craft(d.flight_parts(), (0, 0)))

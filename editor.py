@@ -7,7 +7,7 @@ import pygame
 import levels
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
-from parts import DIRS, ENGINES, PART_TYPES, Design, Part, draw_part
+from parts import DIRS, ENGINES, GROUPS, PART_TYPES, Design, Part, draw_part
 from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
 
 LEFT, RIGHT = 220, 290
@@ -368,7 +368,7 @@ class Editor:
         for kind, t in PART_TYPES.items():
             if kind == "command":
                 continue
-            y += 24
+            y += 24 + 8 * (kind in GROUPS)
             r = self.buttons.add(surf, (12, y, LEFT - 24, 22), f"       {t.name}",
                                  lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
                                  self.tool == kind, align="left")
@@ -414,6 +414,7 @@ class Editor:
         dry = sum(1 for i, p in enumerate(c.parts) if p.kind in ENGINES and p.kind != "ion" and not c.supplied(i))
         rows = [("Mass", f"{c.mass:.1f}", INK),
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
+                ("Full burn lasts", f"{c.burn_time():.0f} s", INK),
                 ("Peak stress", f"{peak * 100:.0f}%", load_color(peak))]
         y = 54
         for label, value, color in rows:

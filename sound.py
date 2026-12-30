@@ -231,7 +231,7 @@ def nearness(ear, pos):
     return 1 / (1 + (math.hypot(pos[0] - ear[0], pos[1] - ear[1]) / HEARING) ** 2)
 
 
-JETS = {"thruster": "engine", "booster": "engine", "rcs": "jets", "side": "jets", "ion": "ion"}
+JETS = {"thruster": "engine", "booster": "engine", "side": "jets", "ion": "ion"}
 
 
 def flight_loops(world, ear):

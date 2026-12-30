@@ -12,16 +12,16 @@ from pathlib import Path
 import pygame
 
 DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
-EXHAUST_SPEED = 400.0          # thrust = exhaust speed * fuel burned per second
+EXHAUST_SPEED = 1600.0         # thrust = exhaust speed * fuel burned per second
 
-ION_POWER = 8.0                # battery charge an ion thruster uses per second
+ION_POWER = 4.0                # battery charge an ion thruster uses per second
 
 ROOT = Path(__file__).parent
 DESIGN_DIR = ROOT / "designs"  # designs that ship with the game
 ENEMY_DIR = DESIGN_DIR / "enemies"
 SAVE_DIR = ROOT / "saves"      # the player's own designs
 
-ENGINES = ("thruster", "rcs", "side", "ion")      # the flight computer can run these
+ENGINES = ("thruster", "side", "ion")      # the flight computer can run these
 OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now they fly the whole ship
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
@@ -33,8 +33,9 @@ NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut"}
+REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side"}
 
+GROUPS = ("thruster", "tank", "separator", "gun")      # the hangar's part list leaves a gap before these
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "warp": "warp drive"}    # fired with the mouse
 
 
@@ -91,20 +92,21 @@ class PartType:
 PART_TYPES = {
     "command": PartType("Command module", "The pilot. Lose it and you lose. Its reaction wheel turns the ship, and it carries the radar.",
                         (225, 228, 235), 2.0, crush=2500),
+    "thruster": PartType("Main thruster", "The strong one: lifts off, lands and makes the big burns. "
+                         "Blocked while a part sits right behind its nozzle.",
+                         (130, 140, 155), 1.5, thrust=260),
+    "side": PartType("Side thruster", "The nimble one: turns, slides and brakes. Sips fuel, a quarter of what a main thruster "
+                     "needs for the same push. Turns best far from the middle.",
+                     (110, 190, 160), 0.3, thrust=30, exhaust=4 * EXHAUST_SPEED),
+    "ion": PartType("Ion thruster", "The patient one: a gentle push on battery power, no fuel at all. The command module "
+                    "makes enough power to run one all day. The flight computer uses it first, but saves a quarter of the "
+                    "battery for weapons and force fields.",
+                    (100, 120, 190), 0.6, thrust=45, needs_power=True),
+    "booster": PartType("Solid booster", "The brute: stronger than a main thruster and carries its own fuel, but once lit it "
+                        "burns for 10 seconds and cannot be stopped. Drop it when it is empty.",
+                        (205, 90, 70), 1.0, fuel=5.0, thrust=320, exhaust=640.0, key="space"),
     "tank": PartType("Fuel tank", "Feeds every thruster it is welded to, but not across a separator.",
                      (190, 150, 90), 0.5, fuel=4.0),
-    "thruster": PartType("Thruster", "Main engine. Pushes the way it points. Blocked while a part sits right behind its nozzle.",
-                         (130, 140, 155), 1.5, thrust=260),
-    "rcs": PartType("Small thruster", "Light engine for sliding, turning and gentle pushes.",
-                    (90, 160, 200), 0.3, thrust=30),
-    "side": PartType("Side thruster", "For turning and sliding. Burns a quarter of the fuel for the same push. "
-                     "Turns best far from the middle.",
-                     (110, 190, 160), 0.3, thrust=20, exhaust=4 * EXHAUST_SPEED),
-    "booster": PartType("Solid booster", "Carries its own fuel. Once lit it burns until empty.",
-                        (205, 90, 70), 1.0, fuel=5.0, thrust=250, key="space"),
-    "ion": PartType("Ion thruster", "Gentle push that runs on battery power and burns no fuel. The flight computer "
-                    "saves a quarter of the battery for weapons and force fields.",
-                    (100, 120, 190), 0.6, thrust=45, needs_power=True),
     "battery": PartType("Battery", "Powers lasers, ion thrusters and force fields. The command module slowly refills it.",
                         (70, 150, 95), 0.8, charge=100),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
@@ -269,7 +271,7 @@ class Design:
         for row in rows:
             if row["kind"] in REPLACED:
                 row["kind"] = REPLACED[row["kind"]]
-                row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key else []
+                row["keys"] = row["keys"] if PART_TYPES[row["kind"]].key or row["kind"] in ENGINES else []
             if "manual" not in row and row["kind"] in ENGINES:       # from before the flight computer
                 row["keys"] = [k for k in row["keys"] if k not in OLD_ENGINE_KEYS]
             if row.get("layout", 1) < 2 and OLD_KEYS.get(row["kind"]) in row["keys"]:
@@ -313,7 +315,7 @@ def draw_part(surf, part, to_screen, flame=0.0):
     dark, light = _shade(c, 0.6), _shade(c, 1.25)
     k = part.kind
     if flame > 0:
-        w = 0.17 if k in ("rcs", "side", "ion") else 0.32
+        w = 0.17 if k in ("side", "ion") else 0.32
         outer, inner = ((70, 120, 255), (190, 225, 255)) if k == "ion" else ((255, 150, 40), (255, 240, 170))
         poly(outer, (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
         poly(inner, (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
@@ -330,9 +332,6 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(dark, -0.45, 0.1, 0.45, 0.5)
         poly(c, (-0.2, 0.1), (0.2, 0.1), (0.42, -0.5), (-0.42, -0.5))
         box(light, -0.3, -0.12, 0.3, -0.02)
-    elif k == "rcs":
-        box(dark, -0.3, 0.2, 0.3, 0.5)
-        poly(c, (-0.12, 0.2), (0.12, 0.2), (0.24, -0.5), (-0.24, -0.5))
     elif k == "side":
         box(dark, -0.45, 0.25, 0.45, 0.5)
         for x in (-0.24, 0.24):
