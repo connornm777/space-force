@@ -43,7 +43,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
         ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
-        ("T", "warp drive (default key, beta): a bubble for a few seconds, click where to go, touch nothing"),
+        ("T", "warp drive (default key, beta): warms up, then click where to go. Touch nothing, and turn gently"),
         ("Mouse wheel", "zoom, out to as far as the radar sees"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
@@ -232,9 +232,9 @@ class Flight:
         while self.clock >= DT * 0.99:
             self.clock -= DT
             riding = self.world.whale and self.world.whale.saddle
-            if self.world.warp or riding:
+            if self.world.warp and not self.world.warp.warming or riding:
                 self.computer.mode = self.computer.heading = None
-            elif self.warping:                                # the click that steered it must not fire a weapon now
+            elif self.warping and not self.world.warp:                                # the click that steered it must not fire a weapon now
                 self.trigger = False
             self.warping = self.world.warp is not None
             push, turn = ((0.0, 0.0), None) if riding else self.computer.fly(self.world, stick)
@@ -254,7 +254,7 @@ class Flight:
             self.path_age += 1
             if self.path_age > 8 or self.world.curved:
                 self.path, self.path_age = self.world.predict(craft, 120 if self.world.curved else 205), 0
-            if self.world.warp:
+            if self.world.warp and not self.world.warp.warming:
                 self.path, self.path_age = ([], None), 99
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
@@ -662,8 +662,27 @@ class Flight:
         for k in range(4):
             glow = power * (1 - k / 4)
             pygame.draw.circle(surf, tuple(int(c * glow) for c in WARP_BLUE), (x, y), max(1, r + 3 * k), 2)
-        text(surf, "In warp. Click where to go" if not self.world.course else "In warp. Touch nothing", (w / 2, 118), WARP_BLUE, 26, "center")
+        place = self.world.course and np.array(self.px(self.world.course.pos))
+        if run.warming:
+            if place is not None:
+                pygame.draw.aaline(surf, WARP_BLUE, (x, y), place)
+                pygame.draw.circle(surf, WARP_BLUE, place, 7, 1)
+            text(surf, "Warp drive warming up. Click where to go", (w / 2, 118), WARP_BLUE, 26, "center")
+            text(surf, f"{run.warming:.1f}", (w / 2, 150), WARP_BLUE, 44, "center")
+            return
+        text(surf, "In warp. Click where to go" if not self.world.course else "In warp. Turn inside the lines", (w / 2, 118), WARP_BLUE, 26, "center")
         text(surf, f"{max(0.0, run.left):.1f}", (w / 2, 150), WARP_BLUE, 44, "center")
+        for side, safe in run.safe.items():       # turns between these lines are safe at this speed
+            if safe < 3:
+                a = run.heading + side * safe
+                edge = np.array([math.cos(a), -math.sin(a)])
+                pygame.draw.aaline(surf, WARN, np.array([x, y]) + edge * (r + 14), np.array([x, y]) + edge * 0.45 * min(w, h))
+        mouse = self.pointer()
+        off = run.off(craft, mouse)
+        sharp = abs(off) > run.safe[1 if off > 0 else -1]
+        pygame.draw.aaline(surf, BAD if sharp else GOOD, (x, y), self.px(mouse))
+        if sharp:
+            text(surf, "TOO SHARP", np.array(pygame.mouse.get_pos()) + (0, 20), BAD, 24, "center")
         if run.danger:
             text(surf, f"{run.danger[0].removeprefix('an ').removeprefix('a ').upper()} AHEAD", (w / 2, 186), BAD, 40, "center")
 

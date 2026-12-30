@@ -2111,26 +2111,80 @@ def test_separators_use_space():
 
 # ---------------------------------------------------------------- warp drive
 
-def warping(*things):
-    w = empty_space(Craft(Design.load("voyager").flight_parts(), (0, 0), 0.0, (10.0, 5.0)))
+def warping(*things, ship="voyager", warm=True):
+    w = empty_space(Craft(Design.load(ship).flight_parts(), (0, 0), 0.0, (10.0, 5.0)))
     w.asteroids = [Asteroid(w.player.pos + at, (0, 0), 3) for at in things]
     w.press("t")
+    if warm and w.warp:
+        w.asteroids, things = [], w.asteroids
+        run(w, warp.WARM_UP + 2 * DT)
+        for a in things:
+            a.pos = a.pos + (10 * w.time, 5 * w.time)
+        w.asteroids = things
     return w
+
+
+def test_warp_drive_warms_up_first_and_can_be_called_off_for_free():
+    w = warping(warm=False)
+    full = w.player.charge()
+    w.hold(set(), None, w.player.pos + (50, 0), "1")
+    w.step()
+    pilot(w, 0.9 * warp.WARM_UP, "forward")
+    assert w.warp and w.warp.warming > 0 and w.player.charge() >= full - 1 and not w.bullets
+    assert np.hypot(*w.player.vel) < 200 and w.player.vel[1] > 6            # its engines still work
+    w.press("t")
+    assert w.warp is None and w.player.charge() >= full - 1
+    w = warping()
+    assert w.warp.warming == 0 and w.player.charge() == pytest.approx(full - warp.COST, abs=6)
 
 
 def test_warp_goes_where_you_click_for_a_short_time_and_costs_a_lot():
     w = warping()
     start, n = w.player.pos.copy(), len(w.player.parts)
-    assert w.warp and w.player.charge() == pytest.approx(400 - warp.COST)
     w.course = droplet.Course(start + (900.0, 300.0))
-    nearest = math.inf
-    for _ in range(int(3.5 / DT)):
-        w.step()
-        nearest = min(nearest, math.hypot(*(w.player.pos - start - (900, 300))))
-    assert nearest < 12 and w.warp and np.hypot(*w.player.vel) < 5          # through the point, then it stops
+    run(w, 3.6)
+    assert w.warp and np.hypot(*(w.player.pos - start - (900, 300))) < 12 and np.hypot(*w.player.vel) < 30
     run(w, 1)
     assert w.warp is None and len(w.player.parts) == n
     np.testing.assert_allclose(w.player.vel, (10, 5), atol=0.5)             # back to the speed it had
+
+
+def turned(degrees, ship="voyager", slow=False):
+    """Fly straight at full speed, then click this far to the side."""
+    w = warping(ship=ship)
+    c = w.player
+    w.course = droplet.Course(c.pos + (5000.0, 0.0))
+    run(w, 1.7)
+    assert np.hypot(*w.player.vel) > 650 and w.player.stress.max() < 0.01   # straight on is free
+    if slow:
+        w.course = droplet.Course(w.player.pos + (60.0, 0.0))
+        run(w, 1.0)
+    a = math.radians(degrees)
+    w.course = droplet.Course(w.player.pos + 5000 * np.array([math.cos(a), math.sin(a)]))
+    run(w, 0.5)
+    return w, len(c.parts)
+
+
+@pytest.mark.parametrize("side", (1, -1))
+def test_sharp_turns_in_warp_break_the_ship_and_gentle_ones_do_not(side):
+    w, n = turned(8 * side)
+    assert w.warp and len(w.player.parts) == n and w.player.stress.max() > 0.05
+    w, n = turned(90 * side)
+    assert w.warp is None and (w.player is None or len(w.player.parts) < n / 2)
+    assert all(np.hypot(*c.vel) < 60 for c in w.crafts)                     # everything falls out of the bubble
+    w, n = turned(90 * side, slow=True)                                     # slowing down first makes the same turn safe
+    assert w.warp and len(w.player.parts) == n
+
+
+def test_lines_show_the_turn_that_the_ship_survives():
+    w, n = turned(0)
+    assert 0.1 < w.warp.safe[1] < 0.6
+    for share, holds in ((0.9, True), (1.6, False)):
+        w, n = turned(0)
+        a = w.warp.heading + share * w.warp.safe[1]
+        w.course = droplet.Course(w.player.pos + 5000 * np.array([math.cos(a), math.sin(a)]))
+        run(w, 0.5)
+        assert (w.player is not None and len(w.player.parts) == n) == holds
 
 
 def test_anything_the_bubble_touches_is_lethal_but_unharmed():
@@ -2142,6 +2196,7 @@ def test_anything_the_bubble_touches_is_lethal_but_unharmed():
     w = World(Design.load("voyager").flight_parts(), "orbit")
     w.populate, w.asteroids = (lambda: None), []
     w.press("t")
+    run(w, 2.6)
     w.course = droplet.Course(w.home.pos)
     run(w, 3)
     assert w.player is None and any("Hit Home" in e for e in w.events)
@@ -2158,6 +2213,7 @@ def test_when_warp_is_refused_and_what_it_switches_off():
     w.press("t")                                       # the key again bursts it
     assert w.warp is None
     w.press("t")
+    run(w, 3)
     w.press("t")
     w.press("t")
     assert w.warp is None and any("battery charge" in e for e in w.events)
@@ -2167,10 +2223,24 @@ def test_when_warp_is_refused_and_what_it_switches_off():
     assert landed.warp is None
 
 
+def test_held_click_from_the_warm_up_keeps_steering(monkeypatch):
+    f, screen = flying("voyager", monkeypatch, (900, 100))
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 100)))
+    for _ in range(int(3.5 / DT)):
+        f.world.asteroids = []
+        f.update(DT)
+        f.draw(screen)
+    assert f.trigger and f.world.warp and np.hypot(*f.world.player.vel) > 100 and not f.world.bullets
+
+
 def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
     f, screen = flying("voyager", monkeypatch, (900, 100))
     f.world.asteroids = []
     f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
+    for _ in range(int(2.6 / DT)):
+        f.update(DT)
+    f.world.asteroids = []
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 100)))
     assert f.world.warp and f.world.course and f.world.course.thing is None
     rounds = f.world.player.ammo()

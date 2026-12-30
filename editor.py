@@ -5,6 +5,7 @@ import math
 import pygame
 
 import levels
+import warp
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
 from parts import DIRS, ENGINES, PART_TYPES, SECTIONS, Design, Part, draw_part
@@ -467,6 +468,9 @@ class Editor:
                 ("Lift at launch", f"{ratio:.1f}x weight", INK if ratio > 1.1 else WARN),
                 ("Full burn lasts", f"{c.burn_time():.0f} s", INK),
                 ("Peak stress", f"{peak * 100:.0f}%", load_color(peak))]
+        if warp.drive(c):
+            rate = warp.safe_rate(c)
+            rows.append(("Safe turn at warp speed", f"{rate:.0f}\u00b0 per second", INK if rate > 15 else WARN))
         y = 54
         for label, value, color in rows:
             text(surf, label, (x, y), DIM)
