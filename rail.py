@@ -63,7 +63,7 @@ def fire(world, dt):
                 if craft.slug_count():
                     p.armed = min(1.0, p.armed + dt / ARM_TIME)
                 elif not p.warned and craft is world.player:
-                    world.events.append("No slugs. Ammo stores hold 10 each")
+                    world.events.append("No slugs. A slug store holds 10")
                     world.noise("deny", craft.pos)
                 p.warned = True
             elif not p.on:

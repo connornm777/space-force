@@ -129,16 +129,18 @@ PART_TYPES = {
     "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
                         "locks, then let go to launch one. Holds 2.",
                         (165, 160, 110), 1.0, missiles=2, key="3"),
-    "rack": PartType("Missile store", "Holds 8 more missiles for the launchers on this ship. Land to restock.",
-                     (140, 110, 90), 1.0, missiles=8),
-    "ammo": PartType("Ammo store", "Holds 1000 rounds for every gun on the ship, and 10 slugs for rail guns. Land to restock.",
-                     (125, 115, 75), 0.8, ammo=1000, slugs=10),
+    "rack": PartType("Missile store", "Holds 10 more missiles for the launchers on this ship. Land to restock.",
+                     (140, 110, 90), 1.0, missiles=10),
+    "ammo": PartType("Ammo store", "Holds 1000 rounds for every gun on the ship. Land to restock.",
+                     (125, 115, 75), 0.8, ammo=1000),
     "laser": PartType("Laser", "Its key selects it, then hold the click to burn what the mouse is on. Big asteroids take longer to split.",
                       (185, 70, 80), 0.7, needs_power=True, key="2"),
     "rail": PartType("Rail gun", "Its key selects it. Hold the click to arm it, let go to fire. A heavy slug that wrecks what it meets, "
-                     "with a huge kick. Needs an ammo store. Fired early, the slug is slow and can stay in orbit.",
-                     (95, 125, 165), 2.5, strength=2.5, crush=3000, key="4"),
-    "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid or a ship, hold the click to wind in "
+                     "with a huge kick. Holds 2 slugs. Fired early, the slug is slow and can stay in orbit.",
+                     (95, 125, 165), 2.5, slugs=2, strength=2.5, crush=3000, key="4"),
+    "slugs": PartType("Slug store", "Holds 10 more slugs for the rail guns on this ship. Land to restock.",
+                      (90, 110, 140), 0.8, slugs=10),
+    "harpoon": PartType("Harpoon", "Its key selects it. Click to shoot a hook at an asteroid, a ship or a planet, hold the click to wind in "
                         "the chain, right click to let go. Swing the catch around and fling it.",
                         (150, 150, 120), 1.2, strength=2.5, crush=3000, key="5"),
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots, but not "
@@ -206,7 +208,7 @@ class Part:
     @property
     def runs_on(self):
         return {"ion": "battery", "laser": "battery", "field": "battery", "wormhole": "battery", "gun": "ammo",
-                "missile": "missiles", "rail": "slugs from ammo stores"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
+                "missile": "missiles", "rail": "slugs"}.get(self.kind) or ("fuel from tanks it is joined to" if self.type.thrust else "")
 
     @property
     def weapon(self):
@@ -442,10 +444,15 @@ def draw_part(surf, part, to_screen, flame=0.0):
         box(dark, -0.4, -0.5, 0.4, 0.3)
         poly(light, (-0.15, -0.35), (0.15, -0.35), (0.15, 0.25), (0, 0.5), (-0.15, 0.25))
         poly((210, 80, 60), (-0.15, 0.2), (0.15, 0.2), (0, 0.5))
+    elif k == "slugs":
+        box(c, -0.48, -0.5, 0.48, 0.5)
+        for n in range(5):
+            left = part.slugs / part.type.slugs * 5 > n
+            box((205, 235, 255) if left else dark, -0.36, -0.4 + n * 0.17, 0.36, -0.3 + n * 0.17)
     elif k == "rack":
         box(c, -0.48, -0.5, 0.48, 0.5)
         for n in range(4):
-            x, color = -0.35 + n * 0.23, (230, 225, 215) if part.missiles >= n + 1 else dark
+            x, color = -0.35 + n * 0.23, (230, 225, 215) if part.missiles / part.type.missiles * 4 > n else dark
             poly(color, (x - 0.08, -0.35), (x + 0.08, -0.35), (x + 0.08, 0.2), (x, 0.38), (x - 0.08, 0.2))
     elif k == "ammo":
         box(c, -0.48, -0.5, 0.48, 0.5)

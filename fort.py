@@ -1,7 +1,7 @@
 """An enemy base on the ground, guarded by rail guns.
 
 The buildings are ordinary parts bolted to the planet, see `Part.footing`. The guns work like the
-player's own: they take seconds to arm, need an ammo store, and fire the same slugs. They aim at where the
+player's own: they take seconds to arm, need a slug store, and fire the same slugs. They aim at where the
 ship will be if it keeps going as it is, and stop following it shortly before they fire. So a pilot who
 keeps changing course is hard to hit from far away. The planet blocks their view.
 """

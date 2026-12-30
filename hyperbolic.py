@@ -82,7 +82,7 @@ class Planet(Body):
 class Hyperbolic(World):
     curved = own_light = own_aim = True
     radar_range = math.inf         # all of space fits on the dial
-    zoom = 7.0                    # far enough out to see that something is off
+    zoom = 5.7                    # far enough out to see that something is off
     clear_height = 70.0           # hostile ships come once the player is this far above a planet
     low_height = 25.0             # and climb when they are below this themselves
     appear_at = 240.0

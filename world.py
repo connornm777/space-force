@@ -121,7 +121,7 @@ class World:
     own_light = False          # whether it works out the paths of lasers itself, in light_path
     own_aim = False            # whether it works out where to aim guns itself, in intercept
     fluid = False              # whether it is filled with something that slows things down, see fluid.py
-    zoom, map_zoom = 8.0, 0.12          # pixels per unit; the pilot can only change the map's
+    zoom, map_zoom = 6.5, 0.12          # pixels per unit; the pilot can only change the map's
     radar_range = 1000.0
     look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
