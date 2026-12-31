@@ -37,14 +37,16 @@ class Track:
     def __init__(self, thing):
         self.token, self.thing = token(thing), thing
         self.impact = None                         # seconds until it hits the player, if it is going to
+        self.way = []                              # and how it comes in, as places relative to the player
 
     @property
     def ship(self):
         return bool(getattr(self.thing, "command", None))
 
 
-def collisions(world, things, margin=NEAR_MISS):
-    """Which of these will hit the player if nobody uses an engine: {id: seconds from now}."""
+def collisions(world, things, margin=NEAR_MISS, ways=None):
+    """Which of these will hit the player if nobody uses an engine: {id: seconds from now}.
+    The way each of those comes in, as seen from the player, goes into `ways`."""
     player = world.player
     if player is None or not things:
         return {}
@@ -52,7 +54,7 @@ def collisions(world, things, margin=NEAR_MISS):
     pos, vel = np.array([t.pos for t in everything]), np.array([t.vel for t in everything])
     reach = np.array([t.size for t in things]) + player.size + margin
     open_, found = np.ones(len(things), bool), {}
-    step = world.look_step
+    step, seen = world.look_step, [pos[1:] - pos[0]]
     for n in range(LOOK_STEPS):
         pull, clock, inside = world.fall_all(everything, pos, vel, n * step)
         if inside[0] and not player.landed:
@@ -68,9 +70,12 @@ def collisions(world, things, margin=NEAR_MISS):
         t = np.clip(-(rel * path).sum(1) / np.maximum((path ** 2).sum(1), 1e-9), 0, 1)
         near = np.sqrt(((rel + t[:, None] * path) ** 2).sum(1)) / world.scale(new[0])
         pos = new
+        seen.append(pos[1:] - pos[0])
         for k in np.flatnonzero(open_ & (near < reach)):
             found[id(things[k])] = (n + t[k]) * step
             open_[k] = False
+            if ways is not None:
+                ways[id(things[k])] = [s[k] for s in seen]
         if not open_.any():
             break
     return found
@@ -79,6 +84,7 @@ def collisions(world, things, margin=NEAR_MISS):
 class Radar:
     def __init__(self):
         self.tracks = {}       # by id of the token
+        self.slugs = []        # (slug, seconds, way) of those that are going to hit
         self.check = 0.0
 
     def pick(self, aim, reach):
@@ -91,7 +97,7 @@ class Radar:
     def update(self, world, dt):
         """Follow everything in range, also ships that were rebuilt because they lost parts."""
         if world.player is None:
-            self.tracks = {}
+            self.tracks, self.slugs = {}, []
             return
         here, tracks = world.player.pos, {}
         for thing in world.asteroids + world.crafts:
@@ -108,6 +114,10 @@ class Radar:
             self.check = CHECK
             loose = [t for t in tracks.values() if not t.ship and world.distance(here, t.thing.pos) < LOOK_RANGE
                      and not getattr(t.thing, "whale", None)]
-            found = collisions(world, [t.thing for t in loose])
+            slugs = [s for s in world.slugs if s.shooter is not world.player.command]
+            ways = {}
+            found = collisions(world, [t.thing for t in loose] + slugs, ways=ways)
             for t in tracks.values():
-                t.impact = found.get(id(t.thing))
+                t.impact, t.way = found.get(id(t.thing)), ways.get(id(t.thing), [])
+            self.slugs = [(s, found[id(s)], ways[id(s)]) for s in slugs if id(s) in found]
+        self.slugs = [entry for entry in self.slugs if entry[0] in world.slugs]
