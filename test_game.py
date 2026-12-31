@@ -10,6 +10,7 @@ import numpy as np
 import pygame
 import pytest
 
+from base import Pad
 from computer import SIDES, Computer
 from controls import Controls
 from craft import MAX_COMPRESSION, Craft, cross, full_thrust_stress, perp
@@ -777,23 +778,34 @@ def test_there_and_back_means_landing_on_pebble_and_then_on_home():
     assert w.mission.done and w.player
 
 
-def test_a_lap_counts_only_in_one_go_and_ends_on_the_ground():
+def test_a_lap_has_some_room_at_the_hangar():
     w = mission("lap")
     run(w, 3)
     assert w.mission.stage == 1
     put_in_orbit(w, "Home", 800)
     lap = 2 * math.pi * 800 / w.home.orbit_speed(800)
     run(w, 0.4 * lap)
-    assert 0.35 < abs(w.mission.turned) / (2 * math.pi) < 0.45 and "40%" in w.mission.goal.text(w)
+    assert 0.35 < abs(w.mission.turned) / (2 * math.pi) < 0.45 and "44%" in w.mission.goal.text(w)
     w.base.place(w.player)
-    run(w, 1)
-    assert w.mission.turned == 0
+    run(w, 3)                                        # back at the hangar much too early
+    assert w.mission.turned == 0 and w.mission.stage == 1
     put_in_orbit(w, "Home", 800)
-    run(w, 1.02 * lap)
+    run(w, 0.92 * lap)                               # it comes down a little before the place where it took off
     assert w.mission.stage == 2
     w.base.place(w.player)
     run(w, 3)
     assert w.mission.done
+
+
+def test_touching_the_ground_on_the_way_does_not_undo_a_lap():
+    w = mission("lap")
+    run(w, 3)
+    put_in_orbit(w, "Home", 800)
+    run(w, 0.5 * 2 * math.pi * 800 / w.home.orbit_speed(800))
+    so_far = abs(w.mission.turned)
+    Pad(w.home, -math.pi / 2).place(w.player)
+    run(w, 4)
+    assert w.player.landed and abs(w.mission.turned) == pytest.approx(so_far, abs=0.3) and w.mission.stage == 1
 
 
 def test_twenty_rocks_circle_low_over_home():
