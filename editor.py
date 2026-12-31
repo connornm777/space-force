@@ -268,6 +268,8 @@ class Editor:
                 math.floor(-(pos[1] - c[1]) / self.cell + self.view[1] + 0.5))
 
     def handle(self, e):
+        if e.type in (pygame.KEYUP, pygame.MOUSEBUTTONUP):
+            self.put_away()                  # a browser page can close without a warning
         if e.type == pygame.KEYDOWN:
             self.key_down(e)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 2, 3):
