@@ -39,6 +39,7 @@ class Mission:
     update: object = None            # function of the world, called every step
     ships: list = field(default_factory=list)
     home: bool = True                # whether the ship has to come back to a hangar at the end
+    undone: object = None            # function of the world: whether what was reached no longer holds, so that it has to be done again
 
 
 class Run:
@@ -69,8 +70,13 @@ class Run:
         return None if self.done else self.goals[self.stage]
 
     def update(self, world, dt):
+        if world.doom:                   # lost for good
+            return
         self.wait -= dt
         craft = world.player
+        if self.mission.undone and self.beaten and not self.done and self.mission.undone(world):
+            self.stage = 0
+            world.events.append("It is coming back! The mission is not over")
         resting = craft and craft.landed and math.hypot(*craft.vel) < 1
         self.rested = self.rested + dt if resting else 0.0
         if self.mission.update and not self.beaten:
@@ -78,6 +84,8 @@ class Run:
         if craft and not self.done and self.goal.reached(world):
             self.stage += 1
             world.noise("success" if self.done else "goal", craft.pos)
+            if self.done:
+                world.peril = None               # what is left of the comet no longer matters
             if not self.done:
                 world.events.append("Now bring your ship back to the hangar" if self.goal is HOME else "Goal reached")
 
@@ -475,7 +483,8 @@ CHAPTERS = [
                 [land("Pebble", "Land on Pebble")], ships=["scout", "two-stage"]),
         Mission("comet", "Deep impact", "A comet is falling towards Home. Fly out to meet it before it gets here. Push it aside with "
                 "your ship or your weapons, or break it into pieces small enough to burn up.", "pad",
-                [Goal(comet_state, lambda w: w.peril.averted, first_piece)], bring_comet, ships=["corsair", "longbow"]),
+                [Goal(comet_state, lambda w: w.peril.averted, first_piece)], bring_comet, ships=["corsair", "longbow"],
+                undone=lambda w: bool(w.peril.threats)),
     ]),
     Chapter("Level 2", "Rust and Anvil", [
         Mission("crossing", "The long way to Rust", "Leave Home behind and fly to Rust, another planet. Get up to speed, coast across, and turn "

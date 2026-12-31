@@ -5,6 +5,7 @@ import random
 import numpy as np
 
 import air
+from doom import Doom
 from craft import perp
 from world import Asteroid
 
@@ -34,7 +35,15 @@ class Comet(Asteroid):
         return self.size ** 2 * SOFTNESS
 
     def piece(self, pos, vel, size):
-        return (Comet if size >= DANGEROUS else Asteroid)(pos, vel, size)
+        return (Comet if size >= DANGEROUS else Crumb)(pos, vel, size)
+
+
+class Crumb(Asteroid):
+    """A small piece of a comet. The air burns it up before it reaches the ground."""
+    crumb = True
+
+    def piece(self, pos, vel, size):
+        return Crumb(pos, vel, size)
 
 
 class Fate:
@@ -118,7 +127,7 @@ class Peril:
         self.calm = 0.0 if self.threats or self.struck else self.calm + dt
 
     def strike(self, piece, body):
-        """A big piece has come down."""
+        """A big piece has come down. If it is on the planet to protect, that is the end of it."""
         world = self.world
         world.asteroids.remove(piece)
         out = piece.pos - body.pos
@@ -127,9 +136,10 @@ class Peril:
             world.burst(ground, piece.vel * -0.2, 90)
         world.blasts.append([ground, 0.0])
         world.noise("boom", world.player.pos if world.player else ground)
-        if not self.struck:
+        if body is self.planet and not self.struck:
+            self.struck = True
             world.events.append(f"The comet hit {body.name}")
-        self.struck = True
+            world.doom = Doom(world, body, ground)
 
     @property
     def averted(self):

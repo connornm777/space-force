@@ -9,6 +9,7 @@ import pygame
 
 import air
 import comet
+import doom
 import archangel
 import arrival
 import career
@@ -168,7 +169,7 @@ class Flight:
     @property
     def at_hangar(self):
         """Whether the ship can go into the hangar and come out again without losing this flight."""
-        return self.world.at_base() and not (self.world.peril and self.world.peril.struck)
+        return self.world.at_base() and not self.world.doom
 
     def come_out(self, parts_factory):
         """Fly on with a ship that was changed in the hangar."""
@@ -238,7 +239,7 @@ class Flight:
     @property
     def scene(self):
         """The scene before or after the last fight, while it is played."""
-        return next((s for s in (self.world.arrival, self.world.ending) if s and not s.over), None)
+        return next((s for s in (self.world.doom, self.world.arrival, self.world.ending) if s and not s.over), None)
 
     def play_scene(self):
         """Move the view to where the ending takes place, and back afterwards."""
@@ -249,7 +250,7 @@ class Flight:
             return
         self.zoom_before = self.zoom_before or self.zoom
         self.map = self.trigger = self.smiting = False
-        near = pygame.display.get_surface().get_height() / (260 if scene is self.world.ending else 640)
+        near = pygame.display.get_surface().get_height() / (260 if scene is self.world.ending else getattr(scene, "span", 640))
         self.zoom = self.zoom_before * (near / self.zoom_before) ** scene.focus
         self.pan = (scene.middle - self.cam) * scene.focus
 
@@ -459,8 +460,11 @@ class Flight:
             if b.air:
                 self.draw_air(surf, b)
             self.draw_body(surf, b)
-        if self.world.base:
+        lost = self.world.doom
+        if self.world.base and not (lost and lost.planet is self.world.base.body and lost.reached(self.world.base.pos)):
             self.draw_base(surf, self.world.base)
+        if lost:
+            doom.draw(surf, lost, self)
         self.draw_path(surf)
         self.draw_fates(surf)
         world = self.world
@@ -524,7 +528,7 @@ class Flight:
         scene = self.scene if not self.help else None
         if self.scene and self.scene is world.arrival:
             self.draw_black_ship(surf, world.arrival)
-        elif self.scene:
+        elif self.scene and self.scene is world.ending:
             burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
             archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, self.turn, world.time,
                            self.px(self.scene.man.pos if not self.scene.struck or not world.player else world.player.pos), burning)
@@ -662,6 +666,13 @@ class Flight:
     def draw_scene(self, surf, scene):
         """The flash of the strike, and what the archangel says."""
         w, h = self.size
+        if scene is self.world.doom:
+            white = 1 - scene.time / 0.8
+            if white > 0:
+                surf.fill((int(255 * white),) * 3, special_flags=pygame.BLEND_ADD)
+            if scene.time > 1:
+                text(surf, "Click to skip", (w / 2, h - 30), DIM, 18, "center")
+            return
         last = scene is self.world.ending
         flash = 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
         if 0 < flash <= 1:
@@ -1234,6 +1245,8 @@ class Flight:
         if not self.visible(b.pos, top):
             return
         sky = tuple(int(c * 0.45 + e * 0.55) for c, e in zip(b.color, (120, 175, 235)))
+        if self.world.doom and self.world.doom.planet is b:               # smoke, lit from below
+            sky = tuple(int(c + (e - c) * self.world.doom.front / math.pi) for c, e in zip(sky, (225, 75, 25)))
         x, y = self.px(b.pos)
         if air.TOP * z < 30:
             for k in range(5, 0, -1):
@@ -1916,10 +1929,16 @@ class Flight:
                 text(surf, k.upper(), (16, y), WARN if k in self.held else INK)
                 text(surf, ", ".join(sorted(kinds)), (76, y), DIM)
                 y += 20
-        else:
+        elif not self.world.doom:
             text(surf, "They got you" if self.world.raid else "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
             text(surf, "F5 to fly again, Esc for the hangar", (w / 2, h / 2 - 20), INK, 26, "center")
-        if self.world.mission:
+        if self.world.doom:
+            shade = pygame.Surface((560, 130), pygame.SRCALPHA)
+            shade.fill((0, 0, 0, 170))
+            surf.blit(shade, (w / 2 - 280, h / 2 - 170))
+            text(surf, f"{self.world.doom.planet.name} is lost", (w / 2, h / 2 - 130), BAD, 64, "center")
+            text(surf, "F5 to try again, Esc for the hangar", (w / 2, h / 2 - 82), INK, 26, "center")
+        elif self.world.mission:
             self.draw_mission(surf, self.world.mission)
         for i, (m, _) in enumerate(self.messages):
             text(surf, m, (w / 2, 20 + 24 * i), WARN, 24, "midtop")

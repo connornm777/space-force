@@ -99,6 +99,7 @@ class Asteroid:
     whale = None               # whose body it is part of, see whale.py and kraken.py
     limb = False               # part of an arm, which gravity does not move
     ice = False
+    crumb = False              # a small piece of a comet, see comet.py
     gold = False               # see mining.py
     tender = 1.0               # how much more easily than rock it burns
     porous = 1.0               # share of a slug's energy that goes into breaking it
@@ -170,6 +171,7 @@ class World:
         self.arrival = None        # see arrival.py
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.peril = None          # a comet that is going to hit a planet, see comet.py
+        self.doom = None           # and what happens when it does, see doom.py
         self.base = None           # the hangar, see base.py
         self.raid = None           # grays that come on foot, see onfoot.py
         self.mine = None           # gold asteroids and where to bring them, see mining.py
@@ -206,7 +208,8 @@ class World:
                 self.spawn_around_hole(self.bodies[0])
 
     def at_base(self):
-        return bool(self.base and self.player and self.base.holds(self.player))
+        lost = self.doom and self.base and self.doom.planet is self.base.body
+        return bool(self.base and self.player and not lost and self.base.holds(self.player))
 
     def sends_rustler(self):
         """Whether the next flying saucer goes for the cows."""
@@ -434,6 +437,8 @@ class World:
         tractor.update(self, dt)
         if self.peril:
             self.peril.update(dt)
+        if self.doom:
+            self.doom.update(self, dt)
         if self.base:
             self.base.update(self, dt)
         if self.player is None:
