@@ -104,6 +104,8 @@ def make_effects(rng):
         "locked": 0.3 * join(*[fade(tone(0.08, 1700), 0.06)] * 3),
         "ping": 0.45 * fade(tone(1.1, 1050, 980), 0.3),
         "choir": 0.16 * sum(fade(tone(3.5, p * d), 1.8, 0.5) for p in (220, 277.2, 329.6, 440, 659.3) for d in (0.997, 1.004)),
+        "thunder": 0.7 * fade(n(2.6, 900, 9000), 0.05) + 0.7 * fade(n(2.6, 30, 700), 0.7) + 0.35 * fade(tone(2.6, 70, 28), 0.8),
+        "voice": 0.13 * sum(fade(tone(2.6, p * d), 1.1, 0.25) for p in (55, 82.4, 110, 165, 220) for d in (0.995, 1.006)),
         "contact": 0.35 * join(fade(tone(0.1, 760), 0.05), fade(tone(0.2, 600), 0.08)),
         "hole-go": 0.55 * fade(tone(1.4, 70, 900), 0.8, 0.02) + 0.4 * fade(n(1.4, 100, 2500), 0.4),
         "hole-out": 0.55 * fade(tone(1.0, 700, 45), 0.4, 0.01) + 0.4 * fade(n(1.0, 60, 1500), 0.25),

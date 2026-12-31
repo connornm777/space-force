@@ -10,6 +10,7 @@ import droplet
 import harpoon
 import tractor
 import hostiles
+import lightning
 import missiles
 import rail
 import missions
@@ -164,6 +165,8 @@ class World:
         self.whale = None          # see whale.py
         self.kraken = None         # see kraken.py
         self.bug = None            # see bug.py
+        self.ending = None         # see ending.py
+        self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.fates = []            # where the pieces of a comet are going, see comet.py
         self.rim = None            # radius of a world that wraps around, see arena.py
         self.herd = None           # cows and people, see herd.py
@@ -450,6 +453,9 @@ class World:
         self.move_bullets(dt)
         rail.move(self, dt)
         missiles.move(self, dt)
+        lightning.fade(self, dt)
+        if self.ending:
+            self.ending.update(self, dt)
         for b in self.blasts:
             b[1] += dt
         self.blasts = [b for b in self.blasts if b[1] < 0.5]

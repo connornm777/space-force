@@ -124,6 +124,7 @@ class Craft:
         self.crush = np.array([p.type.crush for p in parts])
         self.jolt = np.array([p.type.jolt for p in parts])
         self.springs = {(p.x, p.y): p for p in parts if p.type.cushion}      # its shock absorbers
+        self.away = False                  # in another dimension, see dimension.py
         self.droplet, self.angel = any(p.droplet for p in parts), any(p.angel for p in parts)
         self.impact = np.zeros((len(parts), 2))
         self.com = None

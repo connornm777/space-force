@@ -281,7 +281,8 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `radar.py` | What the ship keeps track of, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
-| `droplet.py`, `archangel.py` | Two secrets |
+| `droplet.py`, `archangel.py`, `lightning.py`, `dimension.py` | Two secrets |
+| `ending.py` | What happens once the last boss is beaten |
 | `harpoon.py`, `tractor.py` | The harpoon and its chain, and the tractor beam |
 | `rail.py` | The rail gun and what its slugs do |
 | `sound.py` | All sound effects and the background ambience, made in code |

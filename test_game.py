@@ -22,6 +22,7 @@ import hostiles
 import fluid
 import hyperbolic
 import levels
+import lightning
 import air
 import archangel
 import arena
@@ -39,7 +40,9 @@ import saucers
 import sound
 import tractor
 import voyage
+import dimension
 import droplet
+import ending
 import warp
 import weapons
 import whale
@@ -3134,7 +3137,134 @@ def test_hole_throws_small_ones_until_only_a_man_is_left():
     assert k.hole not in w.bodies and k.eye.radius < 2 and not w.mission.done
     w.player.pos, w.player.vel = k.eye.pos + (0.0, 40.0), np.array([0.0, -30.0])        # fly into him
     run(w, 4)
-    assert k.phase == "dead" and w.mission.done
+    assert k.phase == "judged" and w.mission.done and k.eye in w.asteroids      # beaten, but still there
+
+
+def beaten():
+    """The last boss, just after the pilot got the better of the man."""
+    random.seed(2)
+    w = armless(1500.0)
+    k = w.kraken
+    w.asteroids = [a for a in w.asteroids if a.whale]
+    k.phase, k.time, k.start = "fade", kraken.FADE, 20.0
+    w.step()
+    assert k.phase == "man"
+    w.player.pos, w.player.vel = k.eye.pos + (0.0, 90.0), np.zeros(2)
+    w.wear_down(k.eye, 500.0, np.zeros(2))
+    return w
+
+
+def test_archangel_smites_the_man_and_then_speaks():
+    w = beaten()
+    k, scene, parts = w.kraken, w.ending, len(w.player.parts)
+    assert scene and w.mission.goal and not scene.words and ending.SPEECH[0].startswith("Be not afraid")
+    run(w, ending.SMITE - 0.5)
+    assert k.eye in w.asteroids and k.phase == "judged" and w.mission.done
+    run(w, 1)
+    assert k.eye not in w.asteroids and k.phase == "dead"
+    said = []
+    for _ in range(60 * 90):
+        w.step()
+        if scene.words and scene.words not in said:
+            said.append(scene.words)
+        if scene.over:
+            break
+    assert said == list(ending.SPEECH) and scene.over and len(w.player.parts) == parts
+
+
+def test_clicks_turn_the_pages_of_the_speech_and_the_view_comes_back(monkeypatch):
+    f, screen = flying("corsair", monkeypatch, (900, 300))
+    f.world = w = beaten()
+    f.zoom = before = 3.0
+    click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 300))
+    clicks = 0
+    for n in range(60 * 60):
+        f.update(DT)
+        if n % 60 == 0:
+            f.draw(screen)
+        if w.ending.words and w.ending.shown > 1:
+            f.handle(click)
+            clicks += 1
+        if w.ending.over:
+            break
+    f.update(DT)
+    assert n < 60 * 26 and clicks == len(ending.SPEECH)
+    assert f.zoom == before and not f.pan.any() and not f.trigger and f.scene is None
+    f.draw(screen)
+
+
+def test_lightning_smites_ships_rocks_and_big_beasts(monkeypatch):
+    f, screen = flying("archangel", monkeypatch, (900, 300))
+    w = f.world
+    w.hostile_wait, w.populate, w.asteroids = math.inf, lambda: None, []
+    foe = hostiles.spawn(w, "gunboat", w.player.pos + (200.0, 80.0), np.zeros(2))
+    rock = Asteroid(foe.pos + (0, 40.0), (0, 0), 6.0)           # it leaps on to this
+    far = Asteroid(w.player.pos - (300.0, 0), (0, 0), 6.0)
+    w.asteroids = [rock, far]
+    monkeypatch.setattr(f, "pointer", lambda: foe.pos.copy())
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(900, 300)))
+    f.update(DT)
+    f.draw(screen)
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=3, pos=(900, 300)))
+    assert w.kills == 1 and rock not in w.asteroids and far in w.asteroids and len(w.bolts) >= 2
+    for _ in range(60):
+        f.update(DT)
+    assert not w.bolts
+    lair = levels.make_world(Design("Archangel").flight_parts(), "kraken")
+    arm = lair.kraken.arms[0]
+    before = arm.health
+    lair.player.pos = arm.joints[-1].pos + (0, 100.0)
+    lightning.smite(lair, lair.player, arm.joints[-1].pos)
+    assert arm.health == before - lightning.POWER
+
+
+def test_archangel_leaves_this_dimension_and_comes_back(monkeypatch):
+    f, screen = flying("archangel", monkeypatch, (700, 430))
+    w = f.world
+    w.asteroids = []
+    key = lambda: f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
+    f.update(DT)
+    key()
+    f.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_t))
+    a, far = w.player, w.home.radius + 250.0
+    foe = hostiles.spawn(w, "gunboat", a.pos + (0.0, 90.0), np.zeros(2))
+    rock = Asteroid(w.home.pos - (0, far), (0, 0), 6.0)
+    w.course = droplet.Course(w.home.pos - (0, far))                   # right through the planet
+    f.draw(screen)
+    lowest = math.inf
+    for n in range(60 * 4):
+        f.update(DT)
+        lowest = min(lowest, math.hypot(*(a.pos - w.home.pos)))
+        if n == 5:
+            f.draw(screen)
+    assert w.player is a and a.away and a in w.crafts and lowest < 0.5 * w.home.radius
+    assert foe in w.crafts and w.kills == 0 and f.beyond == 1
+    f.draw(screen)
+    f.smiting = True
+    f.update(DT)
+    assert not w.bolts                                                 # it cannot touch anything either
+    f.smiting = False
+    a.pos = w.home.pos + (0.0, 20.0)                                   # come back inside the planet
+    key()
+    f.update(DT)
+    assert not a.away and w.altitude(a.pos, w.home) >= archangel.RADIUS - 1
+
+
+def test_every_level_goes_on_while_the_archangel_is_away():
+    for place in (*levels.LEVELS, *missions.MISSIONS):
+        w = levels.make_world(Design("Archangel").flight_parts(), getattr(place, "key", place) if place not in missions.MISSIONS else place)
+        dimension.slip(w)
+        for _ in range(90):
+            dimension.step(w)
+        assert w.player in w.crafts and w.player.away != w.curved
+
+
+def test_lightning_stops_at_the_ground():
+    w = levels.make_world(Design("Archangel").flight_parts(), "orbit")
+    w.asteroids = []
+    lightning.smite(w, w.player, w.home.pos)
+    end = w.bolts[0].lines[0][-1]
+    assert math.hypot(*(end - w.home.pos)) == pytest.approx(w.home.radius, abs=1)
 
 
 def test_a_small_hole_kills_a_ship_that_does_not_dodge():
