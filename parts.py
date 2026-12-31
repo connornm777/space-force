@@ -165,7 +165,7 @@ PART_TYPES = {
     "field": PartType("Force field", "Switch on and off. A soft shell around the ship that turns away most shots. Ones aimed straight at you "
                       "get through, but slowed down. Softens explosions too. Lasers pass through.",
                       (70, 170, 180), 1.0, needs_power=True, key="g"),
-    "warpdrive": PartType("Warp drive", "Its key warms it up, then wraps the ship in a bubble for 20 seconds. Click where to go. Fastest in deep space. Sharp turns snap welds. Uses most of a "
+    "warpdrive": PartType("Warp drive", "Its key warms it up, then wraps the ship in a bubble for 40 seconds. Click where to go. Fastest in deep space. Sharp turns snap welds. Uses most of a "
                           "full battery. Touching anything destroys the ship. The key again calls it off.",
                           (70, 170, 215), 1.5, needs_power=True, key="t"),
 }

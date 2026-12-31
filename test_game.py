@@ -3413,3 +3413,17 @@ def test_whole_picture_turns_together(monkeypatch):
         x, y = f.px(f.cam + np.array(way))
         assert (x - 400, 300 - y) == pytest.approx(tuple(f.turned(way) * f.shown_zoom))
         assert f.unturned(f.turned(way)) == pytest.approx(way)
+
+
+def test_compass_points_to_planets(monkeypatch):
+    f, surf = flying("scout", monkeypatch, (0, 0))
+    names = [b.name for b, _ in f.landmarks()]
+    assert names[0] == "Home" and set(names) == {b.name for b in f.world.bodies}
+    f.draw(surf)
+    home, button = f.landmarks()[0][0], f.view_button()
+    way = (home.pos - f.cam) / np.hypot(*(home.pos - f.cam)) * (1, -1)
+    spot = np.array([button.centerx, button.top - 73]) + way * 52            # in the arrow, near the rim
+    assert surf.get_at([int(v) for v in spot])[:3] == home.color
+    f.world = levels.make_world(Design.load("scout").flight_parts(), "whale")
+    assert f.landmarks() == []                                               # there is nothing but a stand-in there
+    f.draw(surf)

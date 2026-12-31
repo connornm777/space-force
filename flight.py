@@ -42,6 +42,7 @@ DIM = (185, 192, 208)   # brighter than the hangar grey, to stay readable over p
 PICK_PIXELS = 45    # how close to a target the mouse must be to lock on
 CLOSEST = 16.0      # pixels per unit when zoomed in all the way
 PLASMA = (225, 120, 255)
+HOLE_RIM = (255, 170, 90)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
 SAUCER_PARTS = 9    # in a flying saucer that is still whole
 ANGEL_ZOOM = 2.4    # the archangel does not fit on the screen otherwise
@@ -55,7 +56,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Archangel", "hold the click to smite with lightning"),
         ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
         ("T", "warp drive (default key): warms up, then click where to go. Touch nothing, and turn gently"),
-        ("Mouse wheel", "zoom"), ("Compass", "bottom right; the button under it turns the view with the ship"),
+        ("Mouse wheel", "zoom"), ("Compass", "arrows point to planets, put the mouse on it for their names. The button under it turns the view"),
         ("Warnings", "whatever is going to hit you is marked with the seconds left, at the screen's edge if it is further out"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
@@ -1647,22 +1648,42 @@ class Flight:
         w, h = pygame.display.get_surface().get_size()
         return pygame.Rect(w - 146, h - 40, 130, 28)
 
+    def landmarks(self):
+        """The planets and black holes, nearest first, with how far away each one is. Leaves out the stand-ins of maps without any."""
+        gaps = [(b, math.hypot(*(b.pos - self.cam)) - b.radius) for b in self.world.bodies if b.name not in ("Faraway", "Nothing")]
+        return sorted(gaps, key=lambda pair: pair[1])
+
     def draw_compass(self, surf):
-        """Which way each push key moves the ship or, when the view turns with the ship, where north is."""
-        button, r, turns = self.view_button(), 44, self.controls.ship_up and not self.map
-        x, y = button.centerx, button.top - r - 26
-        pygame.draw.circle(surf, (14, 18, 28), (x, y), r + 16)
-        pygame.draw.circle(surf, (52, 60, 82), (x, y), r + 16, 1)
+        """Which way each push key moves the ship or, when the view turns with the ship, where north is.
+        Arrows on the rim point to the planets and black holes. The mouse on it shows their names."""
+        button, r, turns = self.view_button(), 33, self.controls.ship_up and not self.map
+        rim = r + 30
+        x, y = button.centerx, button.top - rim - 10
+        pygame.draw.circle(surf, (14, 18, 28), (x, y), rim)
+        pygame.draw.circle(surf, (52, 60, 82), (x, y), rim, 1)
+        places = self.landmarks()
+        for body, gap in reversed(places):                       # the nearest one on top
+            ux, uy = self.turned(body.pos - self.cam) * (1, -1) / max(math.hypot(*(body.pos - self.cam)), 1e-6)
+            long, wide, tip = (15, 7, rim - 2) if body is places[0][0] else (11, 5, rim - 3)
+            shape = [(x + ux * tip, y + uy * tip), (x + ux * (tip - long) - uy * wide, y + uy * (tip - long) + ux * wide),
+                     (x + ux * (tip - long) + uy * wide, y + uy * (tip - long) - ux * wide)]
+            pygame.draw.polygon(surf, (0, 0, 0) if body.hole else body.color, shape)
+            pygame.draw.aalines(surf, HOLE_RIM if body.hole else INK, True, shape)
+        if math.dist(pygame.mouse.get_pos(), (x, y)) < rim:
+            for k, (body, gap) in enumerate(places):
+                row = y - 10 * (len(places) - 1) + 20 * k
+                box = text(surf, f"{body.name}  {max(0, gap):,.0f}", (x - rim - 12, row), INK, 20, "midright")
+                pygame.draw.circle(surf, HOLE_RIM if body.hole else body.color, (box.left - 10, row), 5, 2 if body.hole else 0)
         angle = self.turn if turns else self.heading + self.turn
         for k, (name, letter) in enumerate(zip(("forward", "left", "back", "right"), "NWSE")):
             a = angle + math.pi / 2 * (k + 1)                    # W is ahead and A to its left, just like north and west
             ux, uy = math.cos(a), -math.sin(a)
             lit = not turns and name in {self.controls.action(key) for key in self.held}
             color = WARN if k == 0 or lit else INK
-            pygame.draw.line(surf, color if lit else (52, 60, 82), (x + ux * 14, y + uy * 14), (x + ux * (r - 12), y + uy * (r - 12)), 2)
-            text(surf, letter if turns else self.controls.keys[name].upper()[:3], (x + ux * r, y + uy * r), color, 26 if lit or k == 0 else 22, "center")
+            pygame.draw.line(surf, color if lit else (52, 60, 82), (x + ux * 14, y + uy * 14), (x + ux * (r - 10), y + uy * (r - 10)), 2)
+            text(surf, letter if turns else self.controls.keys[name].upper()[:3], (x + ux * r, y + uy * r), color, 24 if lit or k == 0 else 20, "center")
         c, s = math.cos(self.heading + self.turn), math.sin(self.heading + self.turn)
-        pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 10), (-6, -7), (0, -3), (6, -7))])      # the ship
+        pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 9), (-5, -6), (0, -3), (5, -6))])      # the ship
         on = self.controls.ship_up
         pygame.draw.rect(surf, (45, 75, 120) if on else (22, 26, 38), button, border_radius=5)
         pygame.draw.rect(surf, ACCENT if on or button.collidepoint(pygame.mouse.get_pos()) else (52, 60, 82), button, 1, border_radius=5)

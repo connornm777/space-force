@@ -13,7 +13,7 @@ import harpoon
 import rail
 
 COST = 150.0                       # battery charge to blow the bubble
-WARM_UP, LASTS = 1.2, 20.0         # seconds
+WARM_UP, LASTS = 1.2, 40.0         # seconds
 ACCELERATION, BRAKES, TOP_SPEED = 450.0, 900.0, 700.0          # close to planets, stars and black holes
 DEEP_SPEED = 15000.0               # and far from all of them
 GAIN = 1.2                         # each second it can also gain this share of the speed it already has
