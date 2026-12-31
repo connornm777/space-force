@@ -39,7 +39,7 @@ def fight(world, now):
         return "queen"
     if world.boss and world.boss.craft(world):
         return "saucers" if isinstance(world.boss, Carrier) else "mothership"
-    if run and run.mission.key == "comet" and not run.done and not world.peril.struck:
+    if run and run.mission.key == "comet" and not run.beaten and not world.peril.struck:
         return "comet"
     if run and run.mission.key == "siege" and world.fort.buildings:
         if world.player is None:

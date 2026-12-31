@@ -450,7 +450,10 @@ class World:
             if airborne and craft.landed and speed > 1:
                 self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
-            docked = craft is self.player and (craft.landed and np.hypot(*craft.vel) < 1 or self.at_base())
+            docked = craft is self.player and self.at_base()
+            if craft is self.player and craft.landed and np.hypot(*craft.vel) < 1:
+                for p in craft.parts:
+                    p.wheel = 0.0              # the ground takes up the stored spin
             if craft.command:
                 craft.recharge((sum(p.type.solar for p in craft.parts) + DOCK_CHARGE * docked) * dt)
             if docked:
@@ -459,7 +462,7 @@ class World:
                     p.ammo = min(p.type.ammo, p.ammo + p.type.ammo * RESTOCK_RATE * dt)
                     p.missiles = min(p.type.missiles, p.missiles + p.type.missiles * RESTOCK_RATE * dt)
                     p.slugs = min(p.type.slugs, p.slugs + p.type.slugs * RESTOCK_RATE * dt)
-                    p.wheel = 0.0          # the ground takes up the stored spin
+                    p.wheel = 0.0
                     if p.kind == "tank":
                         p.fuel = min(p.type.fuel, p.fuel + REFUEL_RATE * dt)
             body = self.nearest_body(craft.pos)

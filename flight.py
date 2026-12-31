@@ -64,6 +64,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
         ("F2, F3 / F4", "sound options, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
+HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive"}      # only shown to ships that have one
 
 
 def make_stars():
@@ -1719,6 +1720,11 @@ class Flight:
         pygame.draw.rect(surf, (40, 46, 62), (90, y + 1, 150, 12))
         pygame.draw.rect(surf, color, (90, y + 1, int(150 * max(0, min(1, value))), 12))
 
+    def help_lines(self):
+        craft = self.world.player
+        kinds = {p.kind for p in craft.parts} if craft else set()
+        return [(k, what) for k, what in HELP if (craft and craft.angel if k == "Archangel" else HELP_FOR.get(k) in kinds | {None})]
+
     def draw_mission(self, surf, run):
         """The current goal at top right, an arrow towards it, and the mothership's hull."""
         w, h = self.size
@@ -1889,14 +1895,11 @@ class Flight:
                     pygame.draw.line(surf, WARN, (box.left, box.bottom), (box.right, box.bottom))
                 x = box.right + 16
             y += 20 if weapon_keys else 0
-            if craft.landed and np.hypot(*craft.vel) < 1:
-                text(surf, "Landed: refuelling, charging, restocking, repairing", (16, y), WARN)
-                y += 20
-            elif self.world.at_base():
-                text(surf, "Docked: refuelling, charging, restocking, repairing", (16, y), WARN)
+            if self.world.at_base():
+                text(surf, "At the hangar: refuelling, charging, restocking, repairing", (16, y), WARN)
                 y += 20
             if self.at_hangar:
-                text(surf, "At the hangar: press Esc to change your ship", (w / 2, h - 96), WARN, 24, "midbottom")
+                text(surf, "Press Esc to change your ship", (w / 2, h - 96), WARN, 24, "midbottom")
             if b.hole:
                 text(surf, f"Horizon radius {b.radius:.1f}", (16, y + 2), INK)
                 rate = self.world.clock_at(craft.pos)
@@ -1925,7 +1928,7 @@ class Flight:
         if self.help:
             rows = [(key.upper(), controls.ACTIONS[name][0]) for name, key in self.controls.keys.items()]
             rows = [(" ".join(k for k, _ in rows[:6]), "forward, back, slide left, slide right, turn left, turn right"),
-                    ("Arrows", "forward, back and turn")] + rows[6:] + HELP
+                    ("Arrows", "forward, back and turn")] + rows[6:] + self.help_lines()
             box = pygame.Rect(0, 0, 640, 60 + 28 * len(rows))
             box.center = w // 2, h // 2
             pygame.draw.rect(surf, (22, 26, 38), box, border_radius=8)

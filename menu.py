@@ -263,10 +263,12 @@ class LevelMenu:
         y = TOP - self.scroll
         free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free])]
         campaign = [(f"{c.name}: {c.place}", c.missions) for c in missions.CHAPTERS]
+        if progress:                                 # what is still to come stays a surprise
+            campaign = [(title, seen) for title, items in campaign if (seen := [m for m in items if m.key in done or progress.open(m)])]
         for title, items in free + campaign:
             end = text(surf, title, (left, y + 6), INK, 26).right
             if items[0] in missions.MISSIONS:
-                text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (end + 14, y + 10), DIM)
+                text(surf, f"{sum(m.key in done for m in items)}{'' if progress and not progress.finished else f' of {len(items)}'} done", (end + 14, y + 10), DIM)
             y += 34
             for i, item in enumerate(items):
                 x, top = left + i % columns * (CARD[0] + GAP), y + i // columns * (CARD[1] + GAP)
@@ -286,7 +288,7 @@ class LevelMenu:
         self.buttons.add(surf, (left, bar, 220, 46), "Back to the hangar (Esc)", self.back)
         self.buttons.add(surf, (left + 230, bar, 110, 46), "Sound (F2)", lambda: self.speaker.set_options(True))
         self.buttons.add(surf, (w - left - 320, bar, 320, 46), "LAUNCH (Enter)", self.launch, True)
-        text(surf, f"{chosen},  flying {self.editor.design.name}", (left + 240, bar + 23), WARN, 22, "midleft")
+        text(surf, f"{chosen},  flying {self.editor.design.name}", (left + 356, bar + 23), WARN, 22, "midleft")
         if self.hidden:
             text(surf, "Scroll for more", (w - left, 30), DIM, 18, "topright")
 
@@ -311,7 +313,9 @@ class LevelMenu:
         if mission:
             if item.key in done:
                 text(surf, "done", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DONE, 20, "midtop")
-            if progress:
+            if progress and item.key not in done:
+                note = ""
+            elif progress:
                 gains = (career.LEFT_OUT,) if item is missions.MISSIONS[-1] else career.STEPS[item.key][0]
                 note = "New: " + career.named(gains) if gains else ""
             else:
@@ -321,6 +325,5 @@ class LevelMenu:
             veil = pygame.Surface(rect.size, pygame.SRCALPHA)
             veil.fill((12, 15, 24, 130))
             surf.blit(veil, rect)
-            text(surf, "locked", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DIM, 20, "midtop")
             return
         self.buttons.items.append((seen, lambda: self.editor.choose(start)))

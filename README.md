@@ -13,7 +13,7 @@ Or play it in the browser at https://connornm777.github.io/space-force/
 ## Career and sandbox
 
 In the **career** you start with a gun, a thruster, a tank and struts, and one mission. Each win opens the next
-mission and unlocks parts that help with it, so rebuild your ship in between. The hangar shows advice for the
+mission and unlocks parts that help with it, so rebuild your ship in between. Parts and missions you have not unlocked yet stay hidden. The hangar shows advice for the
 next mission, and **Launch** always flies that one. Win them all to get the droplet and to fly any mission again. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
 
 The **sandbox** has every part, every starter ship, every mission and the free flights. The two buttons at the top left
@@ -103,7 +103,7 @@ The compass at the bottom right shows which way each push key moves the ship. Th
 **Sound.** `F2` opens the sound options, with a slider each for everything, level music, boss music, effects and ambience. A flight waits while they are open.
 Each level of the campaign has a calm track of its own.
 The comet, the base on Anvil, the mothership, the saucers' mother ship, the queen and the last boss have their own music, which repeats until the fight is over.
-Land gently on a planet or moon to refuel, recharge, restock and repair.
+Only the hangar refuels, recharges, restocks and repairs a ship. Anywhere else a landing is just a rest.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
 module turns the ship with a small reaction wheel that spins up the opposite way, and gyroscopes add
@@ -168,8 +168,8 @@ they break off, and a hostile is beaten when its command module goes.
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
 **Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
-each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
-all of them in any order, and one more. Finished missions are kept in `saves/`.
+each other in the same world, a few seconds after each win. A mission is won and saved once a ship that still has an engine is back at the hangar; only the shotgun fight and the black holes end where they end. The goal is at top right, and an arrow points to it. The sandbox has
+all of them in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
 slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Esc` there to change the ship; **Launch** brings it

@@ -1,6 +1,7 @@
 """Missions: a starting point and a list of goals to reach one after the other.
 
-The campaign has five levels of a few missions each. The missions of a level follow each other in the same world."""
+The campaign has five levels of a few missions each. The missions of a level follow each other in the same world.
+Most are only won once the ship is back at a hangar, see HOME."""
 import math
 import random
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ class Mission:
     setup: object = None             # function of the world, to change the starting point
     update: object = None            # function of the world, called every step
     ships: list = field(default_factory=list)
+    home: bool = True                # whether the ship has to come back to a hangar at the end
 
 
 class Run:
@@ -44,6 +46,7 @@ class Run:
 
     def __init__(self, mission, world):
         self.mission, self.stage, self.wait = mission, 0, 0.0
+        self.goals = mission.goals + [HOME] * mission.home
         self.rested = 0.0            # seconds spent standing on the ground
         self.kills_before, self.broken_before = world.kills, world.broken      # the world may be older than the mission
         self.turned, self.bearing = 0.0, None      # how far round Home the ship has flown, see count_lap
@@ -54,24 +57,29 @@ class Run:
 
     @property
     def done(self):
+        return self.stage >= len(self.goals)
+
+    @property
+    def beaten(self):
+        """Everything is done, except perhaps for the way home."""
         return self.stage >= len(self.mission.goals)
 
     @property
     def goal(self):
-        return None if self.done else self.mission.goals[self.stage]
+        return None if self.done else self.goals[self.stage]
 
     def update(self, world, dt):
         self.wait -= dt
         craft = world.player
         resting = craft and craft.landed and math.hypot(*craft.vel) < 1
         self.rested = self.rested + dt if resting else 0.0
-        if self.mission.update:
+        if self.mission.update and not self.beaten:
             self.mission.update(world)
         if craft and not self.done and self.goal.reached(world):
             self.stage += 1
             world.noise("success" if self.done else "goal", craft.pos)
             if not self.done:
-                world.events.append("Goal reached")
+                world.events.append("Now bring your ship back to the hangar" if self.goal is HOME else "Goal reached")
 
 
 # ------------------------------------------------------------ building blocks
@@ -125,6 +133,20 @@ def broken(world):
 
 def to_base(world):
     return world.base.pos
+
+
+def works(craft):
+    """Whether this is still a ship, and not just what is left of one."""
+    return craft is not None and craft.command is not None and any(p.type.thrust or p.kind == "wheel" for p in craft.parts)
+
+
+def way_home(world):
+    if world.at_base() and not works(world.player):
+        return "Your ship has no engine left. Press Esc to rebuild it"
+    return "Return to the hangar to finish the mission"
+
+
+HOME = Goal(way_home, lambda w: w.at_base() and works(w.player), to_base)
 
 
 # ------------------------------------------------------------ the missions
@@ -441,17 +463,16 @@ class Chapter:
 CHAPTERS = [
     Chapter("Level 1", "Home", [
         Mission("rocks", "Clear the sky", "Too many asteroids circle Home. Take off from the hangar and break up twenty of them. "
-                "Land for more fuel and ammo.", "pad",
+                "Land at the hangar for more fuel and ammo, and when you are done.", "pad",
                 [Goal(lambda w: f"Break asteroids: {min(broken(w), ROCKS)} of {ROCKS}", lambda w: broken(w) >= ROCKS, nearest_rock)],
                 None, scatter_rocks, ships=["scout"]),
-        Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land again. Speed along the ground is what keeps "
+        Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land at the hangar again. Speed along the ground is what keeps "
                 "you up.", "pad",
                 [land("Home", "Land on Home", to_base),
-                 Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP),
-                 land("Home", "Land on Home again", to_base)], sweep_rocks, count_lap, ships=["scout"]),
-        Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back home. The dashed line shows where "
+                 Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP)], sweep_rocks, count_lap, ships=["scout"]),
+        Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back to the hangar. The dashed line shows where "
                 "you are heading, and the map helps.", "pad",
-                [land("Pebble", "Land on Pebble"), land("Home", "Land back on Home", to_base)], ships=["scout", "two-stage"]),
+                [land("Pebble", "Land on Pebble")], ships=["scout", "two-stage"]),
         Mission("comet", "Deep impact", "A comet is falling towards Home. Fly out to meet it before it gets here. Push it aside with "
                 "your ship or your weapons, or break it into pieces small enough to burn up.", "pad",
                 [Goal(comet_state, lambda w: w.peril.averted, first_piece)], bring_comet, ships=["corsair", "longbow"]),
@@ -459,7 +480,8 @@ CHAPTERS = [
     Chapter("Level 2", "Rust and Anvil", [
         Mission("crossing", "The long way to Rust", "Leave Home behind and fly to Rust, another planet. Get up to speed, coast across, and turn "
                 "round to brake before you get there. There is a hangar on Rust too.", "fort",
-                [land("Rust", "Land on Rust", lambda w: w.pads[1].pos)], leave_home, ships=["scout", "two-stage"]),
+                [Goal(lambda w: "Land at the hangar on Rust", lambda w: w.base is w.pads[1] and HOME.reached(w), lambda w: w.pads[1].pos)],
+                leave_home, ships=["scout", "two-stage"], home=False),
         Mission("rust", "Battle of Rust", "Hostile ships are circling Rust. Take off and destroy all five. The hangar here fixes and "
                 "refills your ship.", "fort",
                 [shoot_down("Hostile ships", 5)], None, send("raider", (1, 2, 2), 5.0), ships=["corsair"]),
@@ -476,7 +498,7 @@ CHAPTERS = [
         Mission("shotgun", "Get off my lawn", "Strange lights over a farm on Roswell. You are on foot with a shotgun: A and D walk, W jumps, "
                 "and the mouse aims and shoots. Jump over their phaser bolts, then walk to the hangar and get a ship.", "homestead",
                 [Goal(raid_state, lambda w: w.raid.shot >= w.raid.total, nearest_gray),
-                 Goal(lambda w: "Walk into the hangar", lambda w: w.player.at_door(w.base), lambda w: w.base.pos + 25 * perp(w.base.up))], ships=["any, you leave it behind"]),
+                 Goal(lambda w: "Walk into the hangar", lambda w: w.player.at_door(w.base), lambda w: w.base.pos + 25 * perp(w.base.up))], ships=["any, you leave it behind"], home=False),
         Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the farms. Protect them: shoot the saucers down, "
                 "by car or from the air. Whoever is on board floats back to safety.", "roswell",
                 [Goal(farm_state, lambda w: kills(w) >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy", "corsair"]),
@@ -510,23 +532,23 @@ CHAPTERS = [
                 [Goal(lambda w: f"Fly between the black holes ({middle(w):.0f} from the middle)", lambda w: w.threaded > w.mission.threads,
                       lambda w: np.zeros(2)),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
-                ships=["scout", "two-stage"]),
+                ships=["scout", "two-stage"], home=False),
         Mission("feed", "Feeding time", "Throw asteroids into the two holes. Every one brings them closer together, until they fall into each "
                 "other. A tractor beam or harpoon can throw, or just push. Aim near a hole and it does the rest. Then keep your distance.", "twins",
-                [Goal(feed_state, lambda w: w.merged and w.ripple > 2, hole_place)], lambda w: w.feed_them(), ships=["whaler"]),
+                [Goal(feed_state, lambda w: w.merged and w.ripple > 2, hole_place)], lambda w: w.feed_them(), ships=["whaler"], home=False),
         Mission("flyby", "Close pass", "The two holes have become one. Swing past it, close enough to feel it, and come back out. Your clock runs slow "
                 "down there. It is only a black hole. Nothing lives in those.", "kraken",
                 [Goal(lambda w: f"Get within {CLOSE:.0f} of a black hole's centre ({nearest_hole(w)[0]:.0f} now)",
                       lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
-                lambda w: w.sleep(), ships=["scout", "two-stage"]),
+                lambda w: w.sleep(), ships=["scout", "two-stage"], home=False),
         Mission("kraken", "The hungry dark", "Somebody has moved into the black hole, and it has opened an eye. Shots go through its arms until "
                 "you hit that eye, and it only opens when you come close. Then cut off all six.", "kraken",
                 [Goal(arm_state, lambda w: w.kraken and w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
                  Goal(thrown, lambda w: w.kraken.phase in ("man", "judged", "dead")),
                  Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
-                awaken, ships=["corsair", "longbow"]),
+                awaken, ships=["corsair", "longbow"], home=False),
     ]),
 ]
 MISSIONS = [m for chapter in CHAPTERS for m in chapter.missions]

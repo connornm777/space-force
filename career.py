@@ -21,7 +21,7 @@ STEPS = {
     "crossing": (("separator",), "It is a long way, so bring tanks, and shock absorbers for the landing. You need half of your push to stop again."),
     "rust": (("rail", "slugs"), "Missiles chase ships that dodge your guns. Mount a launcher, and armor where you get hit."),
     "siege": (("field",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
-              "and landing refills it."),
+              "and the hangar refills it."),
     "mothership": (("tractor", "wheel"), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
     "shotgun": ((), "You are on foot for this one, and your ship stays in the hangar. Walk in afterwards and build a car for the next mission."),
     "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with."),
@@ -124,11 +124,6 @@ class Career:
         """The first ship, and those the pilot saved that need nothing locked."""
         mine = [name for name in Design.saved() if not self.missing(Design.load(name))]
         return sorted({FIRST_SHIP, *mine} | ({LEFT_OUT} if self.finished else set()))
-
-
-def unlocked_by(kind):
-    """The mission whose win unlocks a part."""
-    return next(m for m in missions.MISSIONS if kind in STEPS[m.key][0])
 
 
 def news(kinds):
