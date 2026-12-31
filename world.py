@@ -87,11 +87,10 @@ def make_bodies(start):
     b = lambda name, x, y, *rest, **kw: Body(name, np.array([x, y], float), *rest, **kw)
     bodies = [
         b("Sun", 0, 0, 2500, 15, math.inf, (255, 215, 120), deadly=True, belt=(18600, 20000)),
-        b("Home", 26000, 0, 600, 6, 6000, (70, 130, 190), belt=(1300, 1600), air=1.0),
+        b("Home", 26000, 0, 600, 6, 4000, (70, 130, 190), belt=(1300, 1600), air=1.0),
         b("Pebble", 28600, 1500, 180, 2, 700, (150, 150, 155)),
-        b("Rust", -9000, 14000, 450, 4, 4000, (190, 95, 60)),
-        b("Goliath", -22000, -24000, 1600, 10, 12000, (200, 165, 120), belt=(3000, 3700)),
-        b("Maw", 38000, 30000, 120, 2100, 10000, (0, 0, 0), deadly=True, hole=True),
+        b("Rust", 31400, -1200, 450, 4, 2200, (190, 95, 60)),
+        b("Anvil", 36600, -1200, 500, 4, 3500, (140, 105, 95)),
     ]
     return sorted(bodies, key=lambda body: body.reach)
 
@@ -182,6 +181,7 @@ class World:
         self.fort = None           # a base on the ground, see fort.py
         self.noises = []       # (sound, place, loudness) since the screen last played them
         self.radar, self.spawn_wait = Radar(), 0.0
+        self.pads = []             # the hangars, if there are several. The nearest one is the base
         craft = Craft(parts, (0, 0))
         self.player, self.crafts = craft, [craft]
         self.arrange(craft, start)
@@ -191,7 +191,8 @@ class World:
         """Set up the planets and put the player's ship in place."""
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
-        self.base = Pad(self.home) if self.home else None
+        self.pads = [Pad(b) for name in ("Home", "Rust") for b in self.bodies if b.name == name]
+        self.base = self.pads[0] if self.pads else None
         if start == "pad":
             self.base.place(craft)
         else:
@@ -419,6 +420,8 @@ class World:
     def step(self):
         dt = DT
         self.time += dt
+        if len(self.pads) > 1 and self.player:
+            self.base = min(self.pads, key=lambda pad: self.away(pad.pos))
         hostiles.update(self, dt)
         if self.boss:
             self.boss.update(self, dt)
