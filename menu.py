@@ -263,10 +263,9 @@ class LevelMenu:
         y = TOP - self.scroll
         free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free])]
         campaign = [(f"{c.name}: {c.place}", c.missions) for c in missions.CHAPTERS]
-        extra = [] if progress else [("More missions", missions.EXTRA)]
-        for title, items in free + campaign + extra:
+        for title, items in free + campaign:
             end = text(surf, title, (left, y + 6), INK, 26).right
-            if items[0] in missions.MISSIONS + missions.EXTRA:
+            if items[0] in missions.MISSIONS:
                 text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (end + 14, y + 10), DIM)
             y += 34
             for i, item in enumerate(items):

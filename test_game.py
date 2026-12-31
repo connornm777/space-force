@@ -42,6 +42,7 @@ import ui
 import saucers
 import sound
 import tractor
+import twins
 import droplet
 import ending
 import warp
@@ -726,7 +727,7 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- missions
 
 def find_mission(key):
-    return next(m for m in missions.MISSIONS + missions.EXTRA if m.key == key)
+    return next(m for m in missions.MISSIONS if m.key == key)
 
 
 def mission(key, ship="scout", place=None):
@@ -865,15 +866,38 @@ def test_the_last_boss_takes_the_place_of_the_two_holes(monkeypatch):
     parts, w = list(f.world.player.parts), f.world
     win(f)
     f.go_on()
-    assert f.world is not w and f.world.kraken is None and f.world.player.parts == parts and f.flash == 1
+    assert f.world is not w and f.world.kraken is None and f.world.player is w.player and f.flash == 0        # nobody notices
+    assert f.world.player.parts == parts and f.world.asteroids == w.asteroids and f.world.base.pos == pytest.approx(w.base.pos)
     f.draw(screen)
     quiet = f.world
     f.update(DT)
     win(f)
     f.go_on()                                                   # the same hole, and now it wakes up
-    assert f.world is quiet and f.world.kraken and not f.world.kraken.regrows
-    f.update(DT)
-    f.draw(screen)
+    assert f.world is quiet and f.scene is quiet.arrival and not quiet.kraken
+    for n in range(60 * 14):
+        f.update(DT)
+        if n % 40 == 0:
+            f.draw(screen)
+    assert quiet.kraken and not quiet.kraken.regrows and quiet.player and f.scene is None and not f.pan.any()
+
+
+def test_a_black_ship_wakes_the_hole_and_can_be_skipped():
+    w = mission("kraken")
+    for _ in range(60 * 2):
+        w.step()
+    assert w.kraken is None and w.arrival.words and not w.mission.done
+    w.arrival.skip(w)
+    w.step()
+    assert w.kraken and w.arrival.inside and w.player
+
+
+def test_the_merged_hole_settles_to_the_size_of_the_next_one():
+    w = mission("feed", "whaler")
+    w.populate = lambda: None
+    w.plunge, w.apart = 0.1, 1.0
+    w.bodies[0].feed(twins.MEAL)
+    run(w, twins.SETTLE + 1)
+    assert w.merged and w.bodies[0].radius == pytest.approx(kraken.HORIZON) and w.bodies[0].surface_gravity == pytest.approx(kraken.SURFACE_GRAVITY)
 
 
 def test_a_ship_changed_in_the_hangar_comes_out_into_the_same_world(monkeypatch):
@@ -921,22 +945,6 @@ def test_station_holds_a_ship_and_fills_it_up():
     w.player.vel = w.player.vel + (0, 20.0)
     run(w, 5)
     assert not w.at_base()
-
-
-def test_black_hole_dive_can_be_done():
-    """Slow down to dive, then burn forwards on the way out, with no more speed than the scout's fuel gives."""
-    w = World(Design.load("scout").flight_parts(), find_mission("hole"))
-    w.asteroids, w.populate = [], lambda: None           # a random rock in the way would say nothing about the dive
-    w.player.vel = w.player.vel * 0.8
-    burnt = 0.0
-    for _ in range(int(90 / DT)):
-        w.step()
-        if w.mission.done:
-            break
-        if w.mission.stage == 1:
-            w.player.vel = w.player.vel * (1 + 14 * DT / np.hypot(*w.player.vel))
-            burnt += 14 * DT
-    assert w.mission.done and burnt < 200
 
 
 def test_battle_of_rust_sends_five_ships_once_the_player_is_up(monkeypatch):
@@ -1290,7 +1298,7 @@ def test_level_menu_chooses_and_launches(monkeypatch):
             break
         game.menu.scroll = min(game.menu.hidden, game.menu.scroll + 300)
         game.frame([], DT)
-    names = [level.key for level in levels.LEVELS if level.free] + [m.key for m in missions.MISSIONS + missions.EXTRA]
+    names = [level.key for level in levels.LEVELS if level.free] + [m.key for m in missions.MISSIONS]
     assert seen == set(names)
     press(pygame.K_ESCAPE)
     assert game.screen is game.editor
@@ -2903,10 +2911,17 @@ def test_comet_breaks_into_comets_and_then_into_harmless_rocks():
 
 def lair(name="corsair", pos=(0.0, 400.0)):
     w = mission("kraken", name)
-    w.asteroids = [a for a in w.asteroids if a.limb]
+    w.arrival, w.asteroids = None, []                  # see test_a_black_ship_wakes_the_hole
+    w.wake()
+    w.kraken.regrows = False
     w.player.pos = np.array(pos)
     w.player.vel = np.array([w.bodies[0].orbit_speed(np.hypot(*pos)), 0.0])
     return w
+
+
+def cut(w, arm):
+    w.kraken.weak, w.kraken.spare, arm.health = 5.0, 9.0, 1.0
+    w.wear_down(arm.joints[3], 2.0, np.zeros(2))
 
 
 def test_arms_grab_the_ship_and_drag_it_in():
@@ -2942,8 +2957,38 @@ def grabbed():
 
 def test_a_hurt_arm_lets_go():
     w, arm = grabbed()
-    w.wear_down(arm.joints[5], kraken.FLINCH + 1, np.zeros(2))
+    w.kraken.weak = 5.0
+    w.kraken.arms[1].hurt = kraken.FLINCH
+    w.wear_down(arm.joints[5], 1.0, np.zeros(2))
     assert arm.alive and not w.kraken.holding(w.player)
+
+
+def test_arms_can_only_be_hurt_after_the_open_eye_was_hit():
+    w = lair(pos=(0.0, 900.0))
+    k, arm = w.kraken, w.kraken.arms[0]
+    run(w, 2)
+    assert k.pupil not in w.asteroids                        # too far away, it does not even look
+    w.wear_down(arm.joints[3], 5000.0, np.zeros(2))
+    assert arm.alive and arm.health == kraken.HEALTH
+    for _ in range(120):
+        w.player.pos, w.player.vel = np.array([0.0, kraken.EYE_OPENS - 20]), np.zeros(2)
+        w.step()
+    assert k.pupil in w.asteroids and not k.weak and not any(j in w.asteroids for j in arm.joints)
+    w.player.aim = k.hole.pos.copy()
+    i = next(i for i, p in enumerate(w.player.parts) if p.kind == "laser")
+    for a in k.arms:                                         # out of the way
+        for j in a.joints:
+            j.pos = np.array([0.0, -300.0])
+    for _ in range(60 * 5):
+        weapons.shine(w, w.player, i, DT)
+    assert k.weak and k.pupil not in w.asteroids and arm.joints[3] in w.asteroids
+    w.wear_down(arm.joints[3], 100.0, np.zeros(2))
+    assert arm.health == kraken.HEALTH - 100
+    w.player.pos = np.array([0.0, 1500.0])
+    run(w, kraken.WEAK + 1)
+    assert not any(j in w.asteroids for a in k.arms for j in a.joints)
+    w.wear_down(arm.joints[3], 100.0, np.zeros(2))
+    assert arm.health == kraken.HEALTH - 100
 
 
 def test_flying_out_of_reach_breaks_free():
@@ -2957,12 +3002,12 @@ def test_arms_grow_back_only_in_free_flight():
     w = lair(pos=(0.0, 1500.0))
     for arm in w.kraken.arms:
         assert not w.mission.done
-        w.wear_down(arm.joints[3], kraken.HEALTH + 1, np.zeros(2))
+        cut(w, arm)
     run(w, 1)
     assert w.kraken.phase == "swell" and w.mission.stage == 1 and not any(a.limb for a in w.asteroids)
     w = levels.make_world(Design.load("corsair").flight_parts(), "kraken")
     w.populate, w.hostile_wait = (lambda: None), math.inf
-    w.wear_down(w.kraken.arms[0].joints[3], kraken.HEALTH + 1, np.zeros(2))
+    cut(w, w.kraken.arms[0])
     assert not w.kraken.arms[0].alive
     run(w, kraken.REGROW + 1)
     assert w.kraken.arms[0].alive
@@ -2972,7 +3017,7 @@ def armless(gap):
     w = lair(pos=(0.0, gap))
     w.player.vel = np.zeros(2)
     for arm in w.kraken.arms:
-        w.wear_down(arm.joints[3], kraken.HEALTH + 1, np.zeros(2))
+        cut(w, arm)
     return w
 
 
@@ -3081,11 +3126,12 @@ def test_lightning_smites_ships_rocks_and_big_beasts(monkeypatch):
         f.update(DT)
     assert not w.bolts
     lair = levels.make_world(Design("Archangel").flight_parts(), "kraken")
-    arm = lair.kraken.arms[0]
+    arm, lair.kraken.weak = lair.kraken.arms[0], 5.0
+    lair.kraken.harden(lair, False)
     before = arm.health
     lair.player.pos = arm.joints[-1].pos + (0, 100.0)
     lightning.smite(lair, lair.player, arm.joints[-1].pos)
-    assert arm.health == before - lightning.POWER
+    assert arm.health == before - kraken.HIT_MOST
 
 
 def test_lightning_stops_at_the_ground():
@@ -3591,7 +3637,7 @@ def test_feeding_the_two_holes_makes_them_one():
     run(w, 12)
     assert w.merged and len(w.bodies) == 1 and w.mission.done
     hole = w.bodies[0]
-    assert hole.radius == pytest.approx(64 + (a.mass + w.MEAL) * HOLE_GROWTH)
+    assert hole.radius == pytest.approx(kraken.HORIZON)               # it has settled
     w.predict(w.player)
 
 
@@ -3616,7 +3662,7 @@ def test_levels_one_and_two_share_a_solar_system_and_the_others_have_a_star():
 
 def test_each_boss_has_its_theme_only_while_the_fight_lasts():
     for key, name in (("mothership", "mothership"), ("carrier", "saucers"), ("queen", "queen"), ("kraken", "dark"), ("rust", None), ("flyby", None)):
-        w = mission(key, "corsair")
+        w = lair() if key == "kraken" else mission(key, "corsair")
         assert music.theme(w) == name
         if key == "kraken":
             w.kraken.phase = "man"

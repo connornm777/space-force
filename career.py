@@ -36,7 +36,7 @@ STEPS = {
     "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
     "feed": ((), "Two or more tractor beams throw rocks hardest, and a harpoon can swing them. Bring batteries and solar panels, and strong engines."),
     "flyby": ((), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
-    "kraken": ((), "The end. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),
+    "kraken": ((), "The end. You have to go close and hit its eye before shots can hurt its arms. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),
 }
 
 

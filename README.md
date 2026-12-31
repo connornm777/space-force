@@ -182,9 +182,10 @@ Small rocks that come in fast burn up. The dashed path takes the air into accoun
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
 air, but each big piece is a new danger.
 
-**The hungry dark.** Something lives in this black hole. Its six arms go up to 520 from the hole for rocks and ships, hold on and pull
-them in, and now and then one lunges further. An arm that is hurt comes after you, and one that holds you lets go when it is hurt
-enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
+**The hungry dark.** After the close pass a ship of black magic flies into the hole, and the hole opens an eye. Its six arms go up to 520
+from the hole for rocks and ships, hold on and pull them in, and now and then one lunges further. They are only darkness, and shots go right
+through them. Come within 540 and the eye opens: hit it until it shuts, and every arm lets go and can be hurt for 16 seconds. Then they are
+darkness again, so go back for the eye. An arm that is hurt comes after you. You can also pull away with strong engines. In free flight they grow back.
 Once all six are off, the hole swells to 16 times its size within 13 seconds, so get away at once. Then it throws eleven small black
 holes at you, one after the other, and shrinks with each. They cannot be shot, only dodged. It waits if you go too far away. When it has
 nothing left it evaporates, and what it was becomes clear.
@@ -217,7 +218,7 @@ four of them win the mission. Some settle on its skin, and with three or more th
 armed rail guns. Its eyes go out one by one as it weakens. It can also be flown freely.
 
 **Black holes.** Fly between the two holes, then feed them asteroids: each one that falls in brings them closer, until they merge into one.
-Next comes a close pass around that hole, and then it opens an eye.
+Next comes a close pass around that hole, and then somebody moves in. All four missions are one flight, without going back to the base.
 
 **Gold rush.** Golden asteroids circle Sahra, the insects' planet, and they are what the war is about. Catch them with a harpoon or
 tractor beam and drop them in either of the two bins on Oasis, next to the hangar. A whole one holds 100 tons and 300 are needed. They are heavy and hard
@@ -276,6 +277,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `warp.py` | The warp drive |
 | `air.py` | Atmospheres: drag and shooting stars |
 | `base.py`, `comet.py` | The hangar out in the world, and the comet |
+| `arrival.py` | The scene in which the pirate's ship flies into the black hole |
 | `kraken.py` | What lives in the black hole |
 | `bug.py`, `spiders.py`, `queen.py` | Ant lions, spiders and their eggs, and the insect queen |
 | `onfoot.py`, `mining.py` | The mission on foot, and the gold |
