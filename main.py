@@ -51,7 +51,7 @@ class Game:
         self.screen = Flight(factory, start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None)
 
     def land(self):
-        """Back to the hangar. A finished mission makes way for the next one."""
+        """Back to the hangar. A finished mission makes way for the next one, and a flight at the hangar waits there."""
         flight, career = self.screen, self.editor.career
         self.screen = self.editor
         if flight.start == TEST:
@@ -83,7 +83,7 @@ class Game:
             self.sounds.update(dt, getattr(self.screen, "theme", None))
         else:
             self.screen.update(dt)
-        if self.aiming != (isinstance(self.screen, Flight) and not self.speaker.options):
+        if self.aiming != (isinstance(self.screen, Flight) and not self.screen.paused and not self.speaker.options):
             self.aiming = not self.aiming
             try:
                 pygame.mouse.set_cursor(self.pointers[self.aiming])

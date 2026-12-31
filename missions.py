@@ -27,6 +27,9 @@ class Goal:
     reached: object                  # function of the world
     target: object = None            # function of the world: a place to point the pilot to, or None
 
+    def __deepcopy__(self, memo):        # never changes, so a copy of the world can share it
+        return self
+
 
 @dataclass(eq=False)
 class Mission:
@@ -40,6 +43,9 @@ class Mission:
     ships: list = field(default_factory=list)
     home: bool = True                # whether the ship has to come back to a hangar at the end
     undone: object = None            # function of the world: whether what was reached no longer holds, so that it has to be done again
+
+    def __deepcopy__(self, memo):        # never changes, so a copy of the world can share it
+        return self
 
 
 class Run:
@@ -150,7 +156,7 @@ def works(craft):
 
 def way_home(world):
     if world.at_base() and not works(world.player):
-        return "Your ship has no engine left. Press Esc to rebuild it"
+        return "Your ship has no engine left. Press Space to rebuild it"
     return "Return to the hangar to finish the mission"
 
 

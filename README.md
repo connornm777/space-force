@@ -98,7 +98,7 @@ selects it, and the mouse then fires that group. The groups are listed at top le
 The mouse wheel zooms, out to about 1,000 from your ship.  
 The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows a big arrow towards the original up. The map never turns.  
 `Tab` map (drag to look around, wheel to zoom),
-`F5` restart, `Esc` hangar, `F1` help, `F2` sound options, `F3`/`F4` volume.
+`F5` restart, `Esc` pause menu, `Space` into the hangar once you have landed there, `F1` help, `F2` sound options, `F3`/`F4` volume.
 
 **Sound.** `F2` opens the sound options, with a slider each for everything, level music, boss music, effects and ambience. A flight waits while they are open.
 Each level of the campaign has a calm track of its own.
@@ -172,8 +172,11 @@ each other in the same world, a few seconds after each win. A mission is won and
 all of them in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
-slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Esc` there to change the ship; **Launch** brings it
-back out and the flight goes on where it was. Pressing `Esc` anywhere else ends the flight, and `F5` starts the current mission again.
+slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Space` there to go in and change the ship; **Launch** brings it
+back out and the flight goes on where it was.
+
+**Saving.** Every landing at the hangar saves the flight, except while the comet is still coming. `Esc` pauses with a menu. Giving up from there, or losing the ship,
+puts everything back to how it was at the last landing. `F5` starts the current mission again.
 
 **Atmosphere.** Home and, more thinly, Roswell have air up to 150 above the ground, thickest at the bottom. It slows ships, shots, rocks
 and wreckage. Parts behind other parts are sheltered, so a narrow ship flies better. Nothing falls faster than about 45 near the ground for long.
