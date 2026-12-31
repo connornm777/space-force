@@ -1,5 +1,5 @@
 """The music: a calm track for each level of the campaign, and themes for the boss fights. The files are in music/, and each
-repeats without a seam for as long as it is wanted. tools/compose.py makes the tracks of the levels.
+repeats without a seam for as long as it is wanted. tools/compose.py makes those of the levels and the comet.
 
 Unlike the effects they are streamed from their files, one at a time. In the browser a file is only downloaded when
 its level or fight begins, see `fetch`; what is playing goes on until it is there."""
@@ -14,7 +14,7 @@ FOLDER = Path(__file__).parent / "music"
 THEMES = {"base": "5-boss-rail-gun-base", "mothership": "6-boss-mothership", "saucers": "7-boss-flying-saucers",
           "dark": "8-boss-black-hole-monster", "queen": "9-bug-planet",
           "home": "10-level-home", "rust": "11-level-rust-and-anvil", "roswell": "12-level-roswell", "hive": "13-level-the-hive",
-          "holes": "14-level-black-holes"}
+          "holes": "14-level-black-holes", "comet": "15-boss-comet"}
 LEVELS = {"pad": "home", "orbit": "home", "fort": "rust", "roswell": "roswell", "homestead": "roswell", "hive": "hive", "whale": "hive",
           "twins": "holes", "kraken": "holes", "hole": "holes"}      # the track for each map, see levels.py
 CALM = set(LEVELS.values())        # the others are boss themes
@@ -39,6 +39,8 @@ def fight(world, now):
         return "queen"
     if world.boss and world.boss.craft(world):
         return "saucers" if isinstance(world.boss, Carrier) else "mothership"
+    if run and run.mission.key == "comet" and not run.done and not world.peril.struck:
+        return "comet"
     if run and run.mission.key == "siege" and world.fort.buildings:
         if world.player is None:
             return now if now == "base" else None

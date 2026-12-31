@@ -102,7 +102,7 @@ The compass at the bottom right shows which way each push key moves the ship. Th
 
 **Sound.** `F2` opens the sound options, with a slider each for everything, level music, boss music, effects and ambience. A flight waits while they are open.
 Each level of the campaign has a calm track of its own.
-The base on Anvil, the mothership, the saucers' mother ship, the queen and the last boss have their own music, which repeats until the fight is over.
+The comet, the base on Anvil, the mothership, the saucers' mother ship, the queen and the last boss have their own music, which repeats until the fight is over.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
@@ -291,7 +291,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `harpoon.py`, `tractor.py` | The harpoon and its chain, and the tractor beam |
 | `rail.py` | The rail gun and what its slugs do |
 | `music.py`, `music/`, `soundmenu.py` | The music, its files, and the sound options |
-| `tools/compose.py` | Makes the music of the levels. Only needed to change it |
+| `tools/compose.py` | Makes the music of the levels and the comet. Only needed to change it |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
