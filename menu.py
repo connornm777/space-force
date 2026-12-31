@@ -14,7 +14,7 @@ TOP, BOTTOM = 66, 70                  # height of the bars above and below the c
 DONE = (110, 225, 140)
 # Missions that show something else than the place they start from.
 PICTURES = {"rocks": "orbit", "lap": "lap", "trip": "trip", "comet": "comet", "rust": "rust", "mothership": "mothership",
-            "saucers": "saucers", "farm": "farm", "carrier": "carrier", "whale": "whale", "bug": "bug"}
+            "saucers": "saucers", "farm": "farm", "carrier": "carrier", "whale": "whale", "spiders": "spiders", "queen": "queen"}
 
 
 def picture(key):
@@ -106,7 +106,36 @@ def picture(key):
         pygame.draw.ellipse(s, (60, 18, 12), (62, 72, 52, 32))
         disc(88, 88, 13, (225, 60, 40))
         pygame.draw.ellipse(s, (0, 0, 0), (84, 76, 8, 24))
-    elif key == "bug":
+    elif key == "spiders":
+        for x, y, r in ((44, 132, 34), (146, 40, 24), (150, 150, 14)):
+            disc(x, y, r, (130, 125, 115))
+        for x, y, k in ((66, 92, 13), (112, 70, 18)):
+            for d in (-1, 1):
+                for n in range(4):
+                    pygame.draw.lines(s, (150, 80, 150), False, [(x, y), (x + d * k * (0.8 + 0.4 * n), y - 1.3 * k + n * 4), (x + d * k * (1 + 0.6 * n), y + k)], 2)
+            disc(x, y - 4, 0.75 * k, (96, 44, 104))
+            disc(x, y + 0.5 * k, 0.5 * k, (130, 64, 128))
+            for n in (-1, 1):
+                disc(x + 3 * n, y + 0.6 * k, 2, (255, 70, 60))
+    elif key == "queen":
+        disc(88, 300, 180, (214, 170, 105))
+        for x in (84, 104, 124):
+            pygame.draw.lines(s, (120, 66, 44), False, [(x, 100), (x + 16, 78), (x + 24, 126)], 4)
+        for x, y, r in ((24, 104, 15), (44, 96, 22), (70, 94, 22), (96, 98, 16), (116, 98, 13), (134, 92, 11)):
+            disc(x, y, r, (214, 150, 96))
+        for x, y in ((40, 100), (52, 92), (66, 102), (78, 94)):
+            disc(x, y, 4, (240, 214, 150))
+        for x, y, w in ((24, 84, 26), (44, 72, 34), (70, 70, 34), (96, 80, 28), (116, 84, 22)):
+            pygame.draw.ellipse(s, (92, 52, 84), (x - w // 2, y, w, 18))
+            pygame.draw.arc(s, (190, 120, 170), (x - w // 2, y, w, 18), 0, math.pi, 2)
+        for n in range(4):
+            pygame.draw.line(s, (190, 120, 170), (134, 86), (124 + 9 * n, 64), 3)
+        disc(139, 90, 3, (255, 60, 50))
+        pygame.draw.lines(s, (190, 120, 170), False, [(142, 94), (154, 88), (160, 96)], 3)
+        for x, y in ((30, 34), (112, 26)):
+            disc(x, y, 8, (206, 214, 160))
+            disc(x, y, 4, (120, 96, 60))
+    elif key == "hive":
         disc(88, 210, 118, (214, 170, 105))
         pygame.draw.polygon(s, (112, 76, 44), [(38, 100), (138, 100), (88, 150)])
         for x, y, r in ((88, 112, 27), (88, 90, 26), (87, 70, 19), (85, 55, 11)):

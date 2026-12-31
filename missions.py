@@ -237,17 +237,32 @@ def whale_state(world):
 
 
 LANDING = math.pi / 2 - 1.05    # where on Roswell the mother ship comes down
-PREY = 4                       # flying saucers to feed to the whale
+SPIDERS, PREY = 8, 4           # spiders to kill in the first insect mission, and to feed to the whale
+
+
+def spider_state(world):
+    if world.player and world.bugs[0].far(world.player):
+        return "Fly to Sahra, the desert planet"
+    return f"Kill the spiders that hop between the rocks: {min(kills(world), SPIDERS)} of {SPIDERS}"
+
+
+def loose_spider(world):
+    """The nearest one that is not on the ship or the whale."""
+    found = [s.pos for s in world.swarm.spiders if s.part is None and not s.parasite] if world.player else []
+    return min(found, key=lambda p: math.hypot(*(p - world.player.pos)), default=None)
 
 
 def hunt_state(world):
-    if not world.whale.saddle:
+    whale, itch = world.whale, len(world.swarm.parasites)
+    if not whale.saddle:
         return "It is tame now. Harpoon it again to get back on"
-    return f"Steer it with the mouse and eat flying saucers: {min(world.whale.eaten, PREY)} of {PREY}"
+    if itch >= 3:
+        return f"{itch} spiders on the whale hurt too much for it to eat. Shoot them off"
+    return f"Steer it with the mouse and eat spiders: {min(whale.eaten, PREY)} of {PREY}"
 
 
 def whale_prey(world):
-    return nearest_enemy(world) if world.whale.saddle else world.whale.body[0].pos
+    return loose_spider(world) if world.whale.saddle else world.whale.body[0].pos
 
 
 def meet_mothership(world):
@@ -280,9 +295,9 @@ def bring_whale(world):
         world.bring_whale()
 
 
-def bring_bug(world):
-    if world.bug is None:
-        world.bring_bug()
+def bring_queen(world):
+    if world.queen is None:
+        world.bring_queen()
 
 
 def boss_place(world):
@@ -324,12 +339,13 @@ def thrown(world):
     return f"Dodge the black holes it throws: {k.left} to come"
 
 
-def bug_state(world):
-    if world.player and world.bug.far(world.player):
-        return "Fly to Sahra, the desert planet"
-    if world.bug.out:
-        return "Shoot its head"
-    return "It is coming up. Look for the dust" if world.bug.mood == "rumble" else "It is digging. Stay away from the ground"
+def queen_state(world):
+    craft, queen = world.player, world.queen
+    if craft and math.hypot(*(craft.pos - queen.body[2].pos)) > 850:
+        return "Fly to Sahra. The queen sits on the ground there"
+    if craft and queen.openness(craft.pos) < 0.5:
+        return "Her shell covers her from above. Go lower and shoot from the side, or land"
+    return "Shoot her"
 
 
 def nearest_arm(world):
@@ -388,16 +404,18 @@ CHAPTERS = [
                 [Goal(carrier_state, lambda w: w.boss.craft(w) is None, boss_place)],
                 meet_carrier, ships=["corsair", "longbow"]),
     ]),
-    Chapter("Level 4", "The desert", [
-        Mission("whale", "Whale rider", "Something enormous has come, and it eats ships. Harpoon it and ride it until "
-                "it gives in. Then steer it with the mouse and feed it saucers.", "desert",
+    Chapter("Level 4", "The hive", [
+        Mission("spiders", "Eight legs", "Spiders hop between the rocks around Sahra, latch on to ships and cut them to pieces. Kill eight. "
+                "Ant lions hurl boulders from the ground, so stay high.", "hive",
+                [Goal(spider_state, lambda w: kills(w) >= SPIDERS, lambda w: w.bodies[1].pos if w.player and w.bugs[0].far(w.player) else loose_spider(w))],
+                ships=["corsair", "longbow"]),
+        Mission("whale", "Whale rider", "Something enormous has come, and it eats ships. Harpoon it and ride it until it gives in. Then feed "
+                "it spiders, and shoot those that crawl on its skin.", "hive",
                 [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos),
                  Goal(hunt_state, lambda w: w.whale.eaten >= PREY or w.whale.dead, whale_prey)], bring_whale, ships=["whaler", "longbow"]),
-        Mission("bug", "Under the dunes", "A giant ant lion lives in Sahra, the desert planet, and hurls boulders from its pits. "
-                "Shoot its head, and stay away from the ground: its bite is deadly.", "desert",
-                [Goal(bug_state, lambda w: w.bug.dead,
-                      lambda w: w.bug.planet.pos if w.player and w.bug.far(w.player) else w.bug.head if w.bug.out else None)],
-                bring_bug, ships=["corsair", "longbow"]),
+        Mission("queen", "The queen", "The mother of them all sits on Sahra. Her eggs stick to ships and hatch there. Her shell stops shots "
+                "from above, so attack from the side, or land near her.", "hive",
+                [Goal(queen_state, lambda w: w.queen.dead, lambda w: w.queen.body[2].pos)], bring_queen, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 5", "Black holes", [
         Mission("flyby", "Close pass", "Two black holes circle each other. Swing past one of them, close enough to feel it, and come back "

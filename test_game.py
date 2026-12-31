@@ -27,6 +27,8 @@ import archangel
 import career
 import comet
 import bug
+import queen
+import spiders
 import kraken
 import missiles
 import missions
@@ -2651,7 +2653,9 @@ def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
     random.seed(2)
     np.random.seed(2)
     w = mission("whale", "scout", "whale")
-    run(w, 60)
+    w.asteroids = list(w.whale.body)             # and no spiders
+    w.swarm.crawlers = []
+    run(w, 120)
     assert w.player is None and any("swallowed" in e for e in w.events)
     run(w, 5)                                    # and swims on
 
@@ -2687,7 +2691,9 @@ def whale_ride(seconds, seed=1):
 def test_whale_can_be_harpooned_ridden_and_tamed():
     w = whale_ride(90)
     whale = w.whale
-    w.prey_wait = math.inf
+    for s in list(w.swarm.crawlers):
+        w.swarm.remove(w, s)
+    w.step = lambda step=w.step: (setattr(w.swarm, 'most', 0), step())
     assert w.mission.stage == 0 and whale.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
     goal = whale.body[0].pos + (0, 500.0)
     for _ in range(int(25 / DT)):                # it turns and swims to the mouse, with the ship on its back
@@ -2704,10 +2710,13 @@ def test_tame_whale_eats_the_ships_that_come():
     random.seed(1)
     np.random.seed(1)
     w = whale_ride(90)
+    w.populate = type(w).populate.__get__(w)     # the spiders need rocks
     for _ in range(int(120 / DT)):
         if w.mission.done or w.player is None:
             break
-        prey = missions.nearest_enemy(w)
+        for s in w.swarm.parasites if w.time % 5 < DT else ():      # somebody has to shoot them
+            w.wear_down(s, spiders.HEALTH, np.zeros(2))
+        prey = missions.loose_spider(w)
         w.hold(set(), None, w.whale.mouth + w.whale.way * 200 if prey is None else prey.copy(), None)
         w.step()
     assert w.mission.done and w.whale.eaten >= missions.PREY
@@ -3083,8 +3092,10 @@ def test_a_small_hole_kills_a_ship_that_does_not_dodge():
 # ---------------------------------------------------------------- the ant lion
 
 def dunes(gap, name="corsair"):
-    w = mission("bug", name, "bug")
-    w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + gap]), np.zeros(2)
+    """Over the ant lions of Sahra, on the side where the queen is not."""
+    w = mission("spiders", name)
+    w.swarm.most, w.over = 0, w.bodies[1].pos + (bug.RADIUS + gap) * w.bugs[0].up(w.bugs[0].holes[1])
+    w.player.pos, w.player.vel = w.over.copy(), np.zeros(2)
     return w
 
 
@@ -3092,11 +3103,11 @@ def test_ant_lion_comes_up_near_the_ship_and_flings_boulders():
     random.seed(4)
     w = dunes(450.0)
     for _ in range(60 * 12):
-        w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + 450.0]), np.zeros(2)
+        w.player.pos, w.player.vel = w.over.copy(), np.zeros(2)
         w.step()
         if any(not a.whale for a in w.asteroids):
             break
-    assert w.bug.out and w.bug.head[1] > 0
+    assert any(b.out for b in w.bugs)
     rock = next(a for a in w.asteroids if not a.whale)
     assert rock.vel @ (w.player.pos - rock.pos) > 0
 
@@ -3105,12 +3116,13 @@ def test_ant_lion_bites_ships_that_come_close():
     for gap, bitten in ((60.0, True), (400.0, False)):
         random.seed(5)
         w = dunes(gap)
-        w.bug.fling = lambda *a: None
+        for b in w.bugs:
+            b.fling = lambda *a: None
         parts = len(w.player.parts)
         for _ in range(60 * 15):
             if w.player is None:
                 break
-            w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + gap]), np.zeros(2)
+            w.player.pos, w.player.vel = w.over.copy(), np.zeros(2)
             w.step()
         left = len(w.player.parts) if w.player else 0
         assert (left < parts / 2) if bitten else left == parts
@@ -3118,16 +3130,109 @@ def test_ant_lion_bites_ships_that_come_close():
 
 def test_ant_lion_head_is_weakest_and_killing_it_wins():
     w = dunes(500.0)
-    b = w.bug
-    while not b.out:
+    b = w.bugs[0]
+    for _ in range(60 * 20):
+        w.player.pos, w.player.vel = w.over.copy(), np.zeros(2)
         w.step()
+        if b.out:
+            break
+    before = b.health
     w.wear_down(b.body[3], 100, np.zeros(2))
-    assert b.health == pytest.approx(bug.HEALTH - 100 * bug.SHELL)
     w.wear_down(b.body[0], 100, np.zeros(2))
-    assert b.health == pytest.approx(bug.HEALTH - 100 * bug.SHELL - 100)
+    assert before - b.health == pytest.approx(100 * bug.SHELL + 100)
     w.wear_down(b.body[0], bug.HEALTH, np.zeros(2))
+    assert b.dead and not w.bugs[1].dead
+
+
+# ---------------------------------------------------------------- spiders, and their queen
+
+def infested(ship="corsair"):
+    """A still ship in the hive with nothing around it, one spider on a rock next to it, and a way to make that leap."""
+    random.seed(3)
+    np.random.seed(3)
+    w = mission("spiders", ship)
+    w.swarm.most, w.bugs, w.asteroids = 0, [], []
+    w.player.pos, w.player.vel = np.array([-600.0, 300.0]), np.zeros(2)
+    rock = Asteroid(w.player.pos + (0, 90.0), (0, 0), 3.0)
+    w.gravity = lambda points: np.zeros((len(points), 2))
+    w.coast = lambda thing, dt: setattr(thing, "pos", thing.pos + thing.vel * dt) or dt
+    w.asteroids.append(rock)
+    return w, w.swarm.infest(w, rock, -math.pi / 2)
+
+
+def test_spider_leaps_at_the_ship_and_takes_it_apart():
+    w, s = infested()
+    n, s.wait = len(w.player.parts), 0.0
+    run(w, 3)
+    assert s.part in w.player.parts
+    run(w, 14)
+    assert w.player is None or len(w.player.parts) < n
+
+
+def test_spider_comes_off_a_spinning_ship_a_shield_and_when_shot():
+    for how in ("spin", "field", "shot"):
+        w, s = infested()
+        s.wait = 0.0
+        run(w, 3)
+        assert s.part is not None
+        if how == "spin":
+            w.player.spin = 4.0
+        elif how == "field":
+            for p in w.player.parts:
+                p.on = p.kind == "field"
+        else:
+            w.wear_down(s, spiders.HEALTH, np.zeros(2))
+        w.step()
+        w.step()
+        assert s.part is None if how != "shot" else s not in w.asteroids and w.kills == 1
+
+
+def test_eggs_stick_to_ships_and_rocks_and_hatch_there():
+    w, s = infested()
+    w.swarm.remove(w, s)
+    rock = w.asteroids[0]
+    for goal in (rock.pos, w.player.pos):
+        middle = w.player.pos + (0, 45.0)
+        way = (goal - middle) / np.hypot(*(goal - middle))
+        w.swarm.add(w, spiders.Egg(w.swarm, middle, 40 * way))
     run(w, 2)
-    assert b.dead and w.mission.done
+    a, b = w.swarm.crawlers
+    assert a.host is rock and b.part in w.player.parts and not w.swarm.spiders
+    run(w, 3.5)
+    assert len(w.swarm.spiders) == 2
+
+
+def court(gap=60.0, high=40.0):
+    """Next to the queen: so far along the ground from her, and this high."""
+    random.seed(5)
+    np.random.seed(5)
+    w = mission("queen", "corsair")
+    w.player.pos, w.player.vel = w.queen.at(gap, high), np.zeros(2)
+    return w
+
+
+def test_queen_is_only_hurt_from_the_side():
+    for gap, high, share in ((0.0, 300.0, queen.SHELL), (150.0, 30.0, 1.0)):
+        w = court(gap, high)
+        w.wear_down(w.queen.body[2], 100, np.zeros(2))
+        assert queen.HEALTH - w.queen.health == pytest.approx(100 * share)
+
+
+def test_queen_lays_eggs_throws_rocks_and_dies():
+    w = court(300.0, 200.0)
+    spot, eggs, rocks = w.player.pos.copy(), 0, 0
+    for _ in range(int(15 / DT)):
+        w.player.pos, w.player.vel, w.player.spin = spot.copy(), np.zeros(2), 0.0
+        w.step()
+        if w.player is None:
+            break
+        eggs += any(isinstance(c, spiders.Egg) for c in w.swarm.crawlers)
+        rocks += any(not a.whale for a in w.asteroids)
+    assert eggs and rocks
+    w = court(150.0, 30.0)
+    w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
+    w.step()
+    assert w.mission.done and not w.swarm.crawlers
 
 
 # ---------------------------------------------------------------- the career
@@ -3145,7 +3250,7 @@ def test_career_unlocks_every_part_exactly_once():
 @pytest.mark.parametrize("key, ship, spare", [
     ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("rust", "scout", ()),
     ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")), ("carrier", "corsair", ("ion", "plasma")),
-    ("whale", "whaler", ()), ("bug", "longbow", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
+    ("whale", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("queen", "corsair", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
     c = career.Career()
