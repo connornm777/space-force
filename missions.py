@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 import hostiles
+import kraken
 import parts
 from craft import perp
 from mothership import Mothership
@@ -187,6 +188,19 @@ def whale_state(world):
     return "Harpoon it and wind yourself in" if not whale.ridden else f"Stay on its back: {min(whale.ridden, 20):.0f} of 20 seconds"
 
 
+PREY = 4                       # enemy ships to feed to the whale
+
+
+def hunt_state(world):
+    if not world.whale.saddle:
+        return "It is tame now. Harpoon it again to get back on"
+    return f"Steer it with the mouse and eat enemy ships: {min(world.whale.eaten, PREY)} of {PREY}"
+
+
+def whale_prey(world):
+    return nearest_enemy(world) if world.whale.saddle else world.whale.body[0].pos
+
+
 def meet_mothership(world):
     orbit("Rust", 1500, 0.9)(world)
     world.boss = Mothership(world, body(world, "Rust"), 1500, 0.9 - 0.33)
@@ -215,6 +229,21 @@ def comet_state(world):
 
 def stay_cut(world):
     world.kraken.regrows = False
+
+
+def thrown(world):
+    k = world.kraken
+    if k.phase != "throw" or not k.left:
+        return "It is falling apart"
+    if world.player and k.gap(world.player) > kraken.THROW_AT:
+        return "It waits for you. Go back towards it"
+    return f"Dodge the black holes it throws: {k.left} to come"
+
+
+def bug_state(world):
+    if world.bug.out:
+        return "Shoot its head"
+    return "It is coming up. Look for the dust" if world.bug.mood == "rumble" else "It is digging. Stay away from the ground"
 
 
 def nearest_arm(world):
@@ -276,15 +305,23 @@ MISSIONS = [
             "down. Whoever is on board floats back to safety.", "farm",
             [Goal(farm_state, lambda w: w.kills >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy"]),
     Mission("whale", "Whale rider", "Something enormous is out there, and it eats ships. Get out of its way, harpoon it and ride it until "
-            "it gives in. Hardly anything can kill it.", "whale",
-            [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos)], ships=["whaler", "longbow"]),
-    Mission("kraken", "The hungry dark", "Something lives in this black hole. Cut off all six of its arms before they drag you in.", "kraken",
-            [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.cut >= 6, nearest_arm)], stay_cut,
-            ships=["corsair", "longbow"]),
+            "it gives in. Then steer it with the mouse and let it eat the ships that come for you.", "whale",
+            [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos),
+             Goal(hunt_state, lambda w: w.whale.eaten >= PREY or w.whale.dead, whale_prey)], ships=["whaler", "longbow"]),
+    Mission("bug", "Under the dunes", "A giant ant lion lives in this desert planet. It comes up from its pits and hurls boulders at you. Shoot it in the "
+            "head, and never get close to the ground: its bite is deadly.", "bug",
+            [Goal(bug_state, lambda w: w.bug.dead, lambda w: w.bug.head if w.bug.out else None)], ships=["corsair", "longbow"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],
             meet_mothership, ships=["corsair"]),
+    Mission("kraken", "The hungry dark", "Something lives in this black hole. Cut off all six of its arms before they drag you in. It will not "
+            "like that, so be ready to run.", "kraken",
+            [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.phase != "arms", nearest_arm),
+             Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
+             Goal(thrown, lambda w: w.kraken.phase in ("man", "dead")),
+             Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase == "dead", lambda w: w.kraken.eye.pos)],
+            stay_cut, ships=["corsair", "longbow"]),
 ]
 
 

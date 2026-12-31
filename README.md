@@ -163,8 +163,8 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are seventeen, from landing on
-Pebble to destroying the mothership, in any order. The goal is at top right, and an
+**Missions.** They are in the level menu. There are eighteen, from landing on
+Pebble to the thing in the black hole, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
 
 **Atmosphere.** Home and, more thinly, Roswell have air up to 150 above the ground, thickest at the bottom. It slows ships, shots, rocks
@@ -182,6 +182,9 @@ air, but each big piece is a new danger.
 **The hungry dark.** Something lives in this black hole. Its six arms go up to 520 from the hole for rocks and ships, hold on and pull
 them in, and now and then one lunges further. An arm that is hurt comes after you, and one that holds you lets go when it is hurt
 enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
+Once all six are off, the hole swells to 16 times its size within 13 seconds, so get away at once. Then it throws eleven small black
+holes at you, one after the other, and shrinks with each. They cannot be shot, only dodged. It waits if you go too far away. When it has
+nothing left it evaporates, and what it was becomes clear.
 
 **Two suns.** Two small solar systems, as a free flight and as the mission *Another sun*. The other sun is 50,000 from where you
 start: one warp jump, or several minutes on engines alone. Orphan, a dark planet halfway, is a place to land and recharge.
@@ -202,8 +205,13 @@ beams to throw rocks at you or drag you in. Shooting off the beam part stops tha
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
 in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too, but its blubber soaks up nearly
-everything. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
+everything. Once it is tame, enemy ships come for you. Steer it at them: it sucks in and swallows whatever is ahead of its mouth, and
+four of them win the mission. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
 armed rail guns. Its eyes go out one by one as it weakens. Both levels can also be flown freely.
+
+**Under the dunes.** A giant ant lion lives in the desert planet Sahra. Dust shows which of the eight pits it comes out of next. It
+hurls boulders at where you are going to be, then digs on. Its head is the weak spot, its body takes less than half of the damage, and
+enough of it makes it dive early. Closer than about 130 to the ground, or landed, it hunts you: its jaws crush everything between them.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
@@ -266,7 +274,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `voyage.py` | The two solar systems |
 | `air.py` | Atmospheres: drag and shooting stars |
 | `arena.py`, `comet.py` | The round level that wraps around, and the comet |
-| `kraken.py` | What lives in the black hole |
+| `kraken.py`, `bug.py` | What lives in the black hole, and in the desert |
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |

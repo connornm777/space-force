@@ -26,6 +26,8 @@ CHARGE_TIME, REST_TIME, WARNING = 13.0, 4.0, 2.5     # it opens its mouth for a 
 SWIM, CHARGE, GALLOP = 32.0, 55.0, 38.0      # speed from swimming alone while circling, charging and being ridden
 TURN, AIM_TURN = 0.45, 0.16          # how fast it turns; slower while charging, so that it can be dodged
 QUICKEN, SLOW = 30.0, 9.0            # how fast it speeds up, and loses the speed that its fins gave it
+RIDE, RIDE_TURN = 75.0, 0.9          # speed and turning once it obeys
+BITE_AT, DRAW = 190.0, 120.0         # a tame whale opens its mouth for enemies this close ahead, and sucks them in this hard
 TAME_TIME = 20.0                     # seconds on its back until it gives in
 WAKE = 0.7                           # how quickly a ship in tow is dragged along, so that it does not circle forever
 CUSHION, BRAKE_AT = 4.0, 25.0        # the same close to its skin, so that the landing is soft
@@ -72,7 +74,7 @@ class Whale:
         self.mood, self.wait, self.side = "circle", CIRCLE_TIME, 1
         self.health, self.jaw = HEALTH, 0.0          # how far its mouth is open, up to 1
         self.saddle = None                           # (hook, piece, angle around that piece) of a ship on its back
-        self.ridden = 0.0
+        self.ridden, self.eaten = 0.0, 0             # seconds on its back, and enemy ships it has swallowed
         self.fins, self.boost = [Fin(1), Fin(-1)], 0.0
         self.roar = 0.0                              # seconds left of the shaking that its call causes
 
@@ -139,7 +141,8 @@ class Whale:
             speed = GALLOP
             if self.tamed and craft.aim is not None:
                 way = craft.aim - head
-                speed = min(GALLOP, 0.8 * math.hypot(*way))
+                speed = min(RIDE, 0.8 * math.hypot(*way))
+                opening = self.inhale(world, dt)
             else:                                    # it tries to shake the ship off
                 a = self.heading + 0.9 * math.sin(world.time * 0.7)
                 way = np.array([math.cos(a), math.sin(a)])
@@ -178,7 +181,7 @@ class Whale:
     def swim(self, dt, heading, speed):
         off = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi
         if not self.dead:
-            turn = (AIM_TURN if self.lunging else TURN) * dt
+            turn = (AIM_TURN if self.lunging else RIDE_TURN if self.tamed and self.saddle else TURN) * dt
             self.heading += max(-turn, min(turn, off))
         self.speed += max(-SLOW * dt, min(QUICKEN * dt, speed - self.speed))
         gain = min(self.boost, 30 * dt)
@@ -273,6 +276,20 @@ class Whale:
 
     # ------------------------------------------------------------ eating
 
+    def inhale(self, world, dt):
+        """Draw in enemy ships in front of its mouth. Returns whether there are any."""
+        found = False
+        for c in world.crafts:
+            rel = self.mouth - c.pos
+            far = max(math.hypot(*rel), 1e-6)
+            if c is world.player or c.droplet or not c.command or far > BITE_AT or far > MOUTH and float(-rel @ self.way) < 0.4 * far:
+                continue
+            found = True
+            want = self.body[0].vel + rel / far * 70
+            change = want - c.vel
+            c.vel = c.vel + change * min(1.0, DRAW * dt / max(math.hypot(*change), 1e-6))
+        return found
+
     def eat(self, world):
         mouth, craft = self.mouth, world.player
         for a in list(world.asteroids):
@@ -289,6 +306,7 @@ class Whale:
                 world.player = None
                 world.events.append("It swallowed you whole")
             elif c.command:
+                self.eaten += 1
                 world.count_kill()
 
     # ------------------------------------------------------------ riding
