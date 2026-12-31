@@ -108,7 +108,7 @@ class Flight:
         self.held, self.trigger = set(), False
         self.shown_zoom = self.zoom = self.world.zoom
         self.pressed = 0.0                         # how long the button has been held, when flying the droplet or in warp
-        self.warping = False
+        self.warping, self.lid = False, 0.0
         self.dark = None           # see draw_dread
         self.via_radar = False                     # whether the button went down on the radar
         self.map_zoom = self.world.map_zoom
@@ -146,7 +146,7 @@ class Flight:
             self.trigger = False
             self.world.targeting = None
             rail.disarm(self.world.player)
-        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (self.over_radar() or not self.map):
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (self.over_radar() or not self.map or self.world.warp and self.world.player):
             self.via_radar = self.over_radar()
             if self.world.player and (self.world.player.droplet or self.world.warp):
                 self.set_pick_radius()
@@ -159,7 +159,7 @@ class Flight:
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
         elif e.type == pygame.MOUSEWHEEL and self.map:
-            least = 2.0 if self.world.curved else 0.004
+            least = 2.0 if self.world.curved else self.world.least_zoom
             self.map_zoom = max(least, min(max(3.0, 5 * least), self.map_zoom * 1.2 ** e.y))
         elif e.type == pygame.MOUSEWHEEL:
             self.zoom = max(self.widest(), min(CLOSEST, self.zoom * 1.15 ** e.y))
@@ -212,7 +212,12 @@ class Flight:
     def seek(self):
         """Send the droplet, or a ship in a warp bubble, to where the mouse is."""
         if self.world.warp:                        # to the place itself, not into what is there
-            self.world.course = droplet.Course(self.pointer())
+            place = self.pointer()
+            if self.map and not self.on_radar():   # but on the map a planet is a dot, so stop next to it
+                hit = min(self.world.bodies, key=lambda b: math.hypot(*(b.pos - place)) - b.radius)
+                if math.hypot(*(hit.pos - place)) < hit.radius + 12 / self.shown_zoom:
+                    place = warp.stop_short(self.world, hit, self.world.player.pos)
+            self.world.course = droplet.Course(place)
         else:
             droplet.seek(self.world, self.pointer())
 
@@ -230,7 +235,7 @@ class Flight:
             self.pressed += dt
             if stick - {None, "steady"} and not self.world.warp:             # flown by hand again
                 self.world.course = None
-            elif self.trigger and self.pressed > 0.25:        # the button is held: keep after the mouse
+            elif self.trigger and self.pressed > 0.25 and (self.via_radar or not self.map):        # the button is held: keep after the mouse
                 self.seek()
         self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
@@ -519,7 +524,7 @@ class Flight:
     def draw_hole(self, surf, b):
         x, y = self.px(b.pos)
         r = b.radius * self.shown_zoom
-        if self.visible(b.pos, b.radius * 2.1) and r < 6000:
+        if self.visible(b.pos, b.radius * 2.1) and r < 6000 and not self.world.kraken:       # see draw_kraken
             for k, color in ((1.14, (70, 34, 14)), (1.09, (150, 80, 30)), (1.04, (255, 205, 140))):
                 pygame.draw.circle(surf, color, (x, y), max(r * k, r + 1))
             pygame.draw.circle(surf, (0, 0, 0), (x, y), max(r, 2))
@@ -674,7 +679,7 @@ class Flight:
             along = (0.5 - (start + pace * self.world.time * 2) % 1) * reach
             off = math.copysign(math.hypot(off, 1.2 * r * math.exp(-(along / (3 * r + 1)) ** 2)), off)
             a = np.array([x, y]) + way * along + side * off
-            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * speed * 0.12 * pace)
+            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * min(speed, 2.5 * warp.TOP_SPEED) * 0.12 * pace)
         for k in range(4):
             glow = power * (1 - k / 4)
             pygame.draw.circle(surf, tuple(int(c * glow) for c in WARP_BLUE), (x, y), max(1, r + 3 * k), 2)
@@ -932,38 +937,63 @@ class Flight:
             if fate.hits is not None and max(abs(x), abs(y)) < 20000:
                 pygame.draw.circle(surf, BAD, (x, y), 9, 2)
 
+    def draw_gloom(self, surf, pos, reach):
+        """A dim glow around a place, so that black shapes show in front of it."""
+        w, h = self.size
+        x, y = np.linspace(0, w, 96, dtype=np.float32)[:, None], np.linspace(0, h, 60, dtype=np.float32)[None]
+        cx, cy = self.px(pos)
+        far = np.sqrt((x - cx) ** 2 + (y - cy) ** 2) / (reach * self.shown_zoom)
+        glow = np.clip(1 - far, 0, 1) ** 1.5
+        if glow.max() > 0.01:
+            small = pygame.surfarray.make_surface((glow[..., None] * np.array([58, 34, 62])).astype(np.uint8))
+            surf.blit(pygame.transform.smoothscale(small, self.size), (0, 0), special_flags=pygame.BLEND_ADD)
+
     def draw_kraken(self, surf, beast):
-        """Arms with suckers and eyes, and the eye in the middle of the hole."""
+        """Darkness that reaches out of the hole: one black shape, with the light around the hole running out along its edge."""
         z, time, craft = self.shown_zoom, self.world.time, self.world.player
-        skin, rim = (40, 25, 48), (128, 76, 134)
-        for spots, radii, _, age in beast.severed:
-            pygame.draw.polygon(surf, tuple(int(c * (1 - age / 5)) for c in (60, 30, 50)), [self.px(p) for p in kraken.edge(spots, radii)])
-        for arm in beast.arms:
-            if not arm.alive:
-                continue
-            hurt = 1 - arm.health / kraken.HEALTH
-            shape = [self.px(p) for p in beast.outline(arm)]
-            pygame.draw.polygon(surf, (int(skin[0] + 60 * hurt), skin[1], skin[2]), shape)
-            for j in arm.joints[1:]:
-                pygame.draw.circle(surf, (int(skin[0] + 60 * hurt + 90 * j.glow), skin[1] + int(30 * j.glow), skin[2]), self.px(j.pos), j.radius * z * 0.97)
-            pygame.draw.aalines(surf, (200, 70, 80) if arm.mood == "hold" else rim, True, shape)
-            spots = np.array([j.pos for j in arm.joints])
-            along = np.gradient(spots, axis=0)
-            along /= np.maximum(np.sqrt((along ** 2).sum(1, keepdims=True)), 1e-6)
-            for k in range(1, 2 * len(spots) - 2):                       # two rows of suckers
-                n, part = k // 2, k % 2 / 2
-                p, r = spots[n] + (spots[min(n + 1, len(spots) - 1)] - spots[n]) * part, arm.joints[n].radius
-                for side in (0.25, 0.62):
-                    at = self.px(p + perp(along[n]) * r * side)
-                    pygame.draw.circle(surf, (118, 78, 112), at, max(1, r * z * 0.15))
-                    pygame.draw.circle(surf, (38, 20, 40), at, max(1, r * z * 0.08))
-            if arm.mood != "rest" or arm.anger:                          # eyes along the arm open when it is after something
-                for n in range(3, len(spots) - 1, 3):
-                    self.draw_eye(surf, spots[n] - perp(along[n]) * arm.joints[n].radius * 0.4, arm.joints[n].radius * 0.36, craft, (225, 60, 45))
         hole = beast.hole
-        awake = any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
-        lid = 0.0 if math.sin(time * 0.43) > 0.985 else 1.0 if awake else 0.42 + 0.12 * math.sin(time * 0.6)
+        self.draw_gloom(surf, hole.pos, 620.0)
+        dark = []                                                    # [edges, light of the rim along them, from 0 to 1, whether it holds something]
+        for spots, radii, _, age in beast.severed:
+            left, right = kraken.sides(spots, np.array(radii) * (1 - age / 5))
+            dark.append((left, right, np.full(len(left), 0.35 * (1 - age / 5)), False))
+        for arm in beast.arms:
+            if arm.alive:
+                left, right = beast.shadow(arm)
+                hurt = 1 - arm.health / kraken.HEALTH
+                glow = np.repeat([j.glow for j in arm.joints], 4)
+                light = 0.25 + 0.75 * np.exp(-np.linspace(0, 5, len(left))) + 0.2 * hurt
+                light[-len(glow):] += 0.6 * glow
+                dark.append((left, right, np.minimum(light, 1), arm.mood == "hold"))
+                dark += [(*kraken.sides(f, r), np.full(4 * len(f) - 3, 0.35), arm.mood == "hold") for f, r in beast.fingers(self.world, arm)]
         x, y = self.px(hole.pos)
+        r = hole.radius * z
+        for wide, color in ((5.0, (74, 36, 24)), (3.0, (150, 80, 38)), (1.2, (255, 205, 140)), (0.0, (0, 0, 0))):     # one outline around all of it
+            pygame.draw.circle(surf, color, (x, y), max(r + wide * z, r + 1.5 * (wide > 0)))
+            for left, right, light, holds in dark:
+                grow = np.maximum(wide * light, wide * 0.3)[:, None]
+                if wide and z < 1:
+                    grow = np.maximum(grow, 1 / z)
+                across = left - right
+                across /= np.maximum(np.sqrt((across ** 2).sum(1, keepdims=True)), 1e-6)
+                a, b = [self.px(p) for p in left + across * grow], [self.px(p) for p in right - across * grow]
+                faint = np.array((120, 34, 40) if holds else (62, 44, 78))
+                for k in range(0, len(a) - 1, 4):
+                    m = min(k + 4, len(a) - 1)
+                    shape = a[k:m + 1] + b[k:m + 1][::-1]
+                    xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+                    if max(xs) < 0 or min(xs) > self.size[0] or max(ys) < 0 or min(ys) > self.size[1]:
+                        continue
+                    shade = color
+                    if wide:
+                        lit = light[min(k + 2, m)]
+                        shade = faint * (0.5 + 0.5 / wide) * (0.5 + lit)
+                        shade = np.minimum(shade + (np.array(color) - shade) * max(0.0, (lit - 0.45) / 0.55), 255)
+                    pygame.draw.polygon(surf, shade, shape)
+                    pygame.draw.circle(surf, shade, ((a[m][0] + b[m][0]) / 2, (a[m][1] + b[m][1]) / 2), math.hypot(a[m][0] - b[m][0], a[m][1] - b[m][1]) / 2)
+        awake = any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
+        self.lid += (float(awake) - self.lid) * 0.06                  # its eye is shut until it wants you
+        lid = self.lid if self.lid > 0.05 and math.sin(time * 0.43) < 0.985 else 0.0
         r = hole.radius * z * 0.8
         if lid and r > 3 and self.visible(hole.pos, hole.radius):
             glow = (225, 60, 40) if awake else (175, 130, 60)
@@ -1013,13 +1043,14 @@ class Flight:
             if r > 4 * max(self.size):
                 self.draw_ground(surf, b)
             else:
-                if b.name == "Sun":
+                if b.deadly:
                     for k in (1.5, 1.3, 1.12):
                         pygame.draw.circle(surf, tuple(int(c * (0.62 - 0.36 * k)) for c in b.color), (x, y), r * k)
                 pygame.draw.circle(surf, b.color, (x, y), max(r, 3))
                 if not b.deadly:
                     pygame.draw.circle(surf, tuple(int(c * 0.82) for c in b.color), (x, y), max(r * 0.985 - 2, 2))
-        if self.shown_zoom < 0.6 or self.world.curved and self.shown_zoom < 8:
+        crowded = any(o.reach > b.reach and math.hypot(*(o.pos - b.pos)) * self.shown_zoom < 45 for o in self.world.bodies)
+        if (self.shown_zoom < 0.6 and not crowded) or self.world.curved and self.shown_zoom < 8:
             text(surf, b.name, (x, y + max(r, 4) + 6), DIM, 18, "midtop")
 
     def draw_ground(self, surf, b):

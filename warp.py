@@ -1,7 +1,7 @@
 """The warp drive (beta): a bubble of bent space that carries the ship wherever the pilot clicks, for a few seconds.
 
 It has to warm up first. In the bubble the ship flies towards the point that was clicked, and engines, weapons and gravity do
-nothing. The bubble carries the ship along straight lines, but the drive has to drag it round every turn, and the welds
+nothing, and no sunlight gets in to charge the batteries. The bubble carries the ship along straight lines, but the drive has to drag it round every turn, and the welds
 feel that: too sharp for the speed, and they snap. It protects nobody either: whatever the bubble touches destroys
 the ship, and is not harmed itself. When it bursts, the ship has the speed it had before.
 """
@@ -13,8 +13,10 @@ import harpoon
 import rail
 
 COST = 150.0                       # battery charge to blow the bubble
-WARM_UP, LASTS = 2.5, 4.0          # seconds
-ACCELERATION, BRAKES, TOP_SPEED = 450.0, 900.0, 700.0
+WARM_UP, LASTS = 2.5, 12.0         # seconds
+ACCELERATION, BRAKES, TOP_SPEED = 450.0, 900.0, 700.0          # close to planets, stars and black holes
+DEEP_SPEED = 15000.0               # and far from all of them
+GAIN = 1.2                         # each second it can also gain this share of the speed it already has
 EAGER = 2.5                        # how hard it turns towards a point off its path, and how soon it slows down for one ahead
 NOSE_RATE = 5.0                    # radians per second
 WHIP = 0.2                         # once one weld snaps, the jolt takes every other one that carried this much
@@ -41,6 +43,18 @@ def problem(world):
     touching = next((name for name, seconds in look(world, craft) if seconds == 0), None)
     if touching:
         return f"Too close to {touching} to warp"
+
+
+def top_speed(world, pos):
+    """The emptier space is, the faster the bubble can go. It only goes that fast to places far away."""
+    gap = min((math.hypot(*(pos - b.pos)) - b.radius for b in world.bodies), default=math.inf)
+    return max(TOP_SPEED, min(DEEP_SPEED, gap))
+
+
+def stop_short(world, body, start):
+    """A place next to a planet, on the side that the ship comes from."""
+    rel = start - body.pos
+    return body.pos + rel / max(math.hypot(*rel), 1e-6) * (1.8 * body.radius + 300)
 
 
 def refuse(world, why):
@@ -129,7 +143,7 @@ class Warp:
         craft.age += dt
         craft.spin, craft.landed = 0.0, False
         craft.impact[:] = 0
-        self.steer(craft, world.course, dt)
+        self.steer(craft, world.course, dt, top_speed(world, craft.pos))
         snapped = self.strain(craft)
         self.danger = min(look(world, craft), key=lambda hit: hit[1], default=None)
         craft.pos = craft.pos + craft.vel * dt
@@ -153,7 +167,7 @@ class Warp:
         if world.player and not drive(world.player):
             self.end(world)
 
-    def steer(self, craft, course, dt):
+    def steer(self, craft, course, dt, top=TOP_SPEED):
         """Turns towards the place that was clicked, harder the further that is off its path. It flies
         slower to places close by."""
         speed, want, turn = math.hypot(*craft.vel), 0.0, 0.0
@@ -162,13 +176,13 @@ class Warp:
             off = abs(self.off(craft, course.pos))
             self.ahead = course if off < 0.5 else self.ahead
             course.passed |= self.ahead is course and off > 1.5       # going too fast to stop there: no turning back
-            want = min(TOP_SPEED, EAGER * dist, math.sqrt(1.6 * BRAKES * dist)) if dist > 1 and not course.passed else 0.0
+            want = min(top, EAGER * dist, max(0.9 * dist, min(TOP_SPEED, math.sqrt(1.6 * BRAKES * dist)))) if dist > 1 and not course.passed else 0.0
             if speed < 1 and dist > 1 and not course.passed:
                 self.heading, self.turning = self.bearing(craft, course.pos), 0.0
             turn = EAGER * self.off(craft, course.pos) if dist > 3 and not course.passed else 0.0
         self.turning += (turn - self.turning) * min(1.0, dt / 0.12)
         self.heading += self.turning * dt
-        speed = min(want, speed + ACCELERATION * dt) if want > speed else max(want, speed - BRAKES * dt)
+        speed = min(want, speed + (ACCELERATION + GAIN * speed) * dt) if want > speed else max(want, speed - (BRAKES + 2 * speed) * dt)
         craft.vel = speed * np.array([math.cos(self.heading), math.sin(self.heading)])
         nose = wrap(self.heading - math.pi / 2 - craft.angle)
         craft.angle += max(-NOSE_RATE * dt, min(NOSE_RATE * dt, nose))
@@ -201,7 +215,7 @@ def turn_load(craft, way):
 
 
 def safe_rate(craft):
-    """The fastest turn that this ship survives at top speed, in degrees per second. For the hangar."""
+    """The fastest turn that this ship survives at top speed near a planet, in degrees per second. For the hangar."""
     return math.degrees(1 / max(1e-6, TOP_SPEED * max(turn_load(craft, (1, 0)), turn_load(craft, (-1, 0)))))
 
 
