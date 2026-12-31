@@ -11,8 +11,7 @@ import math
 import numpy as np
 
 from craft import CONTACT_TIME
-from weapons import (MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, closest,
-                     gun_aim)
+from weapons import (MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, closest)
 
 SLUG_MASS, SLUG_SIZE = 0.7, 0.7
 TOP_SPEED, ARM_TIME = 600.0, 4.0           # speed out of a fully armed gun, and seconds that takes
@@ -37,7 +36,7 @@ def loaded(world, craft, i):
     """The slug that gun i would fire now, and the direction it goes."""
     here = craft.world_parts()[i]
     speed = TOP_SPEED * craft.parts[i].armed
-    way = gun_aim(world, craft, here, max(speed, 1.0)) - here
+    way = craft.aim - here
     way = way / max(math.hypot(*way), 1e-6)
     muzzle = here + way * 0.8 * craft.scale
     return Slug(muzzle, craft.velocity_at(here) + way * speed * craft.scale, craft.command), way

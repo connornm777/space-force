@@ -13,6 +13,7 @@ from computer import SIDES, Computer
 from controls import Controls
 from craft import MAX_COMPRESSION, Craft, cross, full_thrust_stress, perp
 from editor import Editor
+import flight
 from flight import Flight
 from parts import Design, Part
 import fort
@@ -654,25 +655,17 @@ def test_track_follows_a_ship_that_loses_parts_and_ends_when_it_dies(monkeypatch
     assert not w.radar.tracks
 
 
-def leading_shot(tracked):
-    """Fire at a rock crossing in orbit, with the mouse on it. Did it hit?"""
-    w = World([Part("command", 0, 0), Part("gun", 0, 1, keys=["f"])], "orbit")
-    w.populate = lambda: None
-    w.hostile_wait = math.inf
-    if not tracked:
-        w.radar_range = 0
-    rock = Asteroid(w.player.pos + (-40.0, 170), w.player.vel + (35, 0), 2.5)
+@pytest.mark.parametrize("kind", ["gun", "plasma"])
+def test_shots_go_where_the_mouse_is_and_do_not_lead(kind):
+    w = armed(Part(kind, 0, 1, keys=["1"]))
+    rock = Asteroid(w.player.pos + (0, 170.0), (35, 0), 2.5)
     w.asteroids = [rock]
-    run(w, 1)
-    for n in range(240):
-        w.hold(set(), None, rock.pos, "f" if n < 2 else None)
-        w.step()
-    return rock.damage > 0
-
-
-def test_gun_leads_only_what_is_on_radar():
-    assert leading_shot(tracked=True)
-    assert not leading_shot(tracked=False)
+    run(w, 0.1)
+    w.hold(set(), None, rock.pos, "1")
+    w.step()
+    shot = w.bullets[0]
+    way = shot.vel - w.player.vel
+    assert abs(way[0] / way[1]) < 0.06             # leading it would take 0.09 or more
 
 
 def test_sounds_are_clean_and_loops_have_no_seam():
@@ -1360,29 +1353,31 @@ def test_radar_follows_everything_and_warns_of_rocks_that_will_hit():
     assert tracks[id(coming)].impact is None
 
 
-def test_radar_is_only_a_warning_screen(monkeypatch):
-    """It draws what will hit, and clicks on it go to the main view behind it."""
+def test_warnings_show_in_the_normal_view(monkeypatch):
+    """What will hit is marked, also when it is off the screen, and what will miss is not."""
     f, screen = flying("corsair", monkeypatch, (0, 0))
+    said = []
+    monkeypatch.setattr(flight, "text", lambda surf, s, *rest: said.append(str(s)) or ui.text(surf, s, *rest))
     w = f.world
-    w.asteroids = []
-    (cx, cy), size, scale = f.dial()
-    assert size < 0.12 * 860
-    def shown():
+    def shown(offset, speed):
+        w.asteroids = [Asteroid(w.player.pos + offset, w.player.vel + speed, 5)]
+        w.radar.check = 0
         f.update(DT)
+        said.clear()
         f.draw(screen)
-        return pygame.surfarray.array3d(screen)[int(cx - size):int(cx + size), int(cy - size):int(cy + size)].astype(int)
-    def coloured(picture, color):
-        return int((np.abs(picture - color).sum(-1) < 40).sum())
-    shown()
-    calm = shown()
-    w.asteroids = [Asteroid(w.player.pos + (0, 200.0), w.player.vel + (20.0, 0), 8)]             # going to pass
-    w.radar.check = 0
-    assert coloured(shown(), ui.WARN) <= coloured(calm, ui.WARN) + 3
-    w.asteroids[0].vel = w.player.vel - (0, 50.0)
-    w.radar.check = 0
-    assert coloured(shown(), ui.WARN) > coloured(calm, ui.WARN) + 20
-    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(cx), int(cy)))
-    assert np.allclose(f.pointer() - w.player.pos, (cx - 700, 430 - cy) / np.float64(f.shown_zoom), atol=0.1)
+        return [s for s in said if s.endswith(" s")]
+    assert shown((0, 40.0), (0, -10.0)) and shown((0, 200.0), (0, -50.0)) and shown((-250.0, 0), (60.0, 0))
+    assert not shown((0, 200.0), (20.0, 0)) and not shown((0, 40.0), (0, 10.0))
+    p = w.player
+    w.asteroids = []
+    for far in (40.0, 300.0):                      # an enemy missile and a slug, on the screen and off it
+        w.missiles = [missiles.Missile(p.pos + (far, 0), p.vel - (25, 0), math.pi, radar.Contact(p), True)]
+        w.slugs = [rail.Slug(p.pos + (0, far), p.vel - (0, 150.0))]
+        w.radar.check = 0
+        f.update(DT)
+        said.clear()
+        f.draw(screen)
+        assert len([s for s in said if s.endswith(" s")]) == 2
 
 
 def test_radar_warns_of_slugs():

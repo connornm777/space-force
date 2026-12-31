@@ -24,7 +24,7 @@ python main.py
 
 | Part | What it does |
 | --- | --- |
-| Command module | Required. Turns the ship, runs the flight computer and carries the radar. Lose it and the flight is over. |
+| Command module | Required. Turns the ship, runs the flight computer and warns of collisions. Lose it and the flight is over. |
 | Fuel tank | Feeds thrusters it is welded to, but not across a separator. |
 | Main thruster | Strong, for lifting off, landing and big burns. One tank lasts it about 50 seconds at full thrust. Blocked while a part is right behind the nozzle. |
 | Side thruster | For turning, sliding and braking. Burns a quarter of the fuel for the same push. |
@@ -98,13 +98,14 @@ a shot softens it, and flying into one makes it worse.
 **Plasma.** Hold the click to fire a bolt every 1.2 seconds, for 15 battery charge each. Bolts fly half as fast as bullets, so lead your target. Nothing but the ground
 stops one: it burns every part, asteroid and missile it touches once, and cools a little with each part.
 
-**Radar.** The small dial at bottom right is a warning system, and nothing on it can be clicked. It shows your own path as a dashed blue
-line, the planets it leads past, and only those things that will hit you if you both keep going as you are, each with the way it comes in
-and the seconds left. A planet in your path turns red. To see everything else, zoom out in the main view with the mouse wheel.
-Point near something there and guns aim where the shot will meet it. A yellow cross shows that place.
+**Aiming.** Everything goes exactly where you point. Bullets, plasma bolts and slugs take time to arrive, so aim ahead of what moves.
+
+**Warnings.** Whatever will hit you if you both keep going as you are is marked with the seconds left and a line that shows how it comes
+in: rocks, wreckage, slugs and enemy missiles. If it is still off the screen, an arrow at the edge points to it. Yellow turns red below
+four seconds. The dashed blue line is your own path.
 
 **Missiles.** With missiles selected, hold the mouse button on a target. When the brackets turn red it is locked: let go to launch. Letting go
-without a lock launches nothing. If the target leaves radar range, the missile heads for
+without a lock launches nothing. If the target gets more than about 1,000 away, the missile heads for
 where the target should be and has to spot it from close by. Missiles start slowly and
 turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
 missiles that get close, so distract them or send several. The blast also hurts your own ship.
@@ -114,7 +115,7 @@ longer you hold, the faster the slug. A pale line shows the path it would take. 
 and speed, and whatever it meets has to take up its momentum. At full speed it smashes through several parts in a row, and
 the shock snaps welds all over a ship. Your own ship gets the same push backwards, so mount the gun near the middle line.
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
-hits something, which may be you. The radar warns of any that will.
+hits something, which may be you. You are warned of any that will.
 
 **Warp drive.** `T` starts it. It warms up for 1.2 seconds while you still fly as usual, then wraps the ship in a bubble for 20 seconds.
 Click a place, also while it warms up, and the ship races there at up to 700. Close places are approached
@@ -144,7 +145,7 @@ breaks and yours holds. Asteroids crack or split. Hitting at 30 or so works well
 the rest of your ship. The starter ship `rhino` has three.
 
 **Hostile ships.** Raiders (gun) and gunboats (lasers) turn up once you are away
-from a planet, two at most. Radar shows them in red. Hits wear parts down until
+from a planet, two at most. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
@@ -244,7 +245,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |
-| `radar.py` | What radar follows, and collision forecasts |
+| `radar.py` | What the ship keeps track of, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
 | `droplet.py` | A secret |

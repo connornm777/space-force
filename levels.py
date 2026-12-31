@@ -156,7 +156,7 @@ class Deep(World):
 
 
 class Stronghold(World):
-    """A bare planet with an enemy base on it. Radar sees far enough to show where the guns aim."""
+    """A bare planet with an enemy base on it. The view zooms out far enough to show the guns."""
     map_zoom, radar_range = 0.15, 2500.0
 
     def arrange(self, craft, start):
