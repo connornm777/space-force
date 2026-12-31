@@ -1,5 +1,5 @@
 """Sound: every effect is worked out from noise and tones at start-up, so there are no audio files
-for them. Only the boss themes are, see music.py.
+for them. Only the music is in files, see music.py.
 
 The simulation only notes what made a noise and where (World.noise). The flight
 screen hands those notes to a Sound, which makes far things quiet and puts them
@@ -13,7 +13,7 @@ import numpy as np
 import pygame
 
 import parts
-from music import Music
+from music import CALM, Music
 
 RATE = 44100
 BUFFER = 512               # samples worked out at a time; more is safer but makes sounds late
@@ -23,7 +23,7 @@ VARIANTS = {"gun": ["gun", "gun 2", "gun 3"]}      # picked at random, so rapid 
 FADE = 8.0                 # how quickly loops follow their target volume
 STEP = 0.1                 # one press of a volume key
 VOLUME_FILE = "volume.txt"
-MIX = ("music", "effects", "ambience")              # these have a volume of their own, on top of the one for everything
+MIX = ("music", "effects", "ambience", "levels")    # these have a volume of their own, on top of the one for everything. "music" is that of the bosses
 AMBIENCE = ("space", "wind", "hole", "dread")       # loops that belong to the surroundings
 
 
@@ -276,7 +276,8 @@ class Sound:
     def update(self, dt, targets, theme=None):
         """Move every loop towards its wanted volume (0 if not listed), and the music towards this theme."""
         self.time += dt
-        self.music.update(dt, theme, self.master * self.mix["music"])
+        kind = "levels" if (self.music.playing or theme) in CALM else "music"
+        self.music.update(dt, theme, self.master * self.mix[kind])
         if self.music.playing:                 # make room for it
             targets = {**targets, **{name: 0.4 * targets.get(name, 0.0) for name in ("space", "dread")}}
         for name, channel in self.loops.items():

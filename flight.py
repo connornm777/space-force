@@ -134,7 +134,7 @@ class Flight:
         self.heading = self.world.player.angle
         self.turn_view(0.0)
         self.messages, self.path, self.path_age = [], ([], None), 99
-        self.gains, self.theme = (), None          # theme: of the boss fight, see music.py
+        self.gains, self.theme = (), None          # theme: the music that is wanted, see music.py
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
         self.next_wait, self.flash = 0.0, 0.0      # seconds until the next mission starts, and of white light after a change of place
 
