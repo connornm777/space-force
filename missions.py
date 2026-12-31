@@ -16,6 +16,7 @@ from mothership import Mothership
 NEED = 300.0                         # tons of gold to bring home, three whole rocks
 DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
 SAFE_HEIGHT = 150.0                  # an orbit counts if it never gets lower than this
+LAP = math.radians(325)              # a trip round Home counts from here on, so the ends need not meet at the hangar
 STAND_TIME = 1.5                     # seconds a ship has to rest on the ground to have landed
 
 
@@ -191,11 +192,14 @@ def world_module():
 
 
 def count_lap(world):
-    """Add up how far round Home the ship has flown. It has to be in one go."""
+    """Add up how far round Home the ship has flown. Touching the ground on the way does no harm, but a
+    ship that rests at the hangar too early starts again."""
     run, craft = world.mission, world.player
     if craft is None or run.stage != 1:
         return
-    if craft.landed:
+    if run.rested > STAND_TIME and world.at_base():
+        if abs(run.turned) > math.radians(60):
+            world.events.append(f"Only {abs(run.turned) / LAP:.0%} of the way round. Try again")
         run.turned, run.bearing = 0.0, None
         return
     rel = craft.pos - world.home.pos
@@ -206,7 +210,7 @@ def count_lap(world):
 
 
 def lap_state(world):
-    share = min(1.0, abs(world.mission.turned) / (2 * math.pi))
+    share = min(1.0, abs(world.mission.turned) / LAP)
     return f"Take off and fly once around Home: {share:.0%}"
 
 
@@ -443,7 +447,7 @@ CHAPTERS = [
         Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land again. Speed along the ground is what keeps "
                 "you up.", "pad",
                 [land("Home", "Land on Home", to_base),
-                 Goal(lap_state, lambda w: abs(w.mission.turned) >= 2 * math.pi),
+                 Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP),
                  land("Home", "Land on Home again", to_base)], sweep_rocks, count_lap, ships=["scout"]),
         Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back home. The dashed line shows where "
                 "you are heading, and the map helps.", "pad",
