@@ -9,6 +9,7 @@ import numpy as np
 
 WALK, RUN, FRIGHT = 1.2, 5.0, 70.0   # speeds, and how close a low saucer has to be to scare them
 LIFT, FALL, G = 9.0, 7.0, 6.0        # speed in the beam, and fastest fall: they land softly
+SLIDE = 25.0                         # speed along the ground towards the beam
 SPREAD = 200.0                       # they live this far to either side of the barn
 
 
@@ -102,7 +103,7 @@ class Herd:
         if a.aboard:
             a.angle, a.height = a.angle + side, max(0.0, height)
             return
-        a.angle += side * min(1.0, 3 * dt)
+        a.angle += np.clip(side * min(1.0, 3 * dt), -SLIDE * dt / self.planet.radius, SLIDE * dt / self.planet.radius)
         a.height += min(LIFT * dt, max(0.0, height - a.height))
         if height - a.height < 2.5:
             a.aboard = True

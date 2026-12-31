@@ -104,7 +104,7 @@ class Asteroid:
 
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
-        self.size = radius     # its real radius; the other one is as drawn, see hyperbolic.py
+        self.size = radius     # its real radius; the other one is as drawn
         self.mass = 0.6 * math.pi * radius ** 2
         self.damage = 0.0      # from guns and lasers; it cracks more and more, and splits at 1
         self.glow = 0.0        # from a laser, fades once the laser is off it
@@ -137,10 +137,7 @@ class Asteroid:
 
 
 class World:
-    curved = False             # whether space itself is, see hyperbolic.py
     own_light = False          # whether it works out the paths of lasers itself, in light_path
-    own_aim = False            # whether it works out where to aim guns itself, in intercept
-    fluid = False              # whether it is filled with something that slows things down, see fluid.py
     zoom, map_zoom = 6.5, 0.12          # pixels per unit, until the pilot changes them
     least_zoom = 0.004         # of the map
     radar_range = 1000.0
@@ -223,7 +220,7 @@ class World:
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
 
-    # ------------------------------------------------------------ geometry, for levels where space is curved
+    # ------------------------------------------------------------ geometry
 
     def scale(self, pos):
         """How large things at pos are drawn, compared with their real size."""

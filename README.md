@@ -136,8 +136,7 @@ Clicking a planet on the map takes you to a place beside it, but nothing steers 
 place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click
 close by to slow down first. Compact, well braced ships with the drive in the middle turn hardest, and the hangar shows the limit.
 Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Engines and weapons rest in the bubble. `T` again calls it off, which is wise once you have arrived.
-Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. Solar panels do not work in there. It does not work in
-hyperbolic space. The starter ship `voyager` has one.
+Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. Solar panels do not work in there. The starter ship `voyager` has one.
 
 **Harpoon.** Select it, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
 click the right button to let go. A chain only pulls, and it pulls you as hard as the catch, so a big rock moves you more than you move it.
@@ -163,9 +162,9 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Campaign.** Thirteen missions in four levels: Home, Rust and Anvil, the desert, and the black holes. The missions of a level follow
+**Campaign.** Fifteen missions in five levels: Home, Rust and Anvil, Roswell, the desert, and the black holes. The missions of a level follow
 each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
-all of them in any order, and five more. Finished missions are kept in `saves/`.
+all of them in any order, and one more. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
 slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Esc` there to change the ship; **Launch** brings it
@@ -186,21 +185,18 @@ Once all six are off, the hole swells to 16 times its size within 13 seconds, so
 holes at you, one after the other, and shrinks with each. They cannot be shot, only dodged. It waits if you go too far away. When it has
 nothing left it evaporates, and what it was becomes clear.
 
-**Two suns.** Two small solar systems, as a free flight and as the mission *Another sun*. The other sun is 50,000 from where you
-start: one warp jump, or several minutes on engines alone. Orphan, a dark planet halfway, is a place to land and recharge.
-
-**Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
-mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
-ship can lift off from the chosen level. Climb a little, then lean over: speed along the ground is what counts.
-
 **Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
 to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.
 
-**Cattle rustlers.** Saucers fly low over the farm on Roswell and lift cows and people on board, three at a time, then leave with them.
-Shoot a saucer down and everybody on it floats back to the ground. In the other saucer level, every second saucer goes for the farms too.
+**Cattle rustlers.** Saucers fly low over the farms on Roswell and lift cows and people on board, three at a time, then leave with them.
+Shoot a saucer down and everybody on it floats back to the ground. Lose all 24 and you have to start again.
 
 **They came from space.** Six flying saucers come, one or two at a time. They ignore inertia, fire short bursts, and use tractor
-beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
+beams to throw rocks at you or drag you in. Shooting off the beam part stops that. Every second one goes for the farms instead.
+
+**Take me to your leader.** The saucers' mother ship lands near the farms. Seven grays with plasma guns walk out and come after you, and
+more follow when you shoot them or run them over. It also sends out saucers, fires two plasma cannons, and takes cows. Its three tractor
+beams reach 300 and drag you in together, but each can be shot off. It dies with the command module in its middle, and its crew with it.
 
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
@@ -233,21 +229,6 @@ and lasers bend, and your clock slows, so distant things appear to speed up.
 your clock. Brown circles show where they will be when you get closest to the middle, so steer the
 dashed line between those and not between where the holes are now.
 
-**The ring and the pocket planets.** One starts inside a planet's ring of rocks. The other has
-eight tiny planets close enough to hop between.
-
-**Fluid space.** The whole level is filled with a thick fluid that turns slowly around a planet. It slows
-everything down, and everything stirs it: engines blow jets, ships and rocks leave wakes, and explosions send
-out waves that push whatever they reach. Light patches are squeezed fluid, green ones move fast.
-
-**Hyperbolic level.** Here space itself is curved: straight lines that start out side by side
-drift apart, and there is far more room further out than there should be. The floor is made of
-pentagons with five right angles, which only fit together in this kind of space. You always see all
-of it at once, inside a circle centred on your ship. Things shrink towards the rim, but only in
-the picture. Ships, shots, missiles and lasers go straight, which looks curved unless the line
-passes through you. Gravity fades much faster than usual, planets lost from sight are nearly
-impossible to find again, and flying round a loop leaves you facing another way.
-
 ## In the browser
 
 It is the same game with the same levels, run by [Pyodide](https://pyodide.org), which is Python for browsers. It takes a few
@@ -269,15 +250,12 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `craft.py` | Rigid body flight and the weld stress check |
 | `computer.py`, `controls.py` | The flight computer's maneuvers, and the flight keys |
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
-| `levels.py`, `menu.py` | The list of levels, the ring, pocket and giant planet levels, and the level menu |
+| `levels.py`, `menu.py` | The list of levels, some of the levels themselves, and the level menu |
 | `warp.py` | The warp drive |
-| `voyage.py` | The two solar systems |
 | `air.py` | Atmospheres: drag and shooting stars |
 | `base.py`, `comet.py` | The hangar out in the world, and the comet |
 | `kraken.py`, `bug.py` | What lives in the black hole, and in the desert |
 | `twins.py` | The level with two black holes |
-| `fluid.py` | The level filled with fluid |
-| `hyperbolic.py` | The level in hyperbolic space |
 | `radar.py` | What the ship keeps track of, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
 | `missiles.py` | Missile lock, homing and explosions |
@@ -289,7 +267,8 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
 | `career.py` | What each mission unlocks, and the pilot's progress |
-| `saucers.py`, `whale.py` | The flying saucers, and the space whale |
+| `saucers.py`, `visitors.py` | The flying saucers, their mother ship and its crew |
+| `whale.py` | The space whale |
 | `herd.py`, `cattle.py` | The cows and people that saucers take, and how they are drawn |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |

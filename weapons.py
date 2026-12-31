@@ -122,8 +122,6 @@ def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
     Bullets keep the gun's own speed, and both they and the target fall under gravity.
     Returns a point to aim at, or None if no bullet lasts long enough.
     """
-    if world.own_aim:
-        return world.intercept(start, vel, thing, bullet_speed) if bullet_speed in (BULLET_SPEED, PLASMA_SPEED) else None
     ghost, step, t = Contact(thing), 0.1, 0.0
     aim, gap = ghost.pos - start, 0.0
     straight = vel + aim / max(math.hypot(*aim), 1e-6) * bullet_speed

@@ -20,8 +20,6 @@ from parts import Design, Part
 import fort
 import harpoon
 import hostiles
-import fluid
-import hyperbolic
 import levels
 import lightning
 import air
@@ -39,7 +37,6 @@ import ui
 import saucers
 import sound
 import tractor
-import voyage
 import droplet
 import ending
 import warp
@@ -1191,134 +1188,6 @@ def test_auto_balance_fires_thrusters_against_a_spin():
     assert abs(w.player.spin) < 0.02
 
 
-# ---------------------------------------------------------------- hyperbolic space
-
-def bent(name="scout", empty=True):
-    random.seed(4)
-    w = hyperbolic.Hyperbolic(Design.load(name).flight_parts(), "hyperbolic")
-    w.hostile_wait = 1e9
-    if empty:
-        w.asteroids, w.populate = [], lambda: None
-        w.bodies = [w.planet(complex(0, -118), 5)]        # far off and tiny
-        w.bodies[0].surface_gravity = 0
-        w.player.vel = np.zeros(2)
-        w.rescale()
-    return w
-
-
-def test_moving_the_picture_changes_no_distance():
-    w = bent()
-    spots = [np.array(p, float) for p in ((10, 5), (-60, 40), (90, -30), (0, 100))]
-    rocks = [Asteroid(p, (1, 2), 3) for p in spots]
-    before = [w.distance(a, b) for a in spots for b in spots]
-    speeds = [np.hypot(*a.vel) / w.scale(a.pos) for a in rocks]
-    w.asteroids = rocks
-    w.recentre(complex(25, -14))
-    assert [w.distance(a.pos, b.pos) for a in rocks for b in rocks] == pytest.approx(before)
-    assert [np.hypot(*a.vel) / w.scale(a.pos) for a in rocks] == pytest.approx(speeds)
-    assert w.distance(np.zeros(2), hyperbolic.xy(hyperbolic.away(90, 1))) == pytest.approx(90)
-
-
-def test_free_flight_keeps_its_speed_and_parallel_paths_drift_apart():
-    w = bent()
-    a, b = (Asteroid((x, 0), (0, 20.0 * w.scale((x, 0))), 1) for x in (-10, 10))
-    w.asteroids = [a, b]
-    start = w.distance(a.pos, b.pos)
-    run(w, 9)                                # three curvature radii
-    for rock in (a, b):
-        assert np.hypot(*rock.vel) / w.scale(rock.pos) == pytest.approx(20, rel=0.02)
-    expected = 2 * 60 * math.asinh(math.sinh(start / 120) * math.cosh(3))      # by the law of such paths
-    assert w.distance(a.pos, b.pos) == pytest.approx(expected, rel=0.03)
-
-
-def test_going_round_a_loop_turns_you():
-    """Four equal straight legs with right-angle turns do not close up, and leave a different heading."""
-    w = bent()
-    mark = Asteroid((0, 0), (0, 0), 1)
-    w.asteroids = [mark]
-    for leg in range(4):
-        way = leg * math.pi / 2
-        w.recentre(complex(40 * math.cos(way), 40 * math.sin(way)))
-    assert w.distance(np.zeros(2), mark.pos) > 5
-    turned = (mark.angle - 0) % (2 * math.pi)
-    w.recentre(hyperbolic.z(mark.pos))
-    assert abs(w.scale(mark.pos) - 1) < 1e-9 and turned
-
-
-def test_laser_and_enemy_aim_follow_straight_lines():
-    w = bent()
-    a, b = np.array([50.0, 60.0]), np.array([-70.0, 20.0])
-    way, dist = w.toward(a, b)
-    np.testing.assert_allclose(w.along(a, way, dist), b, atol=1e-6)
-    line = w.light_path(a, way)
-    chord = (b - a) / np.hypot(*(b - a))
-    off = max(abs(float(chord[0] * (p - a)[1] - chord[1] * (p - a)[0])) for p in line if w.distance(a, p) < dist)
-    assert off > 5                            # looks curved, though it is the shortest way
-    assert min(w.distance(b, p) for p in w.along(a, way, np.linspace(0, 200, 400))) < 1
-
-
-def test_gun_lead_hits_in_curved_space():
-    w = bent()
-    w.player = w.crafts[0] = Craft([Part("command", 0, 0), Part("gun", 0, 1, keys=["f"]), Part("ammo", 0, -1)], (0, 0), 0.0, (6, 3))
-    rock = Asteroid((70, 30), (-4, 7), 4)
-    w.asteroids = [rock]
-    w.rescale()
-    for _ in range(90):
-        aim = weapons.intercept(w, w.player.world_parts()[1], w.player.vel, rock)
-        w.hold(set(), 0, aim, "f")
-        w.step()
-        if rock not in w.asteroids:
-            break
-    assert w.broken
-
-
-def test_hyperbolic_orbit_and_landing():
-    w = hyperbolic.Hyperbolic(Design.load("scout").flight_parts(), "hyperbolic")
-    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], 1e9
-    planet, n = w.bodies[0], len(w.player.parts)
-    low = high = w.altitude(w.player.pos, planet)
-    for _ in range(40):
-        run(w, 1)
-        now = w.altitude(w.player.pos, planet)
-        low, high = min(low, now), max(high, now)
-    assert high - low < 4 and np.hypot(*w.player.pos) < 1e-6
-    c = Computer()
-    c.choose(w, "hover")
-    for _ in range(90):
-        pilot(w, 1, "back", c)
-        if w.player.landed and c.mode is None:
-            break
-    assert w.player.landed and len(w.player.parts) == n
-    run(w, 5)
-    assert w.altitude(w.player.pos, planet) < 5 and np.hypot(*w.player.vel) < 0.5
-
-
-def test_floor_tiles_stay_in_place_as_you_fly():
-    w = bent()
-    corner = w.floor_tiles()[0][0][0]
-    mark = Asteroid(corner, (0, 0), 1)
-    w.asteroids = [mark]
-    for k in range(60):
-        w.recentre(3 * complex(math.cos(k / 20), math.sin(k / 20)))
-    tiles, dark = w.floor_tiles()
-    corners = tiles[:, ::6].reshape(-1, 2)
-    assert np.hypot(*(corners - mark.pos).T).min() < 0.01
-    assert abs(w.frame[1]) < 1
-
-
-def test_long_trip_through_hyperbolic_space_stays_populated():
-    random.seed(2)
-    w = hyperbolic.Hyperbolic(Design.load("scout").flight_parts(), "hyperbolic")
-    w.hostile_wait = 1e9
-    first = w.bodies[0]
-    for _ in range(100):
-        w.player.vel = np.array([80.0, 0.0])          # 1300 units in all
-        run(w, 0.17)
-        if w.player is None:
-            break
-    assert all(b is not first for b in w.bodies) and len(w.bodies) > 2 and len(w.asteroids) > 15
-
-
 # ---------------------------------------------------------------- levels and their menu
 
 @pytest.mark.parametrize("level", levels.LEVELS, ids=lambda level: level.key)
@@ -1379,31 +1248,6 @@ def test_flying_between_the_holes_counts_but_passing_outside_does_not():
     w.player.pos = np.array([0.0, 1100.0])
     run(w, 0.1)
     assert w.mission.done
-
-
-def test_planet_hopper_counts_each_new_planet_once():
-    w = mission("hopper")
-    run(w, 3)
-    assert missions.hopped(w) == 0
-    for name in ("Crumb", "Marble", "Marble", "Dot"):
-        planet = missions.body(w, name)
-        w.player.pos, w.player.vel = planet.pos + (0, planet.radius + 25), np.zeros(2)
-        w.player.angle, w.player.spin = 0.0, 0.0
-        run(w, 0.1)                       # so that it no longer counts as landed
-        c = Computer()
-        c.choose(w, "hover")
-        pilot(w, 14, "back", c)
-        assert w.player.landed and len(w.player.parts) == len(Design.load("scout").parts)
-    assert missions.hopped(w) == 3 and not w.mission.done
-
-
-def test_ring_is_crowded_and_moves_with_you():
-    random.seed(1)
-    np.random.seed(1)
-    w = levels.make_world(Design.load("scout").flight_parts(), "ring")
-    assert len(w.asteroids) > 40
-    speeds = [np.hypot(*(a.vel - w.player.vel)) for a in w.asteroids if w.distance(a.pos, w.player.pos) < 150]
-    assert max(speeds) < 30
 
 
 def test_level_menu_chooses_and_launches(monkeypatch):
@@ -1471,28 +1315,6 @@ def test_rocks_bounce_off_planets_and_come_to_rest():
     assert np.hypot(*rock.vel) < 1
 
 
-def test_rocks_bounce_in_curved_space_too():
-    w = levels.make_world(Design.load("scout").flight_parts(), "hyperbolic")
-    w.hostile_wait = math.inf
-    w.bodies = w.bodies[:1]
-    planet = w.bodies[0]
-    out = -planet.pos / np.hypot(*planet.pos)
-    rock = Asteroid(planet.pos + out * (planet.radius + 6), -out * 8, 2)
-    w.asteroids = [rock]
-    w.rescale()
-    run(w, 3)
-    assert rock in w.asteroids
-    assert w.altitude(rock.pos, planet) > 1
-
-
-def test_stars_still_burn_rocks():
-    w = levels.make_world(Design.load("scout").flight_parts(), "pocket")
-    w.populate = lambda: None
-    w.asteroids = [Asteroid((0, 120.0), (0, -30), 3)]
-    run(w, 3)
-    assert not w.asteroids
-
-
 # ---------------------------------------------------------------- the radar's warnings
 
 def test_radar_follows_everything_and_warns_of_rocks_that_will_hit():
@@ -1553,14 +1375,14 @@ def test_radar_shows_enemies_at_once(monkeypatch):
     assert track.ship and [n[0] for n in w.noises].count("contact") == 1
 
 
-@pytest.mark.parametrize("start", ["orbit", "hole", "twins", "hyperbolic", "fluid"])
+@pytest.mark.parametrize("start", ["orbit", "hole", "twins"])
 def test_collision_forecast_agrees_with_what_happens(start):
     """Send rocks at the ship and past it, and compare the forecast with a real flight."""
     random.seed(5)
     np.random.seed(5)
     w = levels.make_world(Design.load("scout").flight_parts(), start)
     w.populate, w.hostile_wait, w.collide = (lambda: None), math.inf, lambda: None
-    speed, aside = (90, 35) if start == "fluid" else (12, 3)
+    speed, aside = 12, 3
     w.shove = lambda *args: None                   # the forecast knows nothing of waves
     rocks = []
     for k in range(40):
@@ -1574,76 +1396,10 @@ def test_collision_forecast_agrees_with_what_happens(start):
         w.step()
         for a in w.asteroids:
             closest[id(a)] = min(closest[id(a)], w.distance(a.pos, w.player.pos) - a.size - w.player.size)
-    sure = [a for a in rocks if abs(closest[id(a)]) > (4 if start == "fluid" else 2.5)]
+    sure = [a for a in rocks if abs(closest[id(a)]) > 2.5]
     hits = [a for a in sure if closest[id(a)] < 0]
     assert 3 < len(sure) - len(hits) and hits
     assert all((id(a) in found and found[id(a)] < 9.5) == (a in hits) for a in sure)
-
-
-# ---------------------------------------------------------------- fluid space
-
-def in_fluid(name="scout"):
-    random.seed(3)
-    np.random.seed(3)
-    w = levels.make_world(Design.load(name).flight_parts(), "fluid")
-    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
-    return w
-
-
-def test_fluid_slows_ships_and_takes_up_their_momentum():
-    w = in_fluid()
-    w.current = lambda points: np.zeros_like(points)
-    w.gravity = lambda points: np.zeros_like(points)
-    w.calm[:] = 1
-    w.steady_u[:] = w.steady_v[:] = 0
-    w.player.vel = np.array([40.0, 0.0])
-    before = w.player.mass * 40
-    run(w, 0.5)
-    assert w.player.vel[0] < 36
-    carried = w.u.sum() * fluid.DENSITY * fluid.CELL ** 2
-    assert w.player.mass * w.player.vel[0] + carried == pytest.approx(before, rel=0.03)
-
-
-def test_blast_makes_a_wave_that_pushes_a_rock_later():
-    w = in_fluid()
-    w.current = lambda points: np.zeros_like(points)
-    w.steady_u[:] = w.steady_v[:] = 0
-    rock = Asteroid(w.player.pos + (0, 90.0), (0, 0), 2)
-    w.asteroids = [rock]
-    w.shock(w.player.pos + (0, 30.0), 0.8, 20.0)
-    run(w, 0.3)
-    assert np.hypot(*rock.vel) < 0.3          # it has not got there yet
-    fastest = 0
-    for _ in range(60):
-        w.step()
-        fastest = max(fastest, rock.vel[1])
-    assert fastest > 1
-
-
-def test_fluid_stays_calm_and_finite_in_a_long_rough_flight():
-    w = in_fluid("corsair")
-    w.asteroids = [Asteroid(w.player.pos + (20.0 * k, 40), (0, -30), 5) for k in range(-5, 6)]
-    c = Computer()
-    for stick in ("forward", "left", "forward,turn left", "back"):
-        pilot(w, 5, stick, c)
-        w.shock(w.player.pos + (10, 10), 0.8, 14)
-    assert w.player and np.isfinite(w.u).all() and abs(w.u).max() < 70
-    w.player.vel[:] = 0
-    top = abs(w.h).max()
-    run(w, 20)
-    assert abs(w.h).max() < max(0.1, top)
-
-
-def test_fluid_grid_moves_with_the_player_without_changing():
-    w = in_fluid()
-    w.shock(w.player.pos + (40, 0), 0.5, 14)
-    spot = w.player.pos + (40, 0)
-    def height():
-        return sum(w.h[i, j] * share for i, j, share in w.spots(spot[None]))[0]
-    before = height()
-    w.player.pos = w.player.pos + (45.0, -30)
-    w.follow_player()
-    assert height() == pytest.approx(before, rel=1e-5) and before > 0.4
 
 
 def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
@@ -1891,7 +1647,7 @@ def test_droplet_is_fast_and_turns_on_the_spot():
 
 
 def test_nothing_harms_the_droplet_and_it_goes_through_everything():
-    for start in ("orbit", "hole", "twins", "fluid", "hyperbolic"):
+    for start in ("orbit", "hole", "twins"):
         w = droplet_world(start)
         body = min(w.bodies, key=lambda b: math.hypot(*(b.pos - w.player.pos)))
         for _ in range(240):                                 # straight into the ground, or an event horizon
@@ -1911,7 +1667,7 @@ def test_nothing_harms_the_droplet_and_it_goes_through_everything():
     assert w.player.vel[1] > 500                             # and it did not even slow down
 
 
-@pytest.mark.parametrize("start", ["orbit", "hole", "twins", "fluid", "hyperbolic"])
+@pytest.mark.parametrize("start", ["orbit", "hole", "twins"])
 @pytest.mark.parametrize("place,vel", [((40.0, 60.0), None), ((-50.0, 5.0), (400.0, -100.0)), ((0, 70.0), (0, -600.0))])
 def test_droplet_flies_through_the_place_clicked_and_stops_soon_after(start, place, vel):
     w = droplet_world(start)
@@ -2428,66 +2184,6 @@ def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
     assert not f.world.bullets and not f.world.beams and f.world.player.ammo() == rounds
 
 
-def test_warp_is_faster_the_emptier_space_is():
-    w = levels.make_world(Design.load("voyager").flight_parts(), "stars")
-    assert np.hypot(*(missions.body(w, "Cobalt").pos - w.player.pos)) == pytest.approx(50000, rel=0.02)
-    assert warp.top_speed(w, w.home.pos + (0, 1000.0)) == warp.TOP_SPEED
-    assert warp.top_speed(w, voyage.GULF * 0.5 + (0, 15000.0)) > 14000 and warp.top_speed(w, -9 * voyage.GULF) == warp.DEEP_SPEED
-    assert warp.top_speed(w, w.home.pos + (0, 5600.0)) == pytest.approx(5000)
-
-
-def cross_the_gulf(goal):
-    """Warp from one solar system to the other, towards this body. Returns the world and the number of jumps."""
-    w = mission("stars", "voyager")
-    w.populate, w.asteroids = (lambda: None), []
-    jumps, there = 0, missions.body(w, goal)
-    while w.time < 240 and w.player and np.hypot(*(there.pos - w.player.pos)) > 3000:
-        if not w.warp and w.player.charge() >= warp.COST:
-            w.press("t")
-            w.course = droplet.Course(warp.stop_short(w, there, w.player.pos))
-            jumps += 1
-        w.step()
-    return w, jumps
-
-
-def test_warping_to_another_sun_takes_several_jumps_and_the_mission_ends_with_a_landing():
-    w, jumps = cross_the_gulf("Haven")
-    assert w.player and len(w.player.parts) == len(Design.load("voyager").flight_parts()) and jumps <= 3 and w.time < 60
-    assert w.mission.stage == 1                                    # at the other sun
-    haven = missions.body(w, "Haven")
-    w.warp = w.course = None
-    w.player.pos, w.player.vel = haven.pos + (0, haven.radius + 5.0), np.zeros(2)
-    w.player.angle = w.player.spin = 0.0
-    c = Computer()
-    c.choose(w, "hover")
-    pilot(w, 25, "back", c)
-    assert w.mission.done
-
-
-def test_clicking_a_planet_on_the_map_warps_to_a_place_beside_it(monkeypatch):
-    f, screen = flying("voyager", monkeypatch, (0, 0))
-    f.start = "stars"
-    f.restart()
-    f.world.populate, f.world.asteroids = (lambda: None), []
-    f.map = True
-    f.draw(screen)
-    cobalt = missions.body(f.world, "Cobalt")
-    f.pan = cobalt.pos - f.world.player.pos
-    for _ in range(90):
-        f.update(DT)
-        f.draw(screen)
-    x, y = f.px(cobalt.pos)
-    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(x) + 3, int(y)))
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
-    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(int(x) + 3, int(y))))
-    goal = f.world.course.pos.copy()
-    assert cobalt.radius + 300 < np.hypot(*(goal - cobalt.pos)) < 3 * cobalt.radius
-    for _ in range(int(4 / DT)):
-        f.update(DT)
-    assert f.world.warp and np.hypot(*(f.world.course.pos - goal)) < 1      # holding the button changes nothing
-    assert np.hypot(*f.world.player.vel) > warp.TOP_SPEED
-
-
 # ---------------------------------------------------------------- plasma cannon and a stronger force field
 
 def test_plasma_goes_through_a_ship_and_burns_each_part_on_its_way_once():
@@ -2628,55 +2324,6 @@ def test_saved_ships_can_be_deleted_but_starter_ships_stay():
     assert "scout" in e.names and (5, 5) not in e.design.parts and not e.saved
     Design.delete("scout")                       # there is nothing of the pilot's left to delete
     assert Design.load("scout").parts
-
-
-@pytest.mark.parametrize("name", SHIPS)
-def test_ships_can_stand_on_the_giant_planet(name):
-    w = levels.make_world(Design.load(name).flight_parts(), "giant")
-    n = len(w.player.parts)
-    run(w, 5)
-    assert w.player.landed and len(w.player.parts) == n and not w.asteroids
-
-
-def climb(name, seconds=90):
-    """Fly the mission with the flight controls: straight up first, then leaning over."""
-    w = levels.make_world(Design.load(name).flight_parts(), find_mission("giant"))
-    computer, planet, tank = Computer(), w.bodies[0], sum(p.fuel for p in w.player.parts if p.kind == "tank")
-    for _ in range(int(seconds / DT)):
-        c = w.player
-        if c is None or w.mission.done:
-            break
-        rel = c.pos - planet.pos
-        r = np.hypot(*rel)
-        up, side = rel / r, np.array([rel[1], -rel[0]]) / r
-        most = computer.able(w, c)["forward"] / c.mass
-        rise, want = c.vel @ up, np.clip((400 - (r - planet.radius)) * 0.15, -30, 45)
-        lift = np.clip(planet.pull(r) - (c.vel @ side) ** 2 / r + want - rise, 0, most) if r - planet.radius > 40 else most
-        way = up * lift + side * math.sqrt(max(0.0, most ** 2 - lift ** 2))
-        w.hold(set(), computer.point(c, way, (0, 1)), push=(0.0, computer.able(w, c)["forward"]))
-        w.step()
-    left = sum(p.fuel for p in w.player.parts if p.kind == "tank") / tank if w.player else 0
-    return w, left
-
-
-def test_strong_ships_reach_orbit_around_the_giant_and_weak_ones_do_not_lift_off():
-    w, left = climb("whaler")
-    assert w.mission.done and 0.1 < left < 0.7
-    assert missions.lowest_point(w) > missions.SAFE_HEIGHT
-    w, left = climb("two-stage", 15)
-    assert w.player.landed and not w.mission.done
-
-
-def test_an_orbit_counts_only_if_it_stays_above_the_ground_and_closes():
-    w = levels.make_world(Design.load("scout").flight_parts(), "giant")
-    b = w.bodies[0]
-    w.player.pos = np.array([0, b.radius + 500.0])
-    speed = b.orbit_speed(b.radius + 500)
-    for share, good in ((0.0, False), (0.95, False), (1.0, True), (1.2, True), (1.5, False)):
-        w.player.vel = np.array([share * speed, 0.0])
-        assert missions.in_orbit(w) == good
-    w.player.vel = np.array([speed, 0.0])
-    assert missions.lowest_point(w) == pytest.approx(500, abs=1)
 
 
 # ---------------------------------------------------------------- tractor beam
@@ -2925,6 +2572,7 @@ def test_saucer_takes_somebody_who_floats_down_when_it_is_shot():
     assert w.herd.taken == 1 and len(w.herd.animals) == 24
     c.command.damage = 5.0
     c.command.used = True                        # nobody flies it any more
+    w.mission.wait = 99                          # and no other one comes
     run(w, 15)
     assert w.herd.taken == 0 and all(a.height == 0 and a.saucer is None for a in w.herd.animals)
 
@@ -2934,10 +2582,67 @@ def test_full_saucer_leaves_with_its_catch():
     assert c not in w.crafts and w.herd.gone == 3 and len(w.herd.animals) == 21
 
 
-def test_every_second_saucer_of_the_invasion_is_after_the_cows():
-    w = mission("saucers", "corsair", "saucers")
+def test_later_every_second_saucer_is_after_the_cows():
+    w = mission("saucers", "corsair")
     c = [hostiles.spawn(w, "saucer", np.array([0.0, 1000.0 + 50 * k]), np.zeros(2)) for k in range(4)]
     assert [x.command.saucer.rustler for x in c] == [False, True, False, True]
+
+
+# ---------------------------------------------------------------- the saucer mother ship
+
+def visited(ship="corsair", seconds=45):
+    random.seed(2)
+    np.random.seed(2)
+    w = mission("carrier", ship)
+    for _ in range(int(seconds / DT)):
+        w.step()
+        if w.boss.landed and len(w.boss.crew) > 2:
+            break
+    return w
+
+
+def test_mother_ship_lands_in_one_piece_and_grays_come_out():
+    w = visited()
+    assert w.boss.landed and w.boss.hull(w) == 1 and len(w.boss.crew) > 2
+    run(w, 25)
+    assert any(c.command.saucer for c in hostiles.ships(w)) and w.player
+
+
+def test_grays_shoot_and_can_be_shot():
+    w = visited()
+    g = w.boss.crew[0]
+    w.player.pos, w.player.vel = g.pos + 60 * g.up, np.zeros(2)
+    w.boss.core.saucer.wait = 99
+    g.wait = 0.0
+    g.update(w, DT)
+    assert w.bullets[-1].hostile and w.bullets[-1].touched >= set(w.boss.crew)
+    w.wear_down(g, 9.0, np.array([1.0, 0]))
+    assert g not in w.boss.crew and g not in w.asteroids
+
+
+def test_mother_ship_beams_drag_the_player_in_until_they_are_shot_off():
+    w = visited()
+    craft = w.boss.craft(w)
+    w.player.pos, w.player.vel = craft.pos + 150 * w.boss.up, np.zeros(2)
+    w.boss.beam_wait = 0.0
+    for _ in range(60):
+        w.player.damage = 0
+        w.step()
+    assert w.boss.grip and w.player.vel @ w.boss.up < -7
+    for p in [p for p in craft.parts if p.kind == "tractor"]:
+        craft = w.boss.craft(w)
+        w.hurt(craft, craft.parts.index(p), 99)
+    w.step()
+    assert w.boss.grip is None
+
+
+def test_mother_ship_dies_with_its_command_module_and_takes_the_crew_along():
+    w = visited()
+    craft = w.boss.craft(w)
+    w.hurt(craft, craft.parts.index(w.boss.core), 99)
+    run(w, 1)
+    assert w.mission.done and not w.boss.crew
+
 
 
 # ---------------------------------------------------------------- the giant whale
@@ -3435,12 +3140,11 @@ def test_career_unlocks_every_part_exactly_once():
     assert list(career.STEPS) == [m.key for m in missions.MISSIONS]
     gained = [k for gains, _ in career.STEPS.values() for k in gains]
     assert sorted([*gained, *career.START]) == sorted(parts.PART_TYPES)
-    assert all(gains for key, (gains, _) in career.STEPS.items() if key != missions.MISSIONS[-1].key)
 
 
 @pytest.mark.parametrize("key, ship, spare", [
     ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("rust", "scout", ()),
-    ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")),
+    ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")), ("carrier", "corsair", ("ion", "plasma")),
     ("whale", "whaler", ()), ("bug", "longbow", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
@@ -3552,3 +3256,18 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     press(pygame.K_ESCAPE)
     game.frame([], DT)
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
+
+
+def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):
+    import main
+    shown = []
+    monkeypatch.setattr(pygame.mouse, "set_cursor", shown.append)
+    game = main.Game((800, 600), 0)
+    game.frame([], DT)
+    assert not shown
+    game.launch(Design.load("scout").flight_parts(), "pad")
+    game.frame([], DT)
+    game.frame([], DT)
+    game.land()
+    game.frame([], DT)
+    assert shown == [game.pointers[True], game.pointers[False]] and shown[0].type == "color"

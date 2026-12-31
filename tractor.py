@@ -66,8 +66,6 @@ def refuse(world, why):
 
 
 def why_not(world):
-    if world.curved:
-        return "The tractor beam does not work in curved space"
     if world.player.charge() < 1:
         return "The tractor beam needs battery charge"
 

@@ -44,6 +44,23 @@ def draw_person(surf, at, legs, way, shirt, panic, patch=False):
         pygame.draw.circle(surf, (120, 40, 40), p(0.09, 0.78), max(1, 0.04 * scale))
 
 
+def draw_gray(surf, at, legs, way, gun):
+    """Small, thin, with a large head. `gun` is the way its gun points, seen from its own feet."""
+    scale = max(1.0, math.dist(at(0, 0), at(1, 0)))
+    line, skin, dark = max(1, int(0.13 * scale)), (164, 184, 170), (96, 112, 106)
+    p = lambda x, y: at(x * way, y)
+    for k in (-1, 1):
+        pygame.draw.line(surf, dark, p(0, 0), p(0.28 * math.sin(2 * legs) * k, -0.9), line)
+    hand = 0.7 * math.cos(gun), 0.35 + 0.7 * math.sin(gun)
+    pygame.draw.line(surf, skin, at(0, 0), at(0, 0.6), max(2, int(0.26 * scale)))
+    pygame.draw.line(surf, skin, at(0, 0.4), at(*hand), line)
+    pygame.draw.line(surf, (120, 240, 255), at(*hand), at(hand[0] * 1.6, 0.35 + (hand[1] - 0.35) * 1.6), max(2, int(0.2 * scale)))
+    pygame.draw.circle(surf, skin, at(0, 1.15), max(2, 0.42 * scale))
+    pygame.draw.circle(surf, skin, at(0, 0.88), max(1, 0.26 * scale))
+    for x in (-0.05, 0.27):
+        pygame.draw.circle(surf, (8, 8, 12), p(x, 1.08), max(1, 0.13 * scale))
+
+
 def draw_barn(surf, at):
     red, dark, white = (165, 60, 50), (92, 34, 32), (232, 226, 214)
     pygame.draw.polygon(surf, red, [at(x, y) for x, y in ((-5, -0.5), (-5, 5), (-3.4, 7.6), (0, 9), (3.4, 7.6), (5, 5), (5, -0.5))])
