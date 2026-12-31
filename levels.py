@@ -30,8 +30,8 @@ class Roswell(World):
 
     def arrange(self, craft, start):
         self.home = None
-        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(620, 2400), air=0.1)
-        self.bodies = [planet]
+        planet = Body("Roswell", np.zeros(2), 420, 5, 9000, (110, 135, 95), belt=(620, 2400), air=0.1)
+        self.bodies = [planet, Body("Zeta", np.array([-17000.0, 15000.0]), 2000, 8, math.inf, (255, 190, 110), deadly=True)]
         self.hostile_wait, self.sent = 5.0, 0
         self.herd = Herd(planet, self.FARMS, self.HERD)
         self.base = Pad(planet)
@@ -159,7 +159,7 @@ class Hive(Deep):
         self.home = None
         moon = Body("Oasis", np.zeros(2), 130, 2.5, 420, (105, 150, 110))
         sahra = Body("Sahra", np.array([1250.0, 450.0]), bug.RADIUS, bug.GRAVITY, 1000, (214, 170, 105))
-        self.bodies = [moon, sahra, Body("Faraway", np.array([0.0, -60000.0]), 900, 1e-6, math.inf, (120, 110, 170))]
+        self.bodies = [moon, sahra, Body("Shams", np.array([15000.0, -14000.0]), 3200, 2, math.inf, (255, 105, 70), deadly=True)]      # an old red star
         self.hostile_wait, self.swarm = math.inf, Swarm()
         self.bugs = [bug.Bug(sahra, [self.NEST + side * a for a in self.PITS]) for side in (-1, 1)]
         self.swarm.place = sahra, 900.0
@@ -206,25 +206,15 @@ class Hive(Deep):
 
 
 class Frontier(World):
-    """The second level of the campaign: Rust with a hangar, next to it Anvil with an enemy base, and Home on the other side."""
+    """The second level of the campaign: the same planets as in the first, with an enemy base on Anvil."""
     map_zoom, radar_range = 0.07, 2500.0
 
     def arrange(self, craft, start):
-        self.home = None
-        rust = Body("Rust", np.array([-5200.0, 0.0]), 450, 4, 2200, (190, 95, 60))
-        anvil = Body("Anvil", np.zeros(2), 500, 4, math.inf, (140, 105, 95))
-        home = Body("Home", np.array([-10600.0, 1200.0]), 600, 6, 2600, (70, 130, 190), air=1.0)
-        self.bodies = [rust, home, anvil]
+        super().arrange(craft, "pad")
         self.hostile_wait = math.inf
-        self.fort = Fort(self, anvil, math.pi / 2)
-        self.pads = [Pad(rust), Pad(home)]
-        self.base = self.pads[0]
+        self.fort = Fort(self, next(b for b in self.bodies if b.name == "Anvil"), math.pi / 2)
+        self.base = self.pads[1]
         self.base.place(craft)
-
-    def step(self):
-        super().step()
-        if self.player:                  # the hangar that counts is the one nearby
-            self.base = min(self.pads, key=lambda pad: self.away(pad.pos))
 
 
 @dataclass(eq=False)

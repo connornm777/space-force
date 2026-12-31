@@ -189,7 +189,7 @@ nothing left it evaporates, and what it was becomes clear.
 **Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
 to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.
 
-**The long way to Rust.** Home, Rust and Anvil share one map. This first mission starts on Home, and Rust is about 5,500 away. Both have a hangar.
+**The long way to Rust.** Levels 1 and 2 take place in the same solar system: the Sun, Home with its moon Pebble, Rust and Anvil. This first mission starts on Home, and Rust is about 5,500 away. Both have a hangar.
 
 **Get off my lawn.** The only mission on foot: a farmer on Roswell with a shotgun against five grays, two and then three. `A` and `D` walk, `W`
 jumps, and the mouse aims and shoots. Their phaser bolts are slow enough to jump over. The gun holds six shells and reloads by itself.

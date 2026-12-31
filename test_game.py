@@ -1883,7 +1883,7 @@ def test_choosing_another_weapon_does_not_fire_the_rail_gun(monkeypatch):
 def siege(at=2350.0, angle=1.2, ship="corsair"):
     w = mission("siege", ship)
     w.populate = lambda: None
-    w.player.pos = at * np.array([math.cos(angle), math.sin(angle)])
+    w.player.pos = w.fort.body.pos + at * np.array([math.cos(angle), math.sin(angle)])
     w.player.vel = np.zeros(2)
     return w
 
@@ -1896,7 +1896,7 @@ def test_base_stands_still_and_survives_its_own_guns():
     assert len(standing) == len(fort.BUILDINGS) + len(fort.GUNS)
     fired = 0
     for _ in range(int(20 / DT)):
-        w.player.pos, w.player.vel = 2350 * np.array([math.cos(1.2), math.sin(1.2)]), np.zeros(2)
+        w.player.pos, w.player.vel = w.fort.body.pos + 2350 * np.array([math.cos(1.2), math.sin(1.2)]), np.zeros(2)
         w.player.pos = w.player.pos + (0, 300 * math.sin(w.time))       # never where they expect it
         before = len(w.slugs)
         w.step()
@@ -3551,7 +3551,7 @@ def test_crossing_starts_on_home_and_ends_on_rust():
     w = mission("crossing", "two-stage")
     run(w, 3)
     assert w.at_base() and w.nearest_body(w.player.pos).name == "Home" and w.mission.stage == 0
-    w.pads[0].place(w.player)
+    w.pads[1].place(w.player)
     run(w, 4)
     assert w.mission.done and w.at_base() and w.nearest_body(w.player.pos).name == "Rust"
 
@@ -3592,3 +3592,14 @@ def test_the_hole_sleeps_during_the_close_pass():
     w = mission("flyby")
     run(w, 2)
     assert w.kraken is None and not any(a.whale for a in w.asteroids)
+
+
+def test_levels_one_and_two_share_a_solar_system_and_the_others_have_a_star():
+    near = [levels.make_world(Design.load("scout").flight_parts(), key).bodies for key in ("pad", "fort")]
+    assert [(b.name, *b.pos) for b in near[0]] == [(b.name, *b.pos) for b in near[1]]
+    assert {b.name for b in near[0]} == {"Sun", "Home", "Pebble", "Rust", "Anvil"}
+    for key in ("roswell", "homestead", "hive"):
+        w = levels.make_world(Design.load("scout").flight_parts(), key)
+        star = w.bodies[-1]
+        assert star.deadly and w.away(star.pos) > 5 * star.radius
+        assert w.nearest_body(w.player.pos) is w.bodies[0] and w.nearest_body(star.pos + (star.radius + 500, 0)) is star

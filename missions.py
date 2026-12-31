@@ -309,7 +309,7 @@ def whale_prey(world):
 
 
 def leave_home(world):
-    world.base = world.pads[1]
+    world.base = world.pads[0]
     world.base.place(world.player)
 
 
@@ -451,7 +451,7 @@ CHAPTERS = [
     Chapter("Level 2", "Rust and Anvil", [
         Mission("crossing", "The long way to Rust", "Leave Home behind and fly to Rust, another planet. Get up to speed, coast across, and turn "
                 "round to brake before you get there. There is a hangar on Rust too.", "fort",
-                [land("Rust", "Land on Rust", lambda w: w.pads[0].pos)], leave_home, ships=["scout", "two-stage"]),
+                [land("Rust", "Land on Rust", lambda w: w.pads[1].pos)], leave_home, ships=["scout", "two-stage"]),
         Mission("rust", "Battle of Rust", "Hostile ships are circling Rust. Take off and destroy all five. The hangar here fixes and "
                 "refills your ship.", "fort",
                 [shoot_down("Hostile ships", 5)], None, send("raider", (1, 2, 2), 5.0), ships=["corsair"]),
