@@ -411,6 +411,8 @@ class Editor:
         self.draw_grid(surf)
         self.draw_left(surf)
         self.draw_right(surf)
+        area = self.grid_area()
+        self.buttons.add(surf, (area.right - 112, area.top + 10, 100, 26), "Sound (F2)", lambda: self.speaker.set_options(True))
         if self.keys_open:
             self.draw_flight_keys(surf)
 
@@ -469,7 +471,6 @@ class Editor:
                      "Left click: place or select    Right click: remove    Drag empty space: box select    "
                      "Wheel: zoom    Middle drag: pan")
         text(surf, help_line, (area.centerx, area.bottom - 14), WARN if self.capture else DIM, 18, "midbottom")
-        text(surf, "F2: mute    F3 / F4: volume", (area.centerx, area.bottom - 34), DIM, 18, "midbottom")
         top = self.draw_briefing(surf, area) if self.in_career else 16
         if self.note:
             text(surf, self.note, (area.centerx, top), WARN, 22, "midtop")

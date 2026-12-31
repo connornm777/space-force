@@ -34,6 +34,7 @@ import mining
 import missiles
 import onfoot
 import missions
+import music
 import parts
 import radar
 import rail
@@ -710,10 +711,15 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     a = sound.Sound()
     before = a.volume
-    assert a.change(sound.pygame.K_F3) and a.change(sound.pygame.K_F2)
+    assert a.change(sound.pygame.K_F3)
+    a.set("music", 0.4)
+    a.mute()
     assert a.master == 0
     b = sound.Sound()
-    assert b.muted and b.volume == pytest.approx(before - sound.STEP)
+    assert b.muted and b.volume == pytest.approx(before - sound.STEP) and b.mix == {"music": 0.4, "effects": 1.0, "ambience": 1.0}
+    (tmp_path / sound.VOLUME_FILE).write_text("0.5 on")           # from before there was a mix
+    c = sound.Sound()
+    assert c.volume == 0.5 and not c.muted and c.mix["music"] == 1
     assert "volume" not in Design.names()
 
 
@@ -1276,7 +1282,7 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     game.frame([], DT)
     seen = set()
     while True:                                  # all the way down, a screen at a time
-        for rect, _ in game.menu.buttons.items[:-2]:
+        for rect, _ in game.menu.buttons.items[:-3]:
             game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
             seen.add(getattr(game.editor.start, "key", game.editor.start))
         if game.menu.scroll >= game.menu.hidden:
@@ -3361,7 +3367,7 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
     press(pygame.K_TAB)
     game.frame([], DT)
-    for rect, _ in game.menu.buttons.items[:-2]:             # locked missions cannot be chosen
+    for rect, _ in game.menu.buttons.items[:-3]:             # locked missions cannot be chosen
         game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
         assert game.editor.start is missions.MISSIONS[0]
     press(pygame.K_ESCAPE)
@@ -3603,3 +3609,78 @@ def test_levels_one_and_two_share_a_solar_system_and_the_others_have_a_star():
         star = w.bodies[-1]
         assert star.deadly and w.away(star.pos) > 5 * star.radius
         assert w.nearest_body(w.player.pos) is w.bodies[0] and w.nearest_body(star.pos + (star.radius + 500, 0)) is star
+
+
+# ---------------------------------------------------------------- boss music
+
+def test_each_boss_has_its_theme_only_while_the_fight_lasts():
+    for key, name in (("mothership", "mothership"), ("carrier", "saucers"), ("queen", "queen"), ("kraken", "dark"), ("rust", None), ("flyby", None)):
+        w = mission(key, "corsair")
+        assert music.theme(w) == name
+        if key == "kraken":
+            w.kraken.phase = "man"
+            assert music.theme(w) is None
+        if key == "queen":
+            w.queen.health = 0
+            w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
+            assert music.theme(w) is None
+    w = siege()
+    assert music.theme(w) == "base"
+    w.player.pos = w.pads[1].pos
+    assert music.theme(w) is None
+    w.fort.buildings.clear()
+    assert music.theme(w) is None
+
+
+def test_every_theme_plays_fades_and_stops(monkeypatch):
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.mixer.quit()
+    pygame.mixer.init(sound.RATE, -16, 2)
+    m = music.Music()
+    for name, file in music.THEMES.items():
+        assert (music.FOLDER / f"{file}.ogg").exists()
+        for _ in range(int(4 / DT)):
+            m.update(DT, name, 0.8)
+        assert m.playing == name and m.level == 1 and not m.broken
+        assert pygame.mixer.music.get_busy() and pygame.mixer.music.get_volume() == pytest.approx(0.8 * music.LOUD, abs=0.02)
+    for _ in range(int(3 / DT)):
+        m.update(DT, None, 0.8)
+    assert m.playing is None and not pygame.mixer.music.get_busy()
+
+
+def test_a_missing_theme_is_downloaded_once(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(music, "FOLDER", tmp_path)
+    monkeypatch.setattr(music.Music, "fetch", staticmethod(asked.append))
+    m = music.Music()
+    if not pygame.mixer.get_init():
+        pygame.mixer.init(sound.RATE, -16, 2)
+    for _ in range(5):
+        m.update(DT, "dark", 1.0)
+    assert asked == ["8-boss-black-hole-monster.ogg"] and m.playing is None
+
+
+def test_sound_options_pause_the_flight_and_set_the_music(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    game.launch(Design.load("scout").flight_parts(), "orbit")
+    flight = game.screen
+    key = lambda k: pygame.event.Event(pygame.KEYDOWN, key=k, mod=0, unicode="")
+    click = lambda kind, pos: pygame.event.Event(kind, button=1, pos=pos, rel=(0, 0), buttons=(1, 0, 0))
+    game.frame([key(pygame.K_w)], DT)
+    assert "w" in flight.held
+    game.frame([key(pygame.K_F2)], DT)
+    time = flight.world.time
+    game.frame([], DT)
+    assert game.speaker.options and flight.world.time == time and not flight.held
+    bar = game.sounds.bars["music"]
+    game.frame([click(pygame.MOUSEBUTTONDOWN, bar.center), click(pygame.MOUSEBUTTONUP, bar.center)], DT)
+    assert game.speaker.mix["music"] == pytest.approx(0.5, abs=0.01)
+    game.frame([], DT)
+    assert game.speaker.music.playing == "dark"                    # something to listen to
+    game.frame([key(pygame.K_ESCAPE)], DT)
+    for _ in range(150):
+        game.frame([], DT)
+    assert game.screen is flight and flight.world.time > time and game.speaker.music.playing is None

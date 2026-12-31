@@ -98,7 +98,10 @@ selects it, and the mouse then fires that group. The groups are listed at top le
 The mouse wheel zooms, out to about 1,000 from your ship.  
 The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows north, south, east and west. The map keeps north up.  
 `Tab` map (drag to look around, wheel to zoom),
-`F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
+`F5` restart, `Esc` hangar, `F1` help, `F2` sound options, `F3`/`F4` volume.
+
+**Sound.** `F2` opens the sound options, with a slider each for everything, boss music, effects and ambience. A flight waits while they are open.
+The base on Anvil, the mothership, the saucers' mother ship, the queen and the last boss have their own music, which repeats until the fight is over.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
@@ -284,6 +287,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `ending.py` | What happens once the last boss is beaten |
 | `harpoon.py`, `tractor.py` | The harpoon and its chain, and the tractor beam |
 | `rail.py` | The rail gun and what its slugs do |
+| `music.py`, `music/`, `soundmenu.py` | Boss music, its files, and the sound options |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |

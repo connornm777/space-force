@@ -20,6 +20,15 @@ function fail(error) {
 const page = {
   size: () => [window.innerWidth, window.innerHeight],
   load() { try { return localStorage.getItem(SAVES) || "{}"; } catch { return "{}"; } },
+  async music(name) {                                       // put a theme where the game looks for it
+    try {
+      const answer = await fetch(`music/${name}`);
+      if (!answer.ok) return;
+      python.FS.mkdirTree("/game/music");
+      python.FS.writeFile(`/game/music/${name}.part`, new Uint8Array(await answer.arrayBuffer()));
+      python.FS.rename(`/game/music/${name}.part`, `/game/music/${name}`);
+    } catch { /* the fight goes on without music */ }
+  },
   store(text) { try { localStorage.setItem(SAVES, text); return true; } catch { return false; } },
 };
 
