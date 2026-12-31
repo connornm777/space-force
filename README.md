@@ -170,9 +170,8 @@ air, but each big piece is a new danger.
 them in, and now and then one lunges further. An arm that is hurt comes after you, and one that holds you lets go when it is hurt
 enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
 
-**Two suns.** Two solar systems 600,000 apart, as a free flight and as the mission *Another sun*. On engines alone the
-trip takes ages, so bring a warp drive. `voyager` needs three or four jumps, with waits in between for its solar panels. Orphan, a dark
-planet halfway, is a place to land and recharge.
+**Two suns.** Two small solar systems, as a free flight and as the mission *Another sun*. The other sun is 50,000 from where you
+start: one warp jump, or several minutes on engines alone. Orphan, a dark planet halfway, is a place to land and recharge.
 
 **Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
 mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a

@@ -2256,8 +2256,9 @@ def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
 
 def test_warp_is_faster_the_emptier_space_is():
     w = levels.make_world(Design.load("voyager").flight_parts(), "stars")
+    assert np.hypot(*(missions.body(w, "Cobalt").pos - w.player.pos)) == pytest.approx(50000, rel=0.02)
     assert warp.top_speed(w, w.home.pos + (0, 1000.0)) == warp.TOP_SPEED
-    assert warp.top_speed(w, voyage.GULF * 0.3) == warp.DEEP_SPEED
+    assert warp.top_speed(w, voyage.GULF * 0.5 + (0, 15000.0)) > 14000 and warp.top_speed(w, -9 * voyage.GULF) == warp.DEEP_SPEED
     assert warp.top_speed(w, w.home.pos + (0, 5600.0)) == pytest.approx(5000)
 
 
@@ -2277,7 +2278,7 @@ def cross_the_gulf(goal):
 
 def test_warping_to_another_sun_takes_several_jumps_and_the_mission_ends_with_a_landing():
     w, jumps = cross_the_gulf("Haven")
-    assert w.player and len(w.player.parts) == len(Design.load("voyager").flight_parts()) and 3 <= jumps <= 8 and w.time < 200
+    assert w.player and len(w.player.parts) == len(Design.load("voyager").flight_parts()) and jumps <= 3 and w.time < 60
     assert w.mission.stage == 1                                    # at the other sun
     haven = missions.body(w, "Haven")
     w.warp = w.course = None
@@ -2287,15 +2288,6 @@ def test_warping_to_another_sun_takes_several_jumps_and_the_mission_ends_with_a_
     c.choose(w, "hover")
     pilot(w, 25, "back", c)
     assert w.mission.done
-
-
-def test_without_warp_the_other_sun_is_out_of_reach():
-    for name in ("voyager", "heavy-lifter", "longbow"):
-        c = Craft(Design.load(name).flight_parts(), (0, 0))
-        fuel = sum(p.fuel for p in c.parts if p.kind == "tank")
-        main = next(p for p in c.parts if p.kind == "thruster")
-        gain = main.type.exhaust * math.log(c.mass / (c.mass - fuel))       # all the speed its fuel can give it, half of it to stop
-        assert np.hypot(*voyage.GULF) / (gain / 2) > 300
 
 
 def test_clicking_a_planet_on_the_map_warps_to_a_place_beside_it(monkeypatch):

@@ -185,7 +185,7 @@ LEVELS = [
     Level("pocket", "Pocket planets", "Eight tiny planets around a small star. Hop from one to the next.", Pocket, gravity=4.0, grounded=True),
     Level("giant", "Colossus", "A huge, heavy planet with three times Home's gravity. Orbit takes seven times the speed.", Giant,
           gravity=18.0, grounded=True),
-    Level("stars", "Two suns", "Two solar systems with a gulf between them that only a warp drive can cross.", Voyage),
+    Level("stars", "Two suns", "Two solar systems with a wide gulf between them. Bring a warp drive.", Voyage),
     Level("arena", "Round and round", "A small round space without a way out. What leaves on one side comes back on the other.", Arena, gravity=4.0),
     Level("ring", "The ring", "Start in the middle of a planet's crowded ring. Bring guns, or steer well.", Ring),
     Level("hole", "Black hole", "It grows with every rock that falls in, and slows your clock when you get close."),
