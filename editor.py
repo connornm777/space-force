@@ -7,7 +7,6 @@ import pygame
 import archangel
 import career
 import levels
-import missions
 import warp
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
@@ -16,15 +15,9 @@ from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, loa
 
 LEFT, RIGHT = 220, 290
 WAYS = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
-SHUT, GOOD = (88, 96, 114), (110, 225, 140)      # locked parts, and finished missions
+GOOD = (110, 225, 140)               # finished missions
 MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
              "left meta", "right meta", "caps lock"}
-
-
-def draw_lock(surf, centre):
-    x, y = centre
-    pygame.draw.circle(surf, SHUT, (x, y - 2), 4, 2)
-    pygame.draw.rect(surf, SHUT, (x - 5, y - 2, 10, 7), border_radius=1)
 
 
 def cell_mapper(centre, size, rot):
@@ -100,8 +93,7 @@ class Editor:
     def pick(self, kind):
         """A click on the parts list."""
         if self.locked(kind):
-            m = career.unlocked_by(kind)
-            self.note = f"{PART_TYPES[kind].name}: win {missions.label(m)}, {m.name}, to unlock it"
+            self.note = "You have not unlocked this part yet"
         else:
             self.tool, self.selected = kind, []
 
@@ -388,7 +380,7 @@ class Editor:
         if self.in_career:
             missing = self.career.missing(self.design)
             if missing:
-                self.note = f"Still locked: {career.named(missing)}"
+                self.note = "This ship has parts that you have not unlocked yet"
                 return
             self.put_away()
         self.speaker.play("launch")
@@ -506,20 +498,17 @@ class Editor:
         self.buttons.add(surf, (12, y, LEFT - 24, 26), "Select (Esc)", lambda: self.set("tool", None),
                          self.tool is None)
         y += 31
-        row = max(15, min(21, (h - 267 - 16 * len(SECTIONS)) // sum(map(len, SECTIONS.values()))))    # leaves room for some ships
-        for title, kinds in SECTIONS.items():
+        shown = {title: open_ones for title, kinds in SECTIONS.items() if (open_ones := [k for k in kinds if not self.locked(k)])}      # no spoilers
+        row = max(15, min(21, (h - 267 - 16 * len(shown)) // sum(map(len, shown.values()))))    # leaves room for some ships
+        for title, kinds in shown.items():
             text(surf, title, (14, y), DIM, 17)
             y += 13
             for kind in kinds:
-                locked = self.locked(kind)
                 r = self.buttons.add(surf, (12, y, LEFT - 24, row - 1), f"       {PART_TYPES[kind].name}",
-                                     lambda kind=kind: self.pick(kind), self.tool == kind, SHUT if locked else INK, "left")
-                if locked:
-                    draw_lock(surf, (r.x + 20, r.centery))
-                else:
-                    draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
-                    if self.in_career and kind in self.career.fresh:
-                        text(surf, "new", (r.right - 6, r.centery), WARN, 17, "midright")
+                                     lambda kind=kind: self.pick(kind), self.tool == kind, INK, "left")
+                draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
+                if self.in_career and kind in self.career.fresh:
+                    text(surf, "new", (r.right - 6, r.centery), WARN, 17, "midright")
                 y += row
             y += 3
         y += 4
