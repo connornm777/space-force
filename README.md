@@ -96,7 +96,7 @@ keys only choose which ones: parts that share a key form a group, pressing the k
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
 The mouse wheel zooms, out to about 1,000 from your ship.  
-The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows north, south, east and west. The map keeps north up.  
+The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows a big arrow towards the original up. The map never turns.  
 `Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` sound options, `F3`/`F4` volume.
 

@@ -1787,7 +1787,7 @@ class Flight:
         return sorted(gaps, key=lambda pair: pair[1])
 
     def draw_compass(self, surf):
-        """Which way each push key moves the ship or, when the view turns with the ship, where north is.
+        """Which way each push key moves the ship or, when the view turns with the ship, a big arrow to where up was.
         Arrows on the rim point to the planets and black holes. The mouse on it shows their names."""
         button, r, turns = self.view_button(), 33, self.controls.ship_up and not self.map
         rim = r + 30
@@ -1808,15 +1808,16 @@ class Flight:
                 box = text(surf, f"{body.name}  {max(0, gap):,.0f}", (x - rim - 12, row), INK, 20, "midright")
                 pygame.draw.circle(surf, HOLE_RIM if body.hole else body.color, (box.left - 10, row), 5, 2 if body.hole else 0)
         angle = self.turn if turns else self.heading + self.turn
-        for k, (name, letter) in enumerate(zip(("forward", "left", "back", "right"), "NWSE")):
-            a = angle + math.pi / 2 * (k + 1)                    # W is ahead and A to its left, just like north and west
+        for k, name in enumerate(() if turns else ("forward", "left", "back", "right")):
+            a = angle + math.pi / 2 * (k + 1)                    # W is ahead and A to its left
             ux, uy = math.cos(a), -math.sin(a)
-            lit = not turns and name in {self.controls.action(key) for key in self.held}
+            lit = name in {self.controls.action(key) for key in self.held}
             color = WARN if k == 0 or lit else INK
             pygame.draw.line(surf, color if lit else (52, 60, 82), (x + ux * 14, y + uy * 14), (x + ux * (r - 10), y + uy * (r - 10)), 2)
-            text(surf, letter if turns else self.controls.keys[name].upper()[:3], (x + ux * r, y + uy * r), color, 24 if lit or k == 0 else 20, "center")
-        c, s = math.cos(self.heading + self.turn), math.sin(self.heading + self.turn)
-        pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 9), (-5, -6), (0, -3), (5, -6))])      # the ship
+            text(surf, self.controls.keys[name].upper()[:3], (x + ux * r, y + uy * r), color, 24 if lit or k == 0 else 20, "center")
+        c, s = math.cos(angle), math.sin(angle)
+        shape = ((0, 38), (-17, 12), (-7, 12), (-7, -34), (7, -34), (7, 12), (17, 12)) if turns else ((0, 9), (-5, -6), (0, -3), (5, -6))      # or the ship
+        pygame.draw.polygon(surf, WARN if turns else INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in shape])
         on = self.controls.ship_up
         pygame.draw.rect(surf, (45, 75, 120) if on else (22, 26, 38), button, border_radius=5)
         pygame.draw.rect(surf, ACCENT if on or button.collidepoint(pygame.mouse.get_pos()) else (52, 60, 82), button, 1, border_radius=5)
