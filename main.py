@@ -4,6 +4,7 @@ import copy
 import pygame
 
 import missions
+import sound
 from editor import Editor
 from flight import Flight
 from menu import LevelMenu
@@ -15,10 +16,11 @@ FPS = 60
 
 
 class Game:
-    def __init__(self):
+    def __init__(self, size=SIZE, flags=pygame.RESIZABLE):
+        pygame.mixer.pre_init(sound.RATE, -16, 2, sound.BUFFER, allowedchanges=0)     # opened once: browsers crash on a second time
         pygame.init()
         pygame.display.set_caption("Space Force")
-        self.surface = pygame.display.set_mode(SIZE, pygame.RESIZABLE)
+        self.surface = pygame.display.set_mode(size, flags)
         self.speaker, self.volume_shown = Sound(), 0.0
         self.editor = Editor(self.launch, self.speaker, self.choose_level)
         self.menu = LevelMenu(self.editor, self.back, self.speaker)
