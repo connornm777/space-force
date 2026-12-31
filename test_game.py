@@ -717,7 +717,7 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
     a.mute()
     assert a.master == 0
     b = sound.Sound()
-    assert b.muted and b.volume == pytest.approx(before - sound.STEP) and b.mix == {"music": 0.4, "effects": 1.0, "ambience": 1.0}
+    assert b.muted and b.volume == pytest.approx(before - sound.STEP) and b.mix == {"music": 0.4, "effects": 1.0, "ambience": 1.0, "levels": 1.0}
     (tmp_path / sound.VOLUME_FILE).write_text("0.5 on")           # from before there was a mix
     c = sound.Sound()
     assert c.volume == 0.5 and not c.muted and c.mix["music"] == 1
@@ -3658,25 +3658,32 @@ def test_levels_one_and_two_share_a_solar_system_and_the_others_have_a_star():
         assert w.nearest_body(w.player.pos) is w.bodies[0] and w.nearest_body(star.pos + (star.radius + 500, 0)) is star
 
 
-# ---------------------------------------------------------------- boss music
+# ---------------------------------------------------------------- music
 
 def test_each_boss_has_its_theme_only_while_the_fight_lasts():
-    for key, name in (("mothership", "mothership"), ("carrier", "saucers"), ("queen", "queen"), ("kraken", "dark"), ("rust", None), ("flyby", None)):
+    for key, name, calm in (("mothership", "mothership", "rust"), ("carrier", "saucers", "roswell"), ("queen", "queen", "hive"), ("kraken", "dark", "holes"),
+                            ("rust", "rust", "rust"), ("flyby", "holes", "holes"), ("comet", "home", "home")):
         w = lair() if key == "kraken" else mission(key, "corsair")
         assert music.theme(w) == name
         if key == "kraken":
             w.kraken.phase = "man"
-            assert music.theme(w) is None
+            assert music.theme(w) is None                          # the end is quiet
         if key == "queen":
             w.queen.health = 0
             w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
-            assert music.theme(w) is None
+            assert music.theme(w) == calm
     w = siege()
     assert music.theme(w) == "base"
     w.player.pos = w.pads[1].pos
-    assert music.theme(w) is None
+    assert music.theme(w) == "rust"
     w.fort.buildings.clear()
-    assert music.theme(w) is None
+    assert music.theme(w) == "rust"
+
+
+def test_every_level_of_the_campaign_has_its_own_track():
+    tracks = [{music.LEVELS[m.start] for m in c.missions} for c in missions.CHAPTERS]
+    assert all(len(t) == 1 for t in tracks) and len(set.union(*tracks)) == 5
+    assert set(music.LEVELS) == {level.key for level in levels.LEVELS} - {levels.TEST}
 
 
 def test_every_theme_plays_fades_and_stops(monkeypatch):
@@ -3707,6 +3714,25 @@ def test_a_missing_theme_is_downloaded_once(monkeypatch, tmp_path):
     assert asked == ["8-boss-black-hole-monster.ogg"] and m.playing is None
 
 
+def test_the_level_track_goes_on_until_the_boss_theme_is_there(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.mixer.quit()
+    pygame.mixer.init(sound.RATE, -16, 2)
+    calm, boss = (f"{music.THEMES[name]}.ogg" for name in ("holes", "dark"))
+    (tmp_path / calm).write_bytes((music.FOLDER / calm).read_bytes())
+    theirs = (music.FOLDER / boss).read_bytes()
+    monkeypatch.setattr(music, "FOLDER", tmp_path)
+    m = music.Music()
+    for want in ("holes", "dark"):
+        for _ in range(int(3 / DT)):
+            m.update(DT, want, 1.0)
+        assert m.playing == "holes" and m.level == 1
+    (tmp_path / boss).write_bytes(theirs)
+    for _ in range(int(4 / DT)):
+        m.update(DT, "dark", 1.0)
+    assert m.playing == "dark" and m.level == 1
+
+
 def test_sound_options_pause_the_flight_and_set_the_music(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
@@ -3725,9 +3751,15 @@ def test_sound_options_pause_the_flight_and_set_the_music(monkeypatch):
     bar = game.sounds.bars["music"]
     game.frame([click(pygame.MOUSEBUTTONDOWN, bar.center), click(pygame.MOUSEBUTTONUP, bar.center)], DT)
     assert game.speaker.mix["music"] == pytest.approx(0.5, abs=0.01)
-    game.frame([], DT)
+    for _ in range(150):
+        game.frame([], DT)
     assert game.speaker.music.playing == "dark"                    # something to listen to
+    bar = game.sounds.bars["levels"]
+    game.frame([click(pygame.MOUSEBUTTONDOWN, bar.center), click(pygame.MOUSEBUTTONUP, bar.center)], DT)
+    for _ in range(300):
+        game.frame([], DT)
+    assert game.speaker.music.playing == "home" and pygame.mixer.music.get_volume() == pytest.approx(0.5 * music.LOUD * game.speaker.volume, abs=0.02)
     game.frame([key(pygame.K_ESCAPE)], DT)
     for _ in range(150):
         game.frame([], DT)
-    assert game.screen is flight and flight.world.time > time and game.speaker.music.playing is None
+    assert game.screen is flight and flight.world.time > time and game.speaker.music.playing == "home"

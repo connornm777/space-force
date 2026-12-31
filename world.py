@@ -152,7 +152,7 @@ class World:
     def __init__(self, parts, start="pad"):
         """`start` is the key of a level or a Mission. Use levels.make_world, which picks the right kind of world."""
         mission = None if isinstance(start, str) else start
-        start = mission.start if mission else start
+        self.level = start = mission.start if mission else start      # the key of the level, see levels.py
         self.asteroids, self.bullets, self.sparks = [], [], []
         self.beams, self.missiles, self.blasts, self.slugs = [], [], [], []
         self.targeting = None      # missile lock in progress
