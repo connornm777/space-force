@@ -5,8 +5,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import hostiles
 import missions
 from arena import Arena
+from bug import Dunes
 from comet import Approach
 from craft import WHEEL, cross, perp
 from fluid import Fluid
@@ -158,12 +160,22 @@ class Deep(World):
     """Empty space, far from everything, with something enormous in it."""
     most_hostiles, map_zoom = 0, 0.6
     ROCKS, NEAR = 60, 650.0
+    PREY, PREY_WAIT, appear_at = 2, 7.0, 380.0           # enemies that come to stop a tame whale
 
     def arrange(self, craft, start):
         self.home = None
         self.bodies = [Body("Faraway", np.array([0.0, -30000.0]), 900, 3, math.inf, (120, 110, 170))]
         self.hostile_wait = math.inf
+        self.prey_wait = 3.0
         self.whale = Whale(self, craft.pos + (-1000.0, 420.0), 0.0)
+
+    def step(self):
+        super().step()
+        if self.whale.tamed and not self.whale.dead and self.player:
+            self.prey_wait -= 1 / 60
+            if self.prey_wait <= 0 and len(hostiles.enemies(self)) < self.PREY:
+                self.prey_wait = self.PREY_WAIT
+                hostiles.spawn(self, "raider")
 
     def populate(self):
         """Drifting rocks to throw. The whale pushes itself off them."""
@@ -220,6 +232,7 @@ LEVELS = [
     Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, pull you in, and steal cows.", Invasion),
     Level("farm", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Farm, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
+    Level("bug", "The dunes", "A desert planet full of sand pits. Do not land there.", Dunes),
     Level("kraken", "The hungry dark", "Something lives in this black hole, and its arms are longer than you think.", Lair),
     Level("comet", "The comet", "Deep space, next to a comet that is falling towards Home.", Approach, free=False),
     Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),

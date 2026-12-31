@@ -1,4 +1,7 @@
-"""Something that lives in a black hole. Its arms reach out, take hold of ships and asteroids, and drag them in."""
+"""Something that lives in a black hole. Its arms reach out, take hold of ships and asteroids, and drag them in.
+
+Once all its arms are off, the hole swells and the pilot has to outrun it. Then it throws small black holes, each one
+a piece of itself, until nothing is left of the dark. Inside was an ordinary man with an eye patch."""
 import math
 import random
 
@@ -12,7 +15,7 @@ START = 820.0                       # the player's first orbit
 ARMS, JOINTS = 6, 15
 REACH, LONGEST = 520.0, 900.0       # how far from the hole an arm goes, and how far after somebody who hurts it
 THICK, THIN = 17.0, 3.5             # radius of an arm at its root and at its tip
-HEALTH, FLINCH = 800.0, 150.0       # and how much hurt makes it let go of what it holds
+HEALTH, FLINCH = 1500.0, 250.0      # and how much hurt makes it let go of what it holds
 SPEED, AGILITY = 125.0, 170.0       # of a tip that reaches for something
 TRY_TIME, REST = 7.0, (2.5, 6.0)    # seconds until it gives up, and between attempts
 GRIP, REEL = 140.0, 38.0            # force it pulls ships with, and speed at which it reels them in
@@ -24,6 +27,15 @@ REGROW = 30.0
 SCORE = 150
 ROCKS, ROCK_DELAY = 32, 2.5 * HOLE_SPAWN_DELAY
 
+WARNING, SWELL_TIME, CALM = 4.0, 13.0, 3.0       # seconds before it swells, while it does, and before it throws
+SWOLLEN, SWELL_PULL = 650.0, 1.6e6    # radius it grows to, and how strongly it pulls from then on
+THROWS, THROW_WAIT = 11, (3.4, 1.7) # small black holes, and seconds between them: at first, and at the end
+SPAWN_RADIUS, SPAWN_REACH, SPAWN_PULL, SPAWN_SPEED, SPAWN_TIME = 10.0, 95.0, 42000.0, 150.0, 16.0
+THROW_AT = 1700.0                   # it waits until the ship is this close
+FADE = 3.0                          # seconds in which the last of the dark evaporates
+MAN, MAN_HEALTH, PADDLE = 1.4, 60.0, 9.0     # who was in there: his size, health, and speed when he swims away
+MAN_SCORE = 5000
+
 
 def direction(a):
     return np.array([math.cos(a), math.sin(a)])
@@ -32,6 +44,23 @@ def direction(a):
 def turn_to(now, want, most):
     off = (want - now + math.pi) % (2 * math.pi) - math.pi
     return now + max(-most, min(most, off))
+
+
+class Dark(Body):
+    """A black hole that is alive. It does not slow ships far away from it, however large it gets."""
+    light_speed = 400.0
+
+    def clock(self, r):
+        return max(0.5, super().clock(r))
+
+
+class Man(Asteroid):
+    """The one who was in the hole all along."""
+    toughness, limb = MAN_HEALTH, True
+
+    def __init__(self, owner, pos):
+        super().__init__(pos, (0, 0), MAN)
+        self.whale, self.mass, self.spin = owner, 90.0, 0.0
 
 
 class Flesh(Asteroid):
@@ -70,6 +99,10 @@ class Kraken:
         self.arms = [Arm(self, k) for k in range(ARMS)]
         self.severed = []           # [points, radii, velocity, age] of arms that were cut off
         self.cut, self.roar, self.lunge = 0, 0.0, LUNGE[0]
+        self.phase, self.time = "arms", 0.0      # then swell, throw, fade, man and dead; and seconds in it
+        self.small, self.left, self.wait = [], THROWS, 0.0           # [body, velocity, age] of thrown holes, and how many are to come
+        self.start = hole.radius                 # its radius when it began to swell
+        self.eye, self.health = None, MAN_HEALTH
         for arm in self.arms:
             self.place(world, arm, None)
             world.asteroids += arm.joints
@@ -77,6 +110,12 @@ class Kraken:
     # ------------------------------------------------------------ being hurt
 
     def wound(self, world, amount, piece):
+        if piece is self.eye:
+            self.health -= amount
+            piece.glow = max(piece.glow, 0.15)
+            if self.health <= 0 and self.phase == "man":
+                self.die(world)
+            return
         arm = piece.arm
         if not arm.alive:
             return
@@ -102,6 +141,20 @@ class Kraken:
         world.score += SCORE
         world.events.append("It lost an arm")
         self.call(world, arm.tip)
+        if not any(a.alive for a in self.arms):
+            self.enter("swell")
+            self.start = self.hole.radius
+            world.events.append("Something is wrong with the dark")
+
+    def enter(self, phase):
+        self.phase, self.time = phase, 0.0
+
+    @property
+    def share(self):
+        """How much is left of what the pilot has to get through now, from 1 to 0."""
+        if self.phase == "arms":
+            return sum(max(0.0, a.health) for a in self.arms if a.alive) / HEALTH / ARMS
+        return max(0.0, self.health / MAN_HEALTH) if self.phase in ("man", "dead") else self.left / THROWS
 
     def call(self, world, pos):
         world.noise("whale", pos)
@@ -167,6 +220,11 @@ class Kraken:
             old[0] = old[0] + old[2] * dt - (old[0] - self.hole.pos) * 0.12 * old[3] * dt
             old[3] += dt
         self.severed = [s for s in self.severed if s[3] < 5]
+        self.time += dt
+        self.move_small(world, dt)
+        if self.phase != "arms":
+            {"swell": self.swell, "throw": self.throw, "fade": self.fade, "man": self.hunt, "dead": lambda *_: None}[self.phase](world, dt)
+            return
         self.lunge -= dt
         if self.lunge <= 0:
             self.lunge = random.uniform(*LUNGE)
@@ -182,6 +240,101 @@ class Kraken:
                 continue
             self.move(world, arm, dt)
             self.place(world, arm, dt)
+
+    # ------------------------------------------------------------ once the arms are gone
+
+    def resize(self, radius, pull):
+        self.hole.radius, self.hole.surface_gravity = radius, pull / radius ** 2
+
+    def swell(self, world, dt):
+        if self.time < WARNING:
+            return
+        if self.time - dt < WARNING:
+            world.events.append("It is growing. Get away from it!")
+            self.call(world, self.hole.pos)
+        k = min(1.0, (self.time - WARNING) / SWELL_TIME)
+        self.resize(self.start + (SWOLLEN - self.start) * k * (0.6 + 0.4 * k), SWELL_PULL)
+        self.roar = max(self.roar, 0.7 * (k < 1))
+        if self.time > WARNING + SWELL_TIME + CALM:
+            self.enter("throw")
+
+    def throw(self, world, dt):
+        """Each small hole is a piece of itself, so it shrinks with every one."""
+        self.wait -= dt
+        goal = self.start + (SWOLLEN - self.start) * self.left / THROWS
+        if self.hole.radius > goal:
+            self.resize(max(goal, self.hole.radius - 40 * dt), SWELL_PULL * (0.3 + 0.7 * self.left / THROWS))
+        if self.wait > 0 or world.player is None:
+            return
+        if not self.left:
+            self.enter("fade")
+            world.events.append("The dark is falling apart")
+            self.start = self.hole.radius
+            return
+        if self.gap(world.player) > THROW_AT:
+            return
+        self.left -= 1
+        early, late = THROW_WAIT
+        self.wait = late + (early - late) * self.left / THROWS + (2.0 if not self.left else 0.0)
+        rel = world.player.pos - self.hole.pos
+        out = rel / max(math.hypot(*rel), 1e-6)
+        start = self.hole.pos + out * (self.hole.radius + SPAWN_RADIUS)
+        rel, vel = world.player.pos - start, world.player.vel
+        time = 0.0
+        for _ in range(4):                       # where the ship will be if it keeps going
+            time = math.hypot(*(rel + vel * time)) / SPAWN_SPEED
+        way = rel + vel * min(time, 6.0)
+        body = Dark("Small black hole", start, SPAWN_RADIUS, SPAWN_PULL / SPAWN_RADIUS ** 2, SPAWN_REACH, (0, 0, 0), deadly=True, hole=True)
+        self.small.append([body, way / max(math.hypot(*way), 1e-6) * SPAWN_SPEED, 0.0])
+        world.bodies.insert(0, body)             # close by, only its own pull counts
+        world.noise("hole-go", start)
+        self.roar = 0.8
+
+    def move_small(self, world, dt):
+        for entry in list(self.small):
+            body, vel, age = entry
+            body.pos = body.pos + vel * dt
+            entry[2] += dt
+            if age > SPAWN_TIME or self.phase == "man" and age > SPAWN_TIME / 2:
+                self.small.remove(entry)
+                world.bodies.remove(body)
+                world.burst(body.pos, vel, 15)
+
+    def fade(self, world, dt):
+        k = min(1.0, self.time / FADE)
+        self.resize(max(1.0, self.start * (1 - k)), 2e5 * (1 - k) + 1)
+        if k < 1:
+            return
+        world.bodies[world.bodies.index(self.hole)] = Body("Nothing", np.array([0.0, -60000.0]), 900, 1e-6, math.inf, (30, 30, 40))
+        self.eye = Man(self, self.hole.pos)
+        world.asteroids.append(self.eye)
+        self.enter("man")
+        world.burst(self.hole.pos, np.zeros(2), 60)
+        world.noise("hole-out", self.hole.pos)
+        self.call(world, self.hole.pos)
+        world.events.append("It was only a man with an eye patch")
+
+    def hunt(self, world, dt):
+        """The man floats there and paddles away from the ship, slowly. Flying into him is enough."""
+        man, craft = self.eye, world.player
+        if craft is None:
+            return
+        rel = man.pos - craft.pos
+        want = craft.vel * min(1.0, 200 / max(math.hypot(*rel), 1e-6)) + rel / max(math.hypot(*rel), 1e-6) * PADDLE
+        change = want - man.vel
+        man.vel = man.vel + change * min(1.0, 14 * dt / max(math.hypot(*change), 1e-6))
+        if math.hypot(*rel) < craft.radius + 3 and np.hypot(*(craft.world_parts() - man.pos).T).min() < 0.5 + man.radius:
+            self.wound(world, MAN_HEALTH, man)
+
+    def die(self, world):
+        self.enter("dead")
+        world.asteroids.remove(self.eye)
+        world.score += MAN_SCORE
+        world.burst(self.eye.pos, self.eye.vel, 30)
+        world.noise("crunch", self.eye.pos)
+        world.events.append("He is gone. It is quiet now")
+
+    # ------------------------------------------------------------ the arms
 
     def move(self, world, arm, dt):
         hole, player = self.hole.pos, world.player
@@ -335,7 +488,7 @@ class Lair(World):
 
     def arrange(self, craft, start):
         self.home = None
-        hole = Body("It", np.zeros(2), HORIZON, SURFACE_GRAVITY, math.inf, (0, 0, 0), deadly=True, hole=True)
+        hole = Dark("It", np.zeros(2), HORIZON, SURFACE_GRAVITY, math.inf, (0, 0, 0), deadly=True, hole=True)
         self.bodies = [hole]
         craft.pos, craft.vel = np.array([0.0, START]), np.array([hole.orbit_speed(START), 0.0])
         self.kraken = Kraken(self, hole)
@@ -344,16 +497,18 @@ class Lair(World):
             self.add_rock(random.uniform(350, 1000))
 
     def add_rock(self, r):
-        hole, out = self.bodies[0], direction(random.uniform(0, 2 * math.pi))
+        hole, out = self.kraken.hole, direction(random.uniform(0, 2 * math.pi))
         if math.hypot(*(out * r - self.player.pos)) > 150:
             self.asteroids.append(Asteroid(out * r, -perp(out) * hole.orbit_speed(r) * random.uniform(0.75, 1.05), random.uniform(1.5, 5.5)))
 
     def step(self):
         super().step()
         self.kraken.update(self, DT)
+        if self.kraken.phase != "arms":
+            self.hostile_wait = math.inf             # nobody else dares to come near
 
     def populate(self):
-        if self.player is None:
+        if self.player is None or self.kraken.phase in ("man", "dead"):
             return
         self.asteroids = [a for a in self.asteroids if a.whale or math.hypot(*a.pos) < 2500]
         self.spawn_wait -= DT

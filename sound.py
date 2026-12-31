@@ -290,7 +290,12 @@ def flight_loops(world, ear):
         loops["dread"] = 1 / (1 + (max(0.0, near) / 200) ** 2)
     if world.kraken:
         near = min((math.hypot(*(ear - j.pos)) - j.radius for a in world.kraken.arms if a.alive for j in a.joints), default=math.inf)
-        loops["dread"] = 1 / (1 + (max(0.0, near) / 130) ** 2)
+        beast = world.kraken
+        if beast.phase in ("swell", "throw"):
+            near = math.hypot(*(ear - beast.hole.pos)) - beast.hole.radius
+        loops["dread"] = 1 / (1 + (max(0.0, near) / (130 if beast.phase == "arms" else 500)) ** 2)
+    if world.bug and world.bug.out and not world.bug.dead:
+        loops["dread"] = 0.7 / (1 + (math.hypot(*(ear - world.bug.head)) / 300) ** 2)
     if world.player and world.player.wind > 60:
         loops["wind"] = min(0.9, world.player.wind / 2500 + 0.1)
     if boss:

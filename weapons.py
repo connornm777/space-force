@@ -15,6 +15,7 @@ BULLET_DAMAGE = 0.14                       # share of an ordinary part destroyed
 PLASMA_SPEED, PLASMA_LIFE, PLASMA_SIZE = 110.0, 8.0, 0.8       # half as fast as bullets, and wide
 PLASMA_DELAY, PLASMA_COST = 1.2, 15.0      # seconds between bolts, battery charge for each
 PLASMA_MASS, PLASMA_DAMAGE, PLASMA_CHIP = 0.05, 0.45, 25.0     # damage to every part and every asteroid on the way
+LIMB_BURN = 0.4                            # a bolt goes through many pieces of a long beast, so each takes less
 PLASMA_COOLING = 0.85                      # share of its heat it keeps after each part it burns
 MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
@@ -235,7 +236,7 @@ def move_bullets(world, dt):
                     spent.add(k)
                 world.burst(pos[k] + vel[k] * dt * when[k, m], rocks[m].vel, 4)
                 world.noise("hit", rocks[m].pos)
-                pieces = world.wear_down(rocks[m], b.chip * force_of(world, vel[k], rocks[m].vel, pos[k], b.speed), vel[k], scores=not b.hostile)
+                pieces = world.wear_down(rocks[m], b.chip * (LIMB_BURN if b.touched is not None and rocks[m].limb else 1) * force_of(world, vel[k], rocks[m].vel, pos[k], b.speed), vel[k], scores=not b.hostile)
                 if b.touched is not None:
                     b.touched.update([rocks[m], *pieces])
     for m in world.missiles:

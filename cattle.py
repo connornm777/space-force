@@ -23,8 +23,8 @@ def draw_cow(surf, at, legs, way=1):
     pygame.draw.circle(surf, SPOTS, p(0.87, 0.78), max(1, 0.12 * scale))
 
 
-def draw_person(surf, at, legs, way, shirt, panic):
-    """The feet are at -0.8. In a panic the arms are up."""
+def draw_person(surf, at, legs, way, shirt, panic, patch=False):
+    """The feet are at -0.8. In a panic the arms are up. The patch is for a man who has lost an eye."""
     scale = max(1.0, math.dist(at(0, 0), at(1, 0)))
     line = max(1, int(0.18 * scale))
     p = lambda x, y: at(x * way, y)
@@ -35,6 +35,13 @@ def draw_person(surf, at, legs, way, shirt, panic):
     pygame.draw.line(surf, SHIRTS[shirt % len(SHIRTS)], p(0, 0), p(0, 0.6), max(2, int(0.36 * scale)))
     pygame.draw.circle(surf, HAIR, p(-0.04, 0.95), max(1, 0.24 * scale))
     pygame.draw.circle(surf, SKIN, p(0.05, 0.88), max(1, 0.2 * scale))
+    if patch and scale > 5:
+        black = (12, 12, 16)
+        pygame.draw.line(surf, black, p(-0.13, 1.03), p(0.22, 0.86), max(1, int(0.04 * scale)))
+        pygame.draw.circle(surf, black, p(0.0, 0.92), max(1, 0.07 * scale))
+        pygame.draw.circle(surf, (250, 250, 250), p(0.15, 0.92), max(1, 0.05 * scale))
+        pygame.draw.circle(surf, black, p(0.16, 0.92), max(1, 0.025 * scale))
+        pygame.draw.circle(surf, (120, 40, 40), p(0.09, 0.78), max(1, 0.04 * scale))
 
 
 def draw_barn(surf, at):

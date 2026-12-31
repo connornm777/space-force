@@ -23,13 +23,14 @@ STEPS = {
     "comet": (("gyro",), "A battering ram on the nose lets you push the comet without breaking your ship. Bring several main thrusters."),
     "needle": (("separator",), "A gyroscope turns the ship fast and keeps it steady between the two holes."),
     "giant": (("warpdrive",), "Bring three or more main thrusters and plenty of tanks. A separator lets you drop the empty ones on the way up."),
-    "stars": (("rail", "slugs"), "You need a warp drive, and two batteries give you two jumps. Keep the ship small and well braced, or turns will snap it."),
-    "siege": (("tractor",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship."),
-    "saucers": (("wheel",), "A tractor beam can catch the rocks they throw and throw them back. It needs a battery."),
+    "stars": (("rail",), "You need a warp drive, and two batteries give you two jumps. Keep the ship small and well braced, or turns will snap it."),
+    "siege": (("slugs",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, and landing refills it."),
+    "saucers": (("wheel",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first."),
     "farm": (("harpoon",), "Build a car: two or more wheels in a row underneath, guns on top, and a thruster pointing down to jump."),
-    "whale": (("plasma",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
-    "kraken": (("field",), "Plasma goes right through an arm. Guns work well too. Bring enough thrust to pull free."),
-    "mothership": ((), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
+    "whale": (("tractor",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
+    "bug": (("field",), "A rail gun hurts it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
+    "mothership": (("plasma",), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
+    "kraken": ((), "The end. Plasma goes right through an arm. Besides that, bring strong engines and enough fuel to outrun the dark."),
 }
 
 

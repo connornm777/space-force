@@ -26,6 +26,7 @@ import air
 import arena
 import career
 import comet
+import bug
 import kraken
 import missiles
 import missions
@@ -2764,6 +2765,8 @@ def test_every_second_saucer_of_the_invasion_is_after_the_cows():
 # ---------------------------------------------------------------- the giant whale
 
 def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
+    random.seed(2)
+    np.random.seed(2)
     w = mission("whale", "scout")
     run(w, 60)
     assert w.player is None and any("swallowed" in e for e in w.events)
@@ -2793,7 +2796,7 @@ def whale_ride(seconds, seed=1):
         fire = "2" if not whale.saddle and (hooked or whale.mood != "charge" and far < 225 and k % 40 < 3) else None
         w.hold(set(), turn, c.pos + way * far + piece.vel * far / 240, fire, push)
         w.step()
-        if w.mission.done or w.player is None:
+        if w.whale.tamed or w.player is None:
             break
     return w
 
@@ -2801,7 +2804,8 @@ def whale_ride(seconds, seed=1):
 def test_whale_can_be_harpooned_ridden_and_tamed():
     w = whale_ride(90)
     whale = w.whale
-    assert w.mission.done and whale.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
+    w.prey_wait = math.inf
+    assert w.mission.stage == 0 and whale.tamed and len(w.player.parts) == len(Design.load("whaler").parts)
     goal = whale.body[0].pos + (0, 500.0)
     for _ in range(int(25 / DT)):                # it turns and swims to the mouse, with the ship on its back
         w.hold(set(), None, goal, None)
@@ -2811,6 +2815,19 @@ def test_whale_can_be_harpooned_ridden_and_tamed():
     harpoon.release(w)
     run(w, 6)
     assert whale.saddle is None and w.player and len(w.player.parts) == len(Design.load("whaler").parts)
+
+
+def test_tame_whale_eats_the_ships_that_come():
+    random.seed(1)
+    np.random.seed(1)
+    w = whale_ride(90)
+    for _ in range(int(120 / DT)):
+        if w.mission.done or w.player is None:
+            break
+        prey = missions.nearest_enemy(w)
+        w.hold(set(), None, w.whale.mouth + w.whale.way * 200 if prey is None else prey.copy(), None)
+        w.step()
+    assert w.mission.done and w.whale.eaten >= missions.PREY
 
 
 @pytest.mark.parametrize("side", [0, 1])
@@ -2872,7 +2889,7 @@ def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
     w.shatter(body[3], np.array([1.0, 0]))
     assert body[3] in w.asteroids and 0 < w.whale.health < whale.HEALTH
     w.wear_down(body[2], whale.HEALTH / whale.SOAK, np.array([1.0, 0]))
-    w.step()
+    run(w, 0.1)
     assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)
 
 
@@ -3041,19 +3058,123 @@ def test_flying_out_of_reach_breaks_free():
     assert not w.kraken.holding(w.player) and arm.alive
 
 
-def test_cutting_off_all_arms_wins_and_they_stay_off():
+def test_arms_grow_back_only_in_free_flight():
     w = lair(pos=(0.0, 1500.0))
     for arm in w.kraken.arms:
         assert not w.mission.done
         w.wear_down(arm.joints[3], kraken.HEALTH + 1, np.zeros(2))
-    run(w, kraken.REGROW + 2)
-    assert w.mission.done and not any(a.limb for a in w.asteroids)
+    run(w, 1)
+    assert w.kraken.phase == "swell" and w.mission.stage == 1 and not any(a.limb for a in w.asteroids)
     w = levels.make_world(Design.load("corsair").flight_parts(), "kraken")
     w.populate, w.hostile_wait = (lambda: None), math.inf
     w.wear_down(w.kraken.arms[0].joints[3], kraken.HEALTH + 1, np.zeros(2))
     assert not w.kraken.arms[0].alive
     run(w, kraken.REGROW + 1)
     assert w.kraken.arms[0].alive
+
+
+def armless(gap):
+    w = lair(pos=(0.0, gap))
+    w.player.vel = np.zeros(2)
+    for arm in w.kraken.arms:
+        w.wear_down(arm.joints[3], kraken.HEALTH + 1, np.zeros(2))
+    return w
+
+
+def test_hole_swells_and_swallows_whoever_stays():
+    near, far = armless(500.0), armless(1500.0)
+    for w in (near, far):
+        for _ in range(int((kraken.WARNING + kraken.SWELL_TIME) * 60)):
+            if w.player:
+                w.player.vel = np.zeros(2)                 # it does not even try to get away
+            w.step()
+    assert near.player is None and far.player is not None
+    assert far.kraken.hole.radius == pytest.approx(kraken.SWOLLEN)
+
+
+def test_hole_throws_small_ones_until_only_a_man_is_left():
+    random.seed(2)
+    w = armless(1500.0)
+    k, sizes, most = w.kraken, [], 0
+    for _ in range(60 * 90):
+        w.player.pos, w.player.vel = np.array([0.0, 1500.0]), np.zeros(2)
+        for entry in list(k.small):
+            if entry[0].pos[1] > 1350:                     # not today
+                entry[2] = kraken.SPAWN_TIME + 1
+        w.step()
+        most = max(most, len(k.small))
+        if k.phase == "throw" and k.left not in [n for n, _ in sizes]:
+            sizes.append((k.left, k.hole.radius))
+        if k.phase == "man":
+            break
+    assert k.phase == "man" and most > 0 and len(sizes) == kraken.THROWS + 1
+    assert all(a[1] > b[1] for a, b in zip(sizes[1:], sizes[2:]))
+    assert k.hole not in w.bodies and k.eye.radius < 2 and not w.mission.done
+    w.player.pos, w.player.vel = k.eye.pos + (0.0, 40.0), np.array([0.0, -30.0])        # fly into him
+    run(w, 4)
+    assert k.phase == "dead" and w.mission.done
+
+
+def test_a_small_hole_kills_a_ship_that_does_not_dodge():
+    random.seed(1)
+    w = armless(1200.0)
+    w.kraken.enter("throw")
+    w.kraken.resize(kraken.SWOLLEN, 1.0)
+    for _ in range(60 * 30):
+        w.step()
+        if w.player is None:
+            break
+    assert w.player is None
+
+
+# ---------------------------------------------------------------- the ant lion
+
+def dunes(gap, name="corsair"):
+    w = mission("bug", name)
+    w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + gap]), np.zeros(2)
+    return w
+
+
+def test_ant_lion_comes_up_near_the_ship_and_flings_boulders():
+    random.seed(4)
+    w = dunes(450.0)
+    for _ in range(60 * 12):
+        w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + 450.0]), np.zeros(2)
+        w.step()
+        if any(not a.whale for a in w.asteroids):
+            break
+    assert w.bug.out and w.bug.head[1] > 0
+    rock = next(a for a in w.asteroids if not a.whale)
+    assert rock.vel @ (w.player.pos - rock.pos) > 0
+
+
+def test_ant_lion_bites_ships_that_come_close():
+    for gap, bitten in ((60.0, True), (400.0, False)):
+        random.seed(5)
+        w = dunes(gap)
+        w.bug.fling = lambda *a: None
+        parts = len(w.player.parts)
+        for _ in range(60 * 15):
+            if w.player is None:
+                break
+            w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + gap]), np.zeros(2)
+            w.step()
+        left = len(w.player.parts) if w.player else 0
+        assert (left < parts / 2) if bitten else left == parts
+
+
+def test_ant_lion_head_is_weakest_and_killing_it_wins():
+    w = dunes(500.0)
+    b = w.bug
+    while not b.out:
+        w.step()
+    w.wear_down(b.body[3], 100, np.zeros(2))
+    assert b.health == pytest.approx(bug.HEALTH - 100 * bug.SHELL)
+    w.wear_down(b.body[0], 100, np.zeros(2))
+    assert b.health == pytest.approx(bug.HEALTH - 100 * bug.SHELL - 100)
+    w.wear_down(b.body[0], bug.HEALTH, np.zeros(2))
+    run(w, 2)
+    assert b.dead and w.mission.done
 
 
 # ---------------------------------------------------------------- the career
@@ -3072,8 +3193,9 @@ def test_career_unlocks_every_part_exactly_once():
 @pytest.mark.parametrize("key, ship, spare", [
     ("pebble", "sparrow", ()), ("arena", "scout", ()), ("belt", "scout", ()), ("jump", "scout", ()), ("ambush", "scout", ()),
     ("hole", "scout", ()), ("hopper", "scout", ()), ("comet", "scout", ()), ("needle", "scout", ()), ("giant", "whaler", ("harpoon", "tractor")),
-    ("stars", "voyager", ()), ("siege", "longbow", ()), ("saucers", "corsair", ("field", "plasma")), ("farm", "buggy", ("harpoon",)),
-    ("whale", "whaler", ()), ("kraken", "corsair", ("field",)), ("mothership", "corsair", ())])
+    ("stars", "voyager", ()), ("siege", "longbow", ("slugs",)), ("saucers", "corsair", ("field", "plasma")), ("farm", "buggy", ("harpoon",)),
+    ("whale", "whaler", ("tractor",)), ("bug", "longbow", ()),
+    ("mothership", "corsair", ("plasma",)), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
     c = career.Career()

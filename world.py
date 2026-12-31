@@ -26,6 +26,7 @@ REFUEL_RATE = 0.8          # per tank per second while landed
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
 RESTOCK_RATE = 0.2         # share of each ammo store refilled per second while landed
 KILL_SCORE = 100
+EXPLOSION = 500.0          # damage a missile does to a beast too big to shatter
 CRACKS = 7                 # that show on an asteroid just before it breaks
 BOUNCE, GRIP = 0.5, 0.85   # speed an asteroid keeps when it hits the ground: up, and along it
 
@@ -34,7 +35,7 @@ HOLE_ASTEROIDS, HOLE_SPAWN_DELAY = 45, 0.9
 MIN_CLOCK, MAX_CLOCK_RATIO = 0.1, 5.0
 
 
-@dataclass
+@dataclass(eq=False)
 class Body:
     name: str
     pos: np.ndarray
@@ -162,6 +163,7 @@ class World:
         self.threw = False         # it has just thrown something and the button is still down
         self.whale = None          # see whale.py
         self.kraken = None         # see kraken.py
+        self.bug = None            # see bug.py
         self.fates = []            # where the pieces of a comet are going, see comet.py
         self.rim = None            # radius of a world that wraps around, see arena.py
         self.herd = None           # cows and people, see herd.py
@@ -543,7 +545,7 @@ class World:
     def shatter(self, a, push, scores=True):
         """Break an asteroid. Returns the pieces."""
         if a.whale:
-            a.whale.wound(self, 100.0, a)
+            a.whale.wound(self, EXPLOSION, a)
             return []
         self.asteroids.remove(a)
         self.burst(a.pos, a.vel, 10)
@@ -691,8 +693,8 @@ class World:
                 gap = a.pos - c.pos
                 if a.limb:
                     continue                       # arms wind around ships
-                if a.whale and a.whale.saddle and c is self.player:
-                    continue                       # it sits on the whale
+                if a.whale and (a.whale.saddle or a.whale.tamed) and c is self.player:
+                    continue                       # it sits on the whale, or has just jumped off
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:
                     continue
                 centres = c.world_parts()

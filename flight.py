@@ -308,7 +308,7 @@ class Flight:
         self.size = surf.get_size()
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
-        beast = self.world.whale or self.world.kraken
+        beast = self.world.whale or self.world.kraken or self.world.bug
         if beast and beast.roar > 0:                             # its call shakes everything
             self.eye = self.eye + np.random.uniform(-1, 1, 2) * 3 * beast.roar / self.shown_zoom
         surf.fill((4, 5, 12))
@@ -344,6 +344,8 @@ class Flight:
             self.draw_herd(surf, world.herd)
         if world.kraken:
             self.draw_kraken(surf, world.kraken)
+        if world.bug:
+            self.draw_bug(surf, world.bug)
         for a in self.world.asteroids:
             if a.ice:
                 self.draw_tail(surf, a)
@@ -507,13 +509,104 @@ class Flight:
     def draw_hole(self, surf, b):
         x, y = self.px(b.pos)
         r = b.radius * self.shown_zoom
-        if self.visible(b.pos, b.radius * 2.1) and r < 6000 and not self.world.kraken:       # see draw_kraken
+        if self.visible(b.pos, b.radius * 2.1) and r < 6000 and not (self.world.kraken and b is self.world.kraken.hole):       # see draw_kraken
             for k, color in ((1.14, (70, 34, 14)), (1.09, (150, 80, 30)), (1.04, (255, 205, 140))):
                 pygame.draw.circle(surf, color, (x, y), max(r * k, r + 1))
             pygame.draw.circle(surf, (0, 0, 0), (x, y), max(r, 2))
         if self.shown_zoom < 0.6:
             pygame.draw.circle(surf, (120, 60, 50), (x, y), max(3 * r, 4), 1)
             text(surf, b.name, (x, y + max(3 * r, 4) + 6), DIM, 18, "midtop")
+
+    def draw_man(self, surf, man):
+        """The man from the hole, as large as life, and a close-up of him in a corner."""
+        lean, paddle = 0.25 * math.sin(self.world.time), 5 * self.world.time
+        c, s = math.cos(lean), math.sin(lean)
+        frame = lambda x, y, z: lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
+        x, y = self.px(man.pos)
+        if self.visible(man.pos, 5):
+            cattle.draw_person(surf, frame(x, y, self.shown_zoom), paddle, 1, 1, True, patch=True)
+            pygame.draw.circle(surf, WARN, (x, y), max(12, 3 * self.shown_zoom), 1)
+        spot = self.size[0] - 90, 230
+        pygame.draw.circle(surf, (16, 20, 34), spot, 62)
+        cattle.draw_person(surf, frame(spot[0], spot[1] + 14, 44), paddle, 1, 1, True, patch=True)
+        pygame.draw.circle(surf, WARN, spot, 62, 2)
+
+    def draw_bug(self, surf, bug):
+        """The pits, and as much of the ant lion as sticks out of one."""
+        planet, pits = bug.planet, []
+        for hole in bug.holes:
+            up = bug.up(hole)
+            if not self.visible(planet.pos + planet.radius * up, 90):
+                continue
+            at = lambda u, v, up=up: self.px(planet.pos + up * (planet.radius + v) + perp(up) * u)
+            pits.append((hole, at))
+            pygame.draw.polygon(surf, (190, 146, 88), [at(u, v) for u, v in ((-86, -10), (-62, 5), (-54, 6), (0, -6), (54, 6), (62, 5), (86, -10))])
+            for wide, color in ((54, (150, 108, 62)), (40, (112, 76, 44)), (24, (66, 42, 26))):      # a funnel in the sand
+                top = 6 - (54 - wide) * 0.5
+                pygame.draw.polygon(surf, color, [at(-wide, top), at(0, -58), at(wide, top)])
+        if not bug.out:
+            return
+        self.draw_antlion(surf, bug)
+        for hole, at in pits:                        # the near side of the pit hides where it comes from
+            if hole == bug.hole:
+                pygame.draw.polygon(surf, (175, 139, 86), [at(u, v) for u, v in ((-60, 4), (-34, -9), (0, -14), (34, -9), (60, 4), (48, -75), (-48, -75))])
+                for k in range(-4, 5):
+                    pygame.draw.aaline(surf, (150, 116, 70), at(11 * k, -14 + abs(k) * 2.4), at(7 * k, -48))
+
+    def draw_antlion(self, surf, bug):
+        """Sickle jaws, a flat head, and a fat, bristly body."""
+        z, time, planet, body = self.shown_zoom, self.world.time, bug.planet, bug.body
+        plate, rim, soft = ((104, 88, 72), (66, 54, 44), (78, 64, 52)) if bug.dead else ((150, 112, 74), (92, 62, 40), (112, 80, 52))
+        spots = [b.pos for b in body]
+        ways = [spots[max(k - 1, 0)] - spots[min(k + 1, len(spots) - 1)] for k in range(len(spots))]
+        ways = [w / max(math.hypot(*w), 1e-6) for w in ways]
+        shown = [k for k in range(1, len(body)) if (spots[k] - planet.pos) @ bug.up(bug.hole) > planet.radius - 45]
+        hot = lambda color, b: tuple(int(c + (h - c) * min(1, 4 * b.glow)) for c, h in zip(color, (255, 150, 70)))
+        for k in shown:
+            if k in (2, 3, 4):                                      # three pairs of thin legs behind the head
+                b, way, side = body[k], ways[k], perp(ways[k])
+                for d in (-1, 1):
+                    reach = 0.5 * math.sin(time * 5 + k * 1.7 + d)
+                    knee = b.pos + side * d * (b.radius + 13) + way * (12 + 7 * reach)
+                    foot = knee + side * d * 9 + way * (3 - 18 * reach)
+                    pygame.draw.lines(surf, rim, False, [self.px(b.pos + side * d * b.radius * 0.7), self.px(knee), self.px(foot)], max(1, int(2.4 * z)))
+        for k in reversed(shown):
+            b, way, side, r = body[k], ways[k], perp(ways[k]), body[k].radius
+            for m in range(5):                                      # bristles along both flanks
+                for d in (-1, 1):
+                    out = way * math.cos(0.9 + 0.32 * m) + side * d * math.sin(0.9 + 0.32 * m)
+                    pygame.draw.aaline(surf, rim, self.px(b.pos + out * r * 0.9), self.px(b.pos + out * (r + 6) - way * 3))
+            pygame.draw.circle(surf, soft, self.px(b.pos), r * z)
+            pygame.draw.circle(surf, hot(plate, b), self.px(b.pos + way * r * 0.12), r * 0.93 * z)
+            pygame.draw.aalines(surf, rim, False, [self.px(b.pos + (way * math.cos(t) + side * math.sin(t)) * r * 0.98) for t in np.linspace(-1.5, 1.5, 14)])
+            for d in (-1, 0, 1):
+                pygame.draw.circle(surf, rim, self.px(b.pos + side * d * r * 0.5 + way * r * 0.35), max(1, r * 0.11 * z))
+        head, craft, way = body[0], self.world.player, ways[0]
+        if craft and not bug.dead and bug.mood in ("throw", "coil"):   # it looks at the ship
+            way = craft.pos - head.pos
+            way = way / max(math.hypot(*way), 1e-6)
+        side, r = perp(way), head.radius
+        at = lambda a, b: self.px(head.pos + r * (way * a + side * b))
+        for d in (-1, 1):                                           # long curved jaws with teeth on the inside
+            c, s = math.cos(0.12 + 0.55 * bug.jaw), math.sin(0.12 + 0.55 * bug.jaw)
+            bent = lambda a, b: at(0.7 + a * c - b * s, d * (0.5 + a * s + b * c))
+            for a, b in ((0.8, 0.4), (1.4, 0.44), (2.0, 0.32)):
+                pygame.draw.polygon(surf, (70, 34, 20), [bent(a - 0.16, b), bent(a + 0.12, b - 0.5), bent(a + 0.16, b)])
+            jaw = [bent(a, b) for a, b in ((0, 0.34), (0.8, 0.72), (1.6, 0.8), (2.4, 0.52), (3.1, -0.2), (2.3, 0.16), (1.6, 0.42), (0.8, 0.36), (0, -0.1))]
+            pygame.draw.polygon(surf, (122, 62, 30), jaw)
+            pygame.draw.aalines(surf, (58, 28, 16), True, jaw)
+        skull = [at(a, b) for a, b in ((0.95, -0.75), (1.0, 0), (0.95, 0.75), (0.3, 1.02), (-0.7, 0.7), (-0.95, 0), (-0.7, -0.7), (0.3, -1.02))]
+        pygame.draw.polygon(surf, hot(plate if bug.dead else (168, 122, 76), head), skull)
+        pygame.draw.aalines(surf, rim, True, skull)
+        for d in (-1, 1):
+            pygame.draw.polygon(surf, rim, [at(0.5, d * 0.2), at(-0.6, d * 0.42), at(-0.3, d * 0.12)])
+            pygame.draw.aaline(surf, rim, at(0.9, d * 0.8), at(1.7, d * 1.35))                 # feelers
+            for a, b, size in ((0.55, 0.82, 0.17), (0.3, 0.9, 0.12), (0.74, 0.66, 0.1)):       # eyes at the corners of the head
+                pygame.draw.circle(surf, (20, 10, 10), at(a, d * b), max(1, size * r * z))
+                if not bug.dead:
+                    pygame.draw.circle(surf, (255, 90, 50), at(a, d * b), max(1, 0.5 * size * r * z))
+        if bug.mood in ("coil", "lunge"):
+            text(surf, "IT LUNGES!", (self.size[0] / 2, 142), BAD, 32, "center")
 
     def draw_warnings(self, surf):
         """Marks whatever is going to hit the ship with the seconds left. Things off the screen get an arrow at its edge."""
@@ -808,7 +901,7 @@ class Flight:
                 gaze = gaze / max(math.hypot(*gaze), 1e-6)
                 pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
         if q.saddle:
-            text(surf, "It swims to the mouse. Right click to jump off" if q.tamed else "Riding! Right click to jump off",
+            text(surf, "It swims to the mouse and swallows enemies ahead of it. Right click to jump off" if q.tamed else "Riding! Right click to jump off",
                  (self.size[0] / 2, 142), WARN, 20, "center")
 
     def draw_maw(self, surf, q, time):
@@ -829,10 +922,14 @@ class Flight:
     def draw_dread(self, surf):
         """The dark closes in from the edges when the whale, or an arm of the thing in the black hole, is near."""
         q, arms, here = self.world.whale, self.world.kraken, self.world.player
+        if arms and arms.phase in ("man", "dead"):
+            return
         if here is None or not arms and (q is None or q.dead or q.tamed):
             return
         body = [j for a in arms.arms if a.alive for j in a.joints] if arms else q.body
         near = min((math.hypot(*(here.pos - b.pos)) - b.radius for b in body), default=math.inf) * (1.7 if arms else 1)
+        if arms and here and arms.phase != "arms":
+            near = math.hypot(*(here.pos - arms.hole.pos)) - arms.hole.radius
         strength = max(0.0, min(1.0, (420 - near) / 340))
         if strength <= 0:
             return
@@ -949,7 +1046,16 @@ class Flight:
         """Darkness that reaches out of the hole: one black shape, with the light around the hole running out along its edge."""
         z, time, craft = self.shown_zoom, self.world.time, self.world.player
         hole = beast.hole
-        self.draw_gloom(surf, hole.pos, 620.0)
+        if beast.eye:
+            if beast.phase == "man":
+                self.draw_man(surf, beast.eye)
+            return
+        self.draw_gloom(surf, hole.pos, 620.0 + 2 * (hole.radius - kraken.HORIZON))
+        if beast.phase == "swell" and craft:                          # how far it is going to reach
+            if self.visible(hole.pos, kraken.SWOLLEN) and math.sin(5 * time) > -0.4:
+                pygame.draw.circle(surf, BAD, self.px(hole.pos), kraken.SWOLLEN * z, 2)
+            far = math.hypot(*(craft.pos - hole.pos)) - hole.radius
+            text(surf, f"GET AWAY! It is {max(0, far):.0f} behind you", (self.size[0] / 2, 142), BAD, 32, "center")
         dark = []                                                    # [edges, light of the rim along them, from 0 to 1, whether it holds something]
         for spots, radii, _, age in beast.severed:
             left, right = kraken.sides(spots, np.array(radii) * (1 - age / 5))
@@ -988,14 +1094,14 @@ class Flight:
                         shade = np.minimum(shade + (np.array(color) - shade) * max(0.0, (lit - 0.45) / 0.55), 255)
                     pygame.draw.polygon(surf, shade, shape)
                     pygame.draw.circle(surf, shade, ((a[m][0] + b[m][0]) / 2, (a[m][1] + b[m][1]) / 2), math.hypot(a[m][0] - b[m][0], a[m][1] - b[m][1]) / 2)
-        awake = any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
+        awake = beast.phase != "arms" or any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
         self.lid += (float(awake) - self.lid) * 0.06                  # its eye is shut until it wants you
         lid = self.lid if self.lid > 0.05 and math.sin(time * 0.43) < 0.985 else 0.0
         r = hole.radius * z * 0.8
         if lid and r > 3 and self.visible(hole.pos, hole.radius):
             glow = (225, 60, 40) if awake else (175, 130, 60)
             gaze = (craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
-            n = 24
+            n, full, r = 24, r, min(r, 500.0)                         # a huge eye is drawn smaller and blown up
             top = [(x - r + 2 * r * k / n, y - lid * 0.62 * r * math.sin(math.pi * k / n)) for k in range(n + 1)]
             low = [(px, 2 * y - py) for px, py in reversed(top)]
             layer = pygame.Surface((int(2 * r) + 4, int(2 * r) + 4), pygame.SRCALPHA)
@@ -1012,7 +1118,14 @@ class Flight:
             mask = pygame.Surface(layer.get_size(), pygame.SRCALPHA)
             pygame.draw.polygon(mask, (255, 255, 255, 255), shape)
             layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-            surf.blit(layer, (ox, oy), special_flags=SMOOTH)
+            if full > r:
+                k = full / r
+                seen = pygame.Rect(r + 2 - x / k, r + 2 - y / k, self.size[0] / k + 2, self.size[1] / k + 2).clip(layer.get_rect())
+                if seen.width and seen.height:
+                    part = pygame.transform.smoothscale(layer.subsurface(seen), (int(seen.width * k), int(seen.height * k)))
+                    surf.blit(part, (x + (seen.x - r - 2) * k, y + (seen.y - r - 2) * k), special_flags=SMOOTH)
+            else:
+                surf.blit(layer, (ox, oy), special_flags=SMOOTH)
         if craft and beast.holding(craft):
             text(surf, "It has you! Shoot the arm, or pull away from the hole", (self.size[0] / 2, 142), BAD, 24, "center")
 
@@ -1220,9 +1333,12 @@ class Flight:
                 text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
-        if self.world.boss:
+        beast = self.world.bug or self.world.kraken
+        if beast or self.world.boss:
+            left = beast.share if beast else self.world.boss.hull(self.world)
             pygame.draw.rect(surf, (40, 46, 62), (w - 236, 134, 220, 10))
-            pygame.draw.rect(surf, BAD, (w - 236, 134, int(220 * self.world.boss.hull(self.world)), 10))
+            pygame.draw.rect(surf, BAD, (w - 236, 134, int(220 * left), 10))
+        if self.world.boss:
             text(surf, "Force field up" if self.world.boss.shielded else "Force field down", (w - 16, 150), DIM, 18, "topright")
         place = run.goal.target(self.world) if run.goal.target and craft else None
         if place is not None:
