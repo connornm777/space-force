@@ -96,7 +96,7 @@ keys only choose which ones: parts that share a key form a group, pressing the k
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
 The mouse wheel zooms, out to about 1,000 from your ship.  
-The compass at the bottom right shows which way each push key moves the ship. The button under it turns the view with the ship, so that forward is always up; the compass then shows north, south, east and west. The map keeps north up.  
+The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows north, south, east and west. The map keeps north up.  
 `Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
@@ -130,7 +130,7 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. You are warned of any that will.
 
-**Warp drive.** `T` starts it. It warms up for 1.2 seconds while you still fly as usual, then wraps the ship in a bubble for 20 seconds.
+**Warp drive.** `T` starts it. It warms up for 1.2 seconds while you still fly as usual, then wraps the ship in a bubble for 40 seconds.
 Click a place, also while it warms up, and the ship races there at up to 700. Close places are approached
 more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 20 times faster.
 Clicking a planet on the map takes you to a place beside it, but nothing steers you around what lies between. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
