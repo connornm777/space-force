@@ -318,8 +318,8 @@ MISSIONS = [
             "like that, so be ready to run.", "kraken",
             [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.phase != "arms", nearest_arm),
              Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
-             Goal(thrown, lambda w: w.kraken.phase in ("man", "dead")),
-             Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase == "dead", lambda w: w.kraken.eye.pos)],
+             Goal(thrown, lambda w: w.kraken.phase in ("man", "judged", "dead")),
+             Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
             stay_cut, ships=["corsair", "longbow"]),
 ]
 

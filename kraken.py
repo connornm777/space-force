@@ -7,6 +7,7 @@ import random
 
 import numpy as np
 
+import ending
 from craft import perp
 from world import DT, HOLE_SPAWN_DELAY, Asteroid, Body, World
 
@@ -100,7 +101,7 @@ class Kraken:
         self.arms = [Arm(self, k) for k in range(ARMS)]
         self.severed = []           # [points, radii, velocity, age] of arms that were cut off
         self.cut, self.roar, self.lunge = 0, 0.0, LUNGE[0]
-        self.phase, self.time = "arms", 0.0      # then swell, throw, fade, man and dead; and seconds in it
+        self.phase, self.time = "arms", 0.0      # then swell, throw, fade, man, judged and dead; and seconds in it
         self.small, self.left, self.wait = [], THROWS, 0.0           # [body, velocity, age] of thrown holes, and how many are to come
         self.start = hole.radius                 # its radius when it began to swell
         self.eye, self.health = None, MAN_HEALTH
@@ -112,10 +113,15 @@ class Kraken:
 
     def wound(self, world, amount, piece):
         if piece is self.eye:
+            if self.phase != "man":
+                return
             self.health -= amount
             piece.glow = max(piece.glow, 0.15)
-            if self.health <= 0 and self.phase == "man":
-                self.die(world)
+            if self.health <= 0:                 # beaten, but the last word is not the pilot's
+                self.enter("judged")
+                for entry in self.small:
+                    entry[2] = SPAWN_TIME + 1
+                world.ending = ending.Ending(world, self)
             return
         arm = piece.arm
         if not arm.alive:
@@ -155,7 +161,7 @@ class Kraken:
         """How much is left of what the pilot has to get through now, from 1 to 0."""
         if self.phase == "arms":
             return sum(max(0.0, a.health) for a in self.arms if a.alive) / HEALTH / ARMS
-        return max(0.0, self.health / MAN_HEALTH) if self.phase in ("man", "dead") else self.left / THROWS
+        return max(0.0, self.health / MAN_HEALTH) if self.phase in ("man", "judged", "dead") else self.left / THROWS
 
     def call(self, world, pos):
         world.noise("whale", pos)
@@ -224,7 +230,7 @@ class Kraken:
         self.time += dt
         self.move_small(world, dt)
         if self.phase != "arms":
-            {"swell": self.swell, "throw": self.throw, "fade": self.fade, "man": self.hunt, "dead": lambda *_: None}[self.phase](world, dt)
+            {"swell": self.swell, "throw": self.throw, "fade": self.fade, "man": self.hunt, "judged": lambda *_: None, "dead": lambda *_: None}[self.phase](world, dt)
             return
         self.lunge -= dt
         if self.lunge <= 0:
@@ -509,7 +515,7 @@ class Lair(World):
             self.hostile_wait = math.inf             # nobody else dares to come near
 
     def populate(self):
-        if self.player is None or self.kraken.phase in ("man", "dead"):
+        if self.player is None or self.kraken.phase in ("man", "judged", "dead"):
             return
         self.asteroids = [a for a in self.asteroids if a.whale or math.hypot(*a.pos) < 2500]
         self.spawn_wait -= DT

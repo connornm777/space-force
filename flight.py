@@ -15,9 +15,12 @@ import controls
 import fort
 import kraken
 import cattle
+import dimension
 import droplet
+import ending
 import harpoon
 import hostiles
+import lightning
 import tractor
 import missiles
 import missions
@@ -50,6 +53,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Missiles", "hold the click on a target to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
+        ("Archangel", "hold the right button to smite, T to leave this dimension and to come back"),
         ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
         ("T", "warp drive (default key): warms up, then click where to go. Touch nothing, and turn gently"),
         ("Mouse wheel", "zoom"),
@@ -109,7 +113,9 @@ class Flight:
     def restart(self):
         self.world = make_world(self.parts_factory(), self.start)
         self.computer = Computer(self.controls)
-        self.held, self.trigger = set(), False
+        self.held, self.trigger, self.smiting = set(), False, False
+        self.beyond = 0.0          # how far the view has gone over to the other dimension, up to 1
+        self.zoom_before = None                    # the pilot's own zoom, while the ending is played
         self.shown_zoom = self.zoom = self.world.zoom
         if self.world.player.angel:
             self.shown_zoom = self.zoom = min(self.zoom, ANGEL_ZOOM)
@@ -144,14 +150,18 @@ class Flight:
                 if not self.help:
                     self.fly_key(self.controls.action(name))
                     self.choose_weapons(name)
+                    if name == dimension.KEY and not self.scene:
+                        dimension.slip(self.world)
                     self.world.press(name)
         elif e.type == pygame.KEYUP:
             self.held.discard(pygame.key.name(e.key))
         elif e.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
-            self.trigger = False
+            self.trigger = self.smiting = False
             self.world.targeting = None
             rail.disarm(self.world.player)
+        elif e.type == pygame.MOUSEBUTTONDOWN and self.scene:
+            self.scene.skip(self.world)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (not self.map or self.world.warp and self.world.player):
             if self.world.player and (self.world.player.droplet or self.world.warp):
                 self.set_pick_radius()
@@ -160,7 +170,12 @@ class Flight:
             else:
                 self.trigger = True
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
-            self.let_go()
+            if self.world.player and self.world.player.angel:
+                self.smiting = not self.map
+            else:
+                self.let_go()
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 3:
+            self.smiting = False
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
             self.trigger = False
         elif e.type == pygame.MOUSEWHEEL and self.map:
@@ -170,6 +185,24 @@ class Flight:
             self.zoom = max(self.widest(), min(CLOSEST, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0] and not self.trigger:
             self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
+
+    @property
+    def scene(self):
+        """The ending, while it is played."""
+        return self.world.ending if self.world.ending and not self.world.ending.over else None
+
+    def play_scene(self):
+        """Move the view to where the ending takes place, and back afterwards."""
+        scene = self.scene
+        if scene is None:
+            if self.zoom_before:
+                self.zoom, self.zoom_before, self.pan = self.zoom_before, None, np.zeros(2)
+            return
+        self.zoom_before = self.zoom_before or self.zoom
+        self.map = self.trigger = self.smiting = False
+        near = pygame.display.get_surface().get_height() / 260
+        self.zoom = self.zoom_before * (near / self.zoom_before) ** scene.focus
+        self.pan = (scene.middle - self.cam) * scene.focus
 
     def fly_key(self, action):
         """A flight key went down. Pushing and turning act for as long as it is held, see update."""
@@ -252,7 +285,9 @@ class Flight:
             self.warping = self.world.warp is not None
             push, turn = ((0.0, 0.0), None) if riding else self.computer.fly(self.world, stick)
             self.world.hold(self.held, turn, self.pointer(), self.chosen_weapons() if self.trigger else None, push)
-            self.world.step()
+            if self.smiting and self.world.player and self.world.player.angel and not self.world.player.away:
+                lightning.smite(self.world, self.world.player, self.pointer())
+            dimension.step(self.world)
         run = self.world.mission
         if run and run.done and not self.recorded:
             self.recorded = True
@@ -269,8 +304,11 @@ class Flight:
             self.path_age += 1
             if self.path_age > 8 or self.world.curved:
                 self.path, self.path_age = self.world.predict(craft, 120 if self.world.curved else 205), 0
-            if self.world.warp and not self.world.warp.warming:
+            if self.world.warp and not self.world.warp.warming or craft.away:
                 self.path, self.path_age = ([], None), 99
+        self.play_scene()
+        going = 1.0 if craft and craft.away else 0.0
+        self.beyond += max(-3 * dt, min(3 * dt, going - self.beyond))
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
@@ -382,10 +420,17 @@ class Flight:
                 pygame.draw.lines(surf, (255, 170, 160) if hostile else (190, 255, 200), False, line, 1)
                 pygame.draw.circle(surf, INK, line[-1], random.uniform(1, 4))
         for craft in self.world.crafts:
-            if self.visible(craft.pos, craft.radius + 3):
+            if self.visible(craft.pos, craft.radius + 3) and not (self.beyond and craft is world.player):
                 if craft.wind > 600:
                     self.draw_heat(surf, craft)
                 self.draw_craft(surf, craft)
+        scene = self.scene if not self.help else None
+        if self.scene:
+            burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
+            archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, 0.0, world.time,
+                           self.px(self.scene.man.pos if not self.scene.struck or not world.player else world.player.pos), burning)
+        for bolt in world.bolts:
+            self.draw_bolt(surf, bolt)
         for hook in world.hooks:
             self.draw_hook(surf, hook)
         self.draw_tractor(surf)
@@ -399,12 +444,17 @@ class Flight:
                                    max(1, int(r * (0.6 - age))))
         for m in self.world.missiles:
             self.draw_missile(surf, m)
+        if self.beyond:
+            self.draw_beyond(surf)
         self.draw_warp(surf)
         self.draw_sights(surf)
         course = world.course
         if course and not course.passed:
             pygame.draw.aaline(surf, (90, 130, 160), self.px(self.cam), self.px(course.pos))
             pygame.draw.circle(surf, (190, 235, 255), self.px(course.pos), 9, 2)
+        if scene:
+            self.draw_scene(surf, scene)
+            return
         self.draw_dread(surf)
         self.slug_path = self.aim_rail()
         self.draw_warnings(surf)
@@ -521,6 +571,54 @@ class Flight:
         if self.shown_zoom < 0.6:
             pygame.draw.circle(surf, (120, 60, 50), (x, y), max(3 * r, 4), 1)
             text(surf, b.name, (x, y + max(3 * r, 4) + 6), DIM, 18, "midtop")
+
+    def draw_beyond(self, surf):
+        """The world as it looks from another dimension: light is dark there. It opens up around the archangel."""
+        other = pygame.Surface(self.size)
+        other.fill((255, 255, 255))
+        other.blit(surf, (0, 0), special_flags=pygame.BLEND_SUB)
+        other.fill((125, 78, 190), special_flags=pygame.BLEND_MULT)
+        middle, k = self.px(self.cam), ending.smooth(self.beyond)
+        r = k * math.hypot(*self.size)
+        if self.beyond < 1:                        # keep what lies outside the circle as it is
+            other.set_colorkey((255, 0, 255))
+            ring = pygame.Surface(self.size)
+            ring.fill((255, 0, 255))
+            pygame.draw.circle(ring, (0, 0, 0), middle, r)
+            ring.set_colorkey((0, 0, 0))
+            other.blit(ring, (0, 0))
+        surf.blit(other, (0, 0))
+        for n in range(4):                         # slow ripples
+            far = (self.world.time * 0.25 + n / 4) % 1
+            pygame.draw.circle(surf, tuple(int(a + (b - a) * far) for a, b in zip((190, 140, 255), (125, 78, 190))), middle,
+                               max(2, min(r, far * 0.6 * self.size[0])), 2)
+        if self.beyond < 1:
+            pygame.draw.circle(surf, (240, 225, 255), middle, max(3, r), 4)
+        if self.world.player:
+            self.draw_craft(surf, self.world.player)
+
+    def draw_bolt(self, surf, bolt):
+        left = 1 - bolt.age / lightning.LASTS
+        for k, line in enumerate(bolt.lines):
+            points = [self.px(p) for p in line]
+            if max(abs(v) for p in points for v in p) < 60000:
+                wide = bolt.width * left * (1 if k == 0 else 0.5)
+                pygame.draw.lines(surf, (90, 110, 230), False, points, max(1, int(9 * wide)))
+                pygame.draw.lines(surf, (240, 244, 255), False, points, max(1, int(4 * wide)))
+
+    def draw_scene(self, surf, scene):
+        """The flash of the strike, and what the archangel says."""
+        w, h = self.size
+        flash = 1 - (scene.time - ending.SMITE) / 0.7
+        if 0 < flash <= 1:
+            surf.fill((int(190 * flash),) * 3, special_flags=pygame.BLEND_ADD)
+        if scene.words:
+            shade = pygame.Surface((w, 110), pygame.SRCALPHA)
+            shade.fill((0, 0, 0, 150))
+            surf.blit(shade, (0, h - 150))
+            k = min(1.0, scene.shown / 0.5)
+            text(surf, scene.words, (w / 2, h - 100), tuple(int(v * k) for v in (255, 226, 150)), 60 if scene.line == 0 else 30, "center")
+            text(surf, "Click to go on", (w / 2, h - 56), DIM, 18, "center")
 
     def draw_man(self, surf, man):
         """The man from the hole, as large as life, and a close-up of him in a corner."""
@@ -927,7 +1025,7 @@ class Flight:
     def draw_dread(self, surf):
         """The dark closes in from the edges when the whale, or an arm of the thing in the black hole, is near."""
         q, arms, here = self.world.whale, self.world.kraken, self.world.player
-        if arms and arms.phase in ("man", "dead"):
+        if arms and arms.phase in ("man", "judged", "dead"):
             return
         if here is None or not arms and (q is None or q.dead or q.tamed):
             return
@@ -1052,7 +1150,7 @@ class Flight:
         z, time, craft = self.shown_zoom, self.world.time, self.world.player
         hole = beast.hole
         if beast.eye:
-            if beast.phase == "man":
+            if beast.phase in ("man", "judged"):
                 self.draw_man(surf, beast.eye)
             return
         self.draw_gloom(surf, hole.pos, 620.0 + 2 * (hole.radius - kraken.HORIZON))
@@ -1402,7 +1500,8 @@ class Flight:
                 speed += f"   Climb {craft.vel @ rel / dist:+.0f}"
             text(surf, speed, (16, 36), INK, 20)
             if craft.droplet:
-                text(surf, "The archangel. Click where it should fly" if craft.angel else "The droplet. Click where it should fly", (16, 60), INK, 20)
+                text(surf, ("In another dimension. Nothing sees or touches you. T to come back" if craft.away else
+                               "The archangel. Click to fly, hold the right button to smite, T to leave this dimension") if craft.angel else "The droplet. Click where it should fly", (16, 60), INK, 20)
             else:
                 tanks = [p for p in craft.parts if p.kind == "tank"]
                 fuel = sum(p.fuel for p in tanks) / max(1e-9, sum(p.type.fuel for p in tanks))
