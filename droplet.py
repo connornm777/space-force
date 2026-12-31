@@ -30,13 +30,12 @@ class Make(NamedTuple):
 
 
 DROPLET = Make()
-ANGEL = Make(400.0, 600.0, 3.0, archangel.RADIUS, archangel.RADIUS)
+ANGEL = Make(90.0, 600.0, 3.0, archangel.RADIUS, archangel.RADIUS)
 
-AWAY = ANGEL._replace(acceleration=1500.0, top_speed=1800.0)        # in another dimension, see dimension.py
 
 
 def make(craft):
-    return AWAY if craft.away else ANGEL if craft.angel else DROPLET
+    return ANGEL if craft.angel else DROPLET
 
 
 class Course:
@@ -100,7 +99,7 @@ def fly(craft, world, dt):
     craft.spin = 0.0 if course else (craft.turn or 0.0) * kind.turn_rate
     craft.angle += craft.spin * dt
     still, scale = world.still(craft.pos), craft.scale
-    vel = craft.vel + (0 if craft.away else world.gravity(craft.pos[None])[0] * dt)
+    vel = craft.vel + world.gravity(craft.pos[None])[0] * dt
     push = np.array(craft.push if craft.push is not None else (0.0, 0.0), float) / craft.mass
     strength = math.hypot(*push)
     pilot.firing = min(1.0, strength / kind.acceleration)
@@ -112,7 +111,7 @@ def fly(craft, world, dt):
         gain = min(strength, kind.acceleration) * dt * scale
         rel = vel - still
         along = float(rel @ way)
-        if strength > 0.9 * kind.acceleration:          # flown by hand: lose the speed in every other direction
+        if strength > 0.9 * kind.acceleration and not craft.angel:          # flown by hand: lose the speed in every other direction
             aside = rel - along * way
             rel = rel - aside * min(1.0, 2 * gain / max(math.hypot(*aside), 1e-6))
         if along < kind.top_speed * scale:
@@ -121,8 +120,6 @@ def fly(craft, world, dt):
     craft.vel, craft.pos = vel, craft.pos + vel * dt
     # any ground stops it, even a star or an event horizon
     craft.landed = False
-    if craft.away:
-        return np.zeros(0, int), np.zeros(0, int)
     body = world.nearest_body(craft.pos)
     rel = craft.pos - body.pos
     dist, reach = math.hypot(*rel), body.radius + kind.gap * scale
