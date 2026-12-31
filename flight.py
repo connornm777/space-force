@@ -55,7 +55,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Archangel", "hold the click to smite with lightning"),
         ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
         ("T", "warp drive (default key): warms up, then click where to go. Touch nothing, and turn gently"),
-        ("Mouse wheel", "zoom"),
+        ("Mouse wheel", "zoom"), ("Compass", "bottom right; the button under it turns the view with the ship"),
         ("Warnings", "whatever is going to hit you is marked with the seconds left, at the screen's edge if it is further out"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
@@ -127,6 +127,9 @@ class Flight:
         self.map, self.pan = False, np.zeros(2)
         self.clock = 0.0
         self.cam = self.world.player.pos.copy()
+        self.lean = float(self.controls.ship_up)   # 0 when north is up, 1 when the ship points up, in between while that changes
+        self.heading = self.world.player.angle
+        self.turn_view(0.0)
         self.messages, self.path, self.path_age = [], ([], None), 99
         self.gains = ()
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
@@ -192,6 +195,10 @@ class Flight:
             rail.disarm(self.world.player)
         elif e.type == pygame.MOUSEBUTTONDOWN and self.scene:
             self.scene.skip(self.world)
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.world.player and self.view_button().collidepoint(e.pos):
+            self.controls.ship_up = not self.controls.ship_up
+            self.controls.save()
+            self.speaker.play("click")
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and (not self.map or self.world.warp and self.world.player):
             if self.world.player and self.world.player.angel:
                 self.smiting = True
@@ -211,7 +218,7 @@ class Flight:
         elif e.type == pygame.MOUSEWHEEL:
             self.zoom = max(self.widest(), min(CLOSEST, self.zoom * 1.15 ** e.y))
         elif e.type == pygame.MOUSEMOTION and self.map and e.buttons[0] and not self.trigger:
-            self.pan += np.array([-e.rel[0], e.rel[1]]) / self.shown_zoom
+            self.pan += self.unturned((-e.rel[0], e.rel[1])) / self.shown_zoom
 
     @property
     def scene(self):
@@ -346,18 +353,34 @@ class Flight:
         self.world.noises.clear()
         target = self.map_zoom if self.map else self.zoom
         self.shown_zoom *= (target / self.shown_zoom) ** min(1.0, dt * 12)
+        self.turn_view(dt)
+
+    def turn_view(self, dt):
+        """Turn the picture with the ship if the pilot wants that. The map and the ending always have north up."""
+        ship_up = self.controls.ship_up and not self.map and not self.scene
+        self.lean = min(1.0, self.lean + 4 * dt) if ship_up else max(0.0, self.lean - 4 * dt)
+        if self.world.player:
+            self.heading = self.world.player.angle
+        self.turn = -math.remainder(self.heading, 2 * math.pi) * ending.smooth(self.lean)      # how far the world is turned on the screen
 
     # ------------------------------------------------------------ drawing
 
-    def px(self, p):
-        return (self.mid[0] + (p[0] - self.eye[0]) * self.shown_zoom,
-                self.mid[1] - (p[1] - self.eye[1]) * self.shown_zoom)
+    def turned(self, v):
+        """A direction in the world as it is on the screen, with y still pointing up."""
+        c, s = math.cos(self.turn), math.sin(self.turn)
+        return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
 
-    def world_px(self, p):
-        """Where a point of the world is on screen, also between two frames."""
-        w, h = pygame.display.get_surface().get_size()
-        rel = (p - self.centre()) * self.shown_zoom
-        return w / 2 + rel[0], h / 2 - rel[1]
+    def unturned(self, v):
+        """The other way round: a direction on the screen as it is in the world."""
+        c, s = math.cos(self.turn), math.sin(self.turn)
+        return np.array([c * v[0] + s * v[1], c * v[1] - s * v[0]])
+
+    def px(self, p):
+        x, y, z = p[0] - self.eye[0], p[1] - self.eye[1], self.shown_zoom
+        if self.turn:
+            c, s = math.cos(self.turn), math.sin(self.turn)
+            x, y = c * x - s * y, s * x + c * y
+        return self.mid[0] + x * z, self.mid[1] - y * z
 
     def centre(self):
         """The point in the world in the middle of the screen."""
@@ -367,7 +390,7 @@ class Flight:
         """The point in the world under the mouse, moving with the ship."""
         x, y = pygame.mouse.get_pos()
         w, h = pygame.display.get_surface().get_size()
-        return self.centre() + np.array([x - w / 2, h / 2 - y]) / self.shown_zoom
+        return self.centre() + self.unturned((x - w / 2, h / 2 - y)) / self.shown_zoom
 
     def widest(self):
         """The zoom at which the screen is as high as what radar follows."""
@@ -395,9 +418,11 @@ class Flight:
         self.draw_clouds(surf, holes)
         for tile, drift, stars in self.stars:
             ox, oy = int(-self.eye[0] * drift * 4) % 1024 - 1024, int(self.eye[1] * drift * 4) % 1024 - 1024
-            corners = [(x, y) for x in range(ox, self.size[0], 1024) for y in range(oy, self.size[1], 1024)]
-            if holes:
-                self.draw_bent_stars(surf, holes, stars, corners)
+            wide, high = (math.hypot(*self.size) - v if self.turn else 0 for v in self.size)      # a turned screen reaches further
+            corners = [(x, y) for x in range(ox - 1024 * math.ceil(wide / 2048), int(self.size[0] + wide / 2) + 1, 1024)
+                       for y in range(oy - 1024 * math.ceil(high / 2048), int(self.size[1] + high / 2) + 1, 1024)]
+            if holes or self.turn:
+                self.draw_moved_stars(surf, holes, stars, corners, 1 if drift < 0.1 else 2)
             else:
                 for corner in corners:
                     surf.blit(tile, corner)
@@ -460,7 +485,7 @@ class Flight:
         scene = self.scene if not self.help else None
         if self.scene:
             burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
-            archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, 0.0, world.time,
+            archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, self.turn, world.time,
                            self.px(self.scene.man.pos if not self.scene.struck or not world.player else world.player.pos), burning)
         for bolt in world.bolts:
             self.draw_bolt(surf, bolt)
@@ -522,7 +547,7 @@ class Flight:
         """The gas in the background. Near holes, each point shows what the light that ends there came from."""
         w, h = self.size
         ox, oy = self.eye[0] * CLOUD_DRIFT * 4, -self.eye[1] * CLOUD_DRIFT * 4
-        if not holes:
+        if not holes and not self.turn:
             n = self.cloud_tile.get_width()
             for x in range(int(-ox) % n - n, w, n):
                 for y in range(int(-oy) % n - n, h, n):
@@ -530,20 +555,34 @@ class Flight:
             return
         x = np.arange(0, w + CLOUD_CELL, CLOUD_CELL, dtype=np.float32)[:, None]
         y = np.arange(0, h + CLOUD_CELL, CLOUD_CELL, dtype=np.float32)[None, :]
-        from_x, from_y = x + np.float32(ox % (CLOUD_CELL * 256)), y + np.float32(oy % (CLOUD_CELL * 256))
+        from_x, from_y = x, y
         for hole in holes:
             cx, cy = self.px(hole.pos)
             dx, dy = x - np.float32(cx), y - np.float32(cy)
             pull = np.float32((2 * hole.radius * self.shown_zoom) ** 2) / np.maximum(dx * dx + dy * dy, 1)
             from_x, from_y = from_x - dx * pull, from_y - dy * pull
+        if self.turn:
+            c, s, dx, dy = np.float32(math.cos(self.turn)), np.float32(math.sin(self.turn)), from_x - np.float32(w / 2), from_y - np.float32(h / 2)
+            from_x, from_y = np.float32(w / 2) + c * dx - s * dy, np.float32(h / 2) + s * dx + c * dy
         n = len(self.clouds)
-        seen = self.clouds[(from_x / CLOUD_CELL).astype(np.int32) % n, (from_y / CLOUD_CELL).astype(np.int32) % n]
+        from_x, from_y = from_x + np.float32(ox % (CLOUD_CELL * n)), from_y + np.float32(oy % (CLOUD_CELL * n))
+        seen = self.clouds[np.floor(from_x / CLOUD_CELL).astype(np.int32) % n, np.floor(from_y / CLOUD_CELL).astype(np.int32) % n]
         cols, rows = seen.shape[:2]
         surf.blit(pygame.transform.smoothscale(pygame.surfarray.make_surface(seen), (cols * CLOUD_CELL, rows * CLOUD_CELL)), (0, 0))
 
-    def draw_bent_stars(self, surf, holes, stars, corners):
-        spots = np.array([(cx + x, cy + y) for cx, cy in corners for x, y, _ in stars], float)
-        colors = [c for _ in corners for _, _, c in stars]
+    def draw_moved_stars(self, surf, holes, stars, corners, size):
+        """The stars one by one: turned with the view, and bent around holes."""
+        places = np.array([(x, y) for x, y, _ in stars], float)
+        spots = np.concatenate([places + corner for corner in corners])
+        colors = [c for _, _, c in stars] * len(corners)
+        if self.turn:
+            c, s, rel = math.cos(self.turn), math.sin(self.turn), spots - self.mid
+            spots = np.stack([c * rel[:, 0] + s * rel[:, 1], c * rel[:, 1] - s * rel[:, 0]], -1) + self.mid
+        if not holes:
+            w, h = self.size
+            for n in np.flatnonzero((spots[:, 0] > -2) & (spots[:, 0] < w) & (spots[:, 1] > -2) & (spots[:, 1] < h)).tolist():
+                surf.fill(colors[n], (*spots[n], size, size))
+            return
         main, stretch, out = self.bend_all(holes, spots)
         arc = np.stack([-out[:, 1], out[:, 0]], -1) * (np.minimum(stretch, 25) - 1)
         w, h = self.size
@@ -596,11 +635,12 @@ class Flight:
     def draw_man(self, surf, man):
         """The man from the hole, as large as life, and a close-up of him in a corner."""
         lean, paddle = 0.25 * math.sin(self.world.time), 5 * self.world.time
-        c, s = math.cos(lean), math.sin(lean)
-        frame = lambda x, y, z: lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
+        def frame(x, y, z, angle=lean):
+            c, s = math.cos(angle), math.sin(angle)
+            return lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         x, y = self.px(man.pos)
         if self.visible(man.pos, 5):
-            cattle.draw_person(surf, frame(x, y, self.shown_zoom), paddle, 1, 1, True, patch=True)
+            cattle.draw_person(surf, frame(x, y, self.shown_zoom, lean + self.turn), paddle, 1, 1, True, patch=True)
             pygame.draw.circle(surf, WARN, (x, y), max(12, 3 * self.shown_zoom), 1)
         spot = self.size[0] - 90, 230
         pygame.draw.circle(surf, (16, 20, 34), spot, 62)
@@ -614,7 +654,7 @@ class Flight:
             if not self.visible(c.pos, 6):
                 continue
             x, y = self.px(c.pos)
-            up = c.way
+            up = self.turned(c.way)
             along = np.array([-up[1], up[0]])
             at = lambda u, v: (x + (u * along[0] + v * up[0]) * z, y - (u * along[1] + v * up[1]) * z)
             hot = lambda color: tuple(int(a + (b - a) * min(1, 6 * c.glow)) for a, b in zip(color, (255, 190, 120)))
@@ -814,7 +854,7 @@ class Flight:
             pygame.draw.circle(shell, (80, 190, 255, 5 + 5 * k), (size, size), (inner + weapons.FIELD_DEPTH * k / 8) * z)
         pygame.draw.circle(shell, (0, 0, 0, 0), (size, size), inner * z)
         pygame.draw.circle(shell, (120, 210, 255, 130), (size, size), (inner + weapons.FIELD_DEPTH) * z, 1)
-        for a in craft.field_hits:
+        for a in [hit + self.turn for hit in craft.field_hits]:
             edge = [(size + math.cos(a + d / 10) * size * 0.97, size - math.sin(a + d / 10) * size * 0.97) for d in range(-4, 5)]
             pygame.draw.lines(shell, (200, 240, 255, 230), False, edge, max(2, int(z * 0.3)))
         x, y = self.px(craft.pos)
@@ -832,7 +872,7 @@ class Flight:
         if not (-50 < x < self.size[0] + 50 and -50 < y < self.size[1] + 50):
             return
         k = max(5.0 * min(1, 0.4 + self.world.scale(m.pos)), 0.6 * self.shown_zoom * self.world.scale(m.pos))
-        c, s = math.cos(m.angle) * k, math.sin(m.angle) * k
+        c, s = math.cos(m.angle + self.turn) * k, math.sin(m.angle + self.turn) * k
         if m.burning:
             f = random.uniform(1.8, 3.0)
             pygame.draw.line(surf, (255, 170, 60), (x - c, y + s), (x - c * f, y + s * f), max(2, int(k * 0.35)))
@@ -918,7 +958,7 @@ class Flight:
             return
         (x, y), r, power = self.px(craft.pos), (craft.radius + warp.GAP) * self.shown_zoom * run.strength(), run.strength()
         speed = math.hypot(*craft.vel)
-        way = np.array([craft.vel[0], -craft.vel[1]]) / max(speed, 1e-6)
+        way = self.turned(craft.vel) * (1, -1) / max(speed, 1e-6)
         side = np.array([-way[1], way[0]])
         dice, reach, fast = random.Random(3), math.hypot(w, h), min(1.0, speed / warp.TOP_SPEED)
         for _ in range(int(50 * power * fast)):    # streaks of light, parting around the bubble
@@ -942,7 +982,7 @@ class Flight:
         text(surf, f"{max(0.0, run.left):.1f}", (w / 2, 150), WARP_BLUE, 44, "center")
         for side, safe in run.safe.items():       # turns between these lines are safe at this speed
             if safe < 3:
-                a = run.heading + side * safe
+                a = run.heading + side * safe + self.turn
                 edge = np.array([math.cos(a), -math.sin(a)])
                 pygame.draw.aaline(surf, WARN, np.array([x, y]) + edge * (r + 14), np.array([x, y]) + edge * 0.45 * min(w, h))
         mouse = self.pointer()
@@ -1058,7 +1098,7 @@ class Flight:
             pygame.draw.circle(surf, glow, (x, y), max(1, r))
             if craft:                                # every one of them looks at the ship
                 gaze = craft.pos - place
-                gaze = gaze / max(math.hypot(*gaze), 1e-6)
+                gaze = self.turned(gaze / max(math.hypot(*gaze), 1e-6))
                 pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
         if q.saddle:
             text(surf, "It swims to the mouse and swallows enemies ahead of it. Right click to jump off" if q.tamed else "Riding! Right click to jump off",
@@ -1242,7 +1282,7 @@ class Flight:
         r = hole.radius * z * 0.8
         if lid and r > 3 and self.visible(hole.pos, hole.radius):
             glow = (225, 60, 40) if awake else (175, 130, 60)
-            gaze = (craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
+            gaze = self.turned(craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
             n, full, r = 24, r, min(r, 500.0)                         # a huge eye is drawn smaller and blown up
             top = [(x - r + 2 * r * k / n, y - lid * 0.62 * r * math.sin(math.pi * k / n)) for k in range(n + 1)]
             low = [(px, 2 * y - py) for px, py in reversed(top)]
@@ -1278,7 +1318,7 @@ class Flight:
             return
         pygame.draw.circle(surf, tuple(c // 4 for c in glow), (x, y), r * 1.35)
         pygame.draw.circle(surf, glow, (x, y), r)
-        gaze = (craft.pos - place) / max(math.hypot(*(craft.pos - place)), 1e-6) if craft else np.zeros(2)
+        gaze = self.turned(craft.pos - place) / max(math.hypot(*(craft.pos - place)), 1e-6) if craft else np.zeros(2)
         pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
 
     def draw_body(self, surf, b):
@@ -1425,7 +1465,7 @@ class Flight:
         z, planet = self.shown_zoom, herd.planet
         def frame(angle, height):
             x, y = self.px(planet.pos + (planet.radius + height) * np.array([math.cos(angle), math.sin(angle)]))
-            c, s = math.cos(angle - math.pi / 2), math.sin(angle - math.pi / 2)
+            c, s = math.cos(angle - math.pi / 2 + self.turn), math.sin(angle - math.pi / 2 + self.turn)
             return lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         for angle in herd.barns:
             if self.visible(planet.pos + planet.radius * np.array([math.cos(angle), math.sin(angle)]), 10):
@@ -1452,13 +1492,13 @@ class Flight:
             if z < 1.5:                       # too small for legs
                 surf.fill((170, 190, 175), (x, y, 2, 2))
                 continue
-            c, s = math.cos(g.angle_on - math.pi / 2), math.sin(g.angle_on - math.pi / 2)
+            c, s = math.cos(g.angle_on - math.pi / 2 + self.turn), math.sin(g.angle_on - math.pi / 2 + self.turn)
             gun = g.gun - g.angle_on + math.pi / 2
             cattle.draw_gray(surf, lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z), g.walk, -g.facing, gun)
 
     def draw_carrier(self, surf, craft):
         """What a saucer has that its parts do not show: a dome, lights and legs."""
-        z, (c, s) = self.shown_zoom, (math.cos(craft.angle), math.sin(craft.angle))
+        z, (c, s) = self.shown_zoom, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
         x, y = self.px(craft.world_parts()[craft.parts.index(craft.command)])
         at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         have = {(p.x, p.y) for p in craft.parts}
@@ -1478,7 +1518,7 @@ class Flight:
 
     def draw_saucer(self, surf, craft):
         """A classic flying saucer, until it loses a part and what is inside shows."""
-        z, (c, s) = self.shown_zoom, (math.cos(craft.angle), math.sin(craft.angle))
+        z, (c, s) = self.shown_zoom, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
         x, y = self.px(craft.command and craft.world_parts()[craft.parts.index(craft.command)])
         at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         ring = lambda wide, high, up, a0=0.0, a1=2 * math.pi: [at(wide * math.cos(a0 + (a1 - a0) * k / 28), up + high * math.sin(a0 + (a1 - a0) * k / 28))
@@ -1498,13 +1538,13 @@ class Flight:
         if craft.angel and archangel.RADIUS * self.shown_zoom * craft.scale > 12:
             others = [c.pos for c in hostiles.enemies(self.world)] + [a.pos for a in self.world.asteroids if a.size > 3]      # what its eyes follow
             seen = min(others, key=lambda p: math.hypot(*(p - craft.pos)), default=None)
-            archangel.draw(surf, *self.px(craft.pos), archangel.RADIUS * self.shown_zoom * craft.scale, craft.angle, self.world.time,
+            archangel.draw(surf, *self.px(craft.pos), archangel.RADIUS * self.shown_zoom * craft.scale, craft.angle + self.turn, self.world.time,
                            pygame.mouse.get_pos() if seen is None else self.px(seen), craft.command.firing)
             return
         if self.shown_zoom * craft.scale < ICON_ZOOM:
             x, y = self.px(craft.pos)
             if craft is self.world.player:
-                c, s = math.cos(craft.angle), math.sin(craft.angle)
+                c, s = math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn)
                 pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 11), (-6, -7), (6, -7))])
             elif craft.command:
                 pygame.draw.circle(surf, BAD, (x, y), max(5, 0.6 * craft.radius * self.shown_zoom))
@@ -1516,7 +1556,7 @@ class Flight:
             return
         R, z = craft.rotation(), self.shown_zoom * craft.scale
         for p, centre in zip(craft.parts, craft.world_parts()):
-            up = R @ np.array(p.facing, float) * z
+            up = self.turned(R @ np.array(p.facing, float)) * z
             throttle = 0.35 + 0.65 * p.firing
             cx, cy = self.px(centre)
             flame = random.uniform(0.7, 1.2) * ({"side": 0.5, "ion": 0.9}.get(p.kind, 1.6)) * throttle if p.firing > 0.03 else 0
@@ -1524,7 +1564,7 @@ class Flight:
             if p.kind in ("gun", "laser", "rail", "plasma"):
                 aim = up / z
                 if craft.aim is not None:
-                    aim = craft.aim - centre
+                    aim = self.turned(craft.aim - centre)
                 aim = aim / max(math.hypot(*aim), 1e-6) * 0.55 * z
                 pygame.draw.line(surf, INK, (cx, cy), (cx + aim[0], cy - aim[1]), max(2, int(z * 0.14)))
             if p.damage > 0.05:
@@ -1582,7 +1622,7 @@ class Flight:
             return
         rel = place - craft.pos
         dist = math.hypot(*rel)
-        ux, uy = rel[0] / dist, -rel[1] / dist
+        ux, uy = self.turned(rel) * (1, -1) / dist
         cx, cy = w / 2 + ux * h * 0.36, h / 2 + uy * h * 0.36
         pygame.draw.polygon(surf, color, [(cx + ux * 16, cy + uy * 16), (cx - uy * 8, cy + ux * 8), (cx + uy * 8, cy - ux * 8)])
         text(surf, f"{dist:,.0f}", (cx - ux * 22, cy - uy * 22), color, 18, "center")
@@ -1603,6 +1643,31 @@ class Flight:
         text(surf, "   ".join(f"{keys[name].upper()} {name}" for name in controls.PUSH_AND_TURN),
              (w / 2, h - 46), DIM, 18, "midbottom")
 
+    def view_button(self):
+        w, h = pygame.display.get_surface().get_size()
+        return pygame.Rect(w - 146, h - 40, 130, 28)
+
+    def draw_compass(self, surf):
+        """Which way each push key moves the ship or, when the view turns with the ship, where north is."""
+        button, r, turns = self.view_button(), 44, self.controls.ship_up and not self.map
+        x, y = button.centerx, button.top - r - 26
+        pygame.draw.circle(surf, (14, 18, 28), (x, y), r + 16)
+        pygame.draw.circle(surf, (52, 60, 82), (x, y), r + 16, 1)
+        angle = self.turn if turns else self.heading + self.turn
+        for k, (name, letter) in enumerate(zip(("forward", "left", "back", "right"), "NWSE")):
+            a = angle + math.pi / 2 * (k + 1)                    # W is ahead and A to its left, just like north and west
+            ux, uy = math.cos(a), -math.sin(a)
+            lit = not turns and name in {self.controls.action(key) for key in self.held}
+            color = WARN if k == 0 or lit else INK
+            pygame.draw.line(surf, color if lit else (52, 60, 82), (x + ux * 14, y + uy * 14), (x + ux * (r - 12), y + uy * (r - 12)), 2)
+            text(surf, letter if turns else self.controls.keys[name].upper()[:3], (x + ux * r, y + uy * r), color, 26 if lit or k == 0 else 22, "center")
+        c, s = math.cos(self.heading + self.turn), math.sin(self.heading + self.turn)
+        pygame.draw.polygon(surf, INK, [(x + u * c - v * s, y - u * s - v * c) for u, v in ((0, 10), (-6, -7), (0, -3), (6, -7))])      # the ship
+        on = self.controls.ship_up
+        pygame.draw.rect(surf, (45, 75, 120) if on else (22, 26, 38), button, border_radius=5)
+        pygame.draw.rect(surf, ACCENT if on or button.collidepoint(pygame.mouse.get_pos()) else (52, 60, 82), button, 1, border_radius=5)
+        text(surf, f"{self.controls.keys['forward'].upper()[:5]} always up", button.center, INK if on else DIM, 18, "center")
+
     def draw_hud(self, surf):
         w, h = self.size
         craft = self.world.player
@@ -1610,6 +1675,7 @@ class Flight:
         text(surf, "F1 help", (w - 16, 42), DIM, 18, "topright")
         if craft:
             self.draw_flight_keys(surf)
+            self.draw_compass(surf)
             b = self.world.nearest_body(craft.pos)
             rel = craft.pos - b.pos
             dist = np.hypot(*rel)

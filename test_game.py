@@ -3376,3 +3376,40 @@ def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):
     game.land()
     game.frame([], DT)
     assert shown == [game.pointers[True], game.pointers[False]] and shown[0].type == "color"
+
+
+# ------------------------------------------------------------ the compass and the turning view
+
+def test_view_button_keeps_the_ship_pointing_up(monkeypatch):
+    spot = (300, 200)
+    f, surf = flying("scout", monkeypatch, spot)
+    f.world.player.angle = 2.0
+    f.turn_view(DT)
+    f.draw(surf)
+    assert f.turn == 0
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=f.view_button().center))
+    assert f.controls.ship_up and Controls().ship_up and not f.trigger       # remembered, and nothing was fired
+    f.turn_view(1.0)
+    f.draw(surf)
+    nose = f.px(f.cam + 10 * np.array([-math.sin(2.0), math.cos(2.0)]))
+    assert nose == pytest.approx((f.mid[0], f.mid[1] - 10 * f.shown_zoom))
+    assert f.px(f.pointer()) == pytest.approx(spot)                                    # the mouse still aims where it points
+    f.map = True
+    f.turn_view(1.0)
+    assert f.turn == 0                                                                 # the map keeps north up
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=f.view_button().center))
+    assert not f.controls.ship_up
+
+
+def test_whole_picture_turns_together(monkeypatch):
+    """Everything drawn with north up, turned as a picture, is what the turned view shows."""
+    f, _ = flying("corsair", monkeypatch, (0, 0))
+    f.controls.ship_up = True
+    f.turn_view(1.0)
+    f.world.player.angle = math.pi
+    f.turn_view(DT)
+    f.size, f.mid, f.eye = (800, 600), (400, 300), f.cam
+    for way in ((1.0, 0.0), (0.0, 1.0), (0.6, -0.8)):
+        x, y = f.px(f.cam + np.array(way))
+        assert (x - 400, 300 - y) == pytest.approx(tuple(f.turned(way) * f.shown_zoom))
+        assert f.unturned(f.turned(way)) == pytest.approx(way)
