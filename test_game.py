@@ -24,6 +24,7 @@ import hyperbolic
 import levels
 import air
 import arena
+import career
 import comet
 import kraken
 import missiles
@@ -1255,6 +1256,7 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import main
     game = main.Game()
+    game.editor.switch(False)
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
     press(pygame.K_TAB)
     assert game.screen is game.menu
@@ -3052,3 +3054,96 @@ def test_cutting_off_all_arms_wins_and_they_stay_off():
     assert not w.kraken.arms[0].alive
     run(w, kraken.REGROW + 1)
     assert w.kraken.arms[0].alive
+
+
+# ---------------------------------------------------------------- the career
+
+def career_editor():
+    return Editor(lambda *a: None, SimpleNamespace(play=lambda *a: None, update=lambda *a: None), career=career.Career())
+
+
+def test_career_unlocks_every_part_exactly_once():
+    assert list(career.STEPS) == [m.key for m in missions.MISSIONS]
+    gained = [k for gains, _ in career.STEPS.values() for k in gains]
+    assert sorted([*gained, *career.START]) == sorted(parts.PART_TYPES)
+    assert all(gains for key, (gains, _) in career.STEPS.items() if key != missions.MISSIONS[-1].key)
+
+
+@pytest.mark.parametrize("key, ship, spare", [
+    ("pebble", "sparrow", ()), ("arena", "scout", ()), ("belt", "scout", ()), ("jump", "scout", ()), ("ambush", "scout", ()),
+    ("hole", "scout", ()), ("hopper", "scout", ()), ("comet", "scout", ()), ("needle", "scout", ()), ("giant", "whaler", ("harpoon", "tractor")),
+    ("stars", "voyager", ()), ("siege", "longbow", ()), ("saucers", "corsair", ("field", "plasma")), ("farm", "buggy", ("harpoon",)),
+    ("whale", "whaler", ()), ("kraken", "corsair", ("field",)), ("mothership", "corsair", ())])
+def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
+    """`spare` are parts of that ship that the mission does not need."""
+    c = career.Career()
+    for m in missions.MISSIONS:
+        if m.key == key:
+            break
+        assert c.win(m) == career.STEPS[m.key][0]
+    assert c.next().key == key and set(c.missing(Design.load(ship))) == set(spare)
+
+
+def test_first_ship_lands_on_pebble():
+    w = mission("pebble", career.FIRST_SHIP)
+    fly_down(w, 180)
+    assert w.mission.done and len(w.player.parts) == 4
+
+
+def test_career_starts_small_and_remembers_progress_and_the_ship():
+    e = career_editor()
+    assert e.start is missions.MISSIONS[0] and e.names == ["sparrow"] and e.locked("laser") and not e.locked("gun")
+    e.pick("laser")
+    assert e.tool is None and "Round and round" in e.note
+    e.pick("gun")
+    e.paint(1, 0)
+    assert e.career.win(missions.MISSIONS[2]) == () and e.career.win(missions.MISSIONS[0]) == ("side", "ammo")
+    assert e.career.win(missions.MISSIONS[0]) == ()          # only once
+    e.put_away()
+    again = career_editor()
+    assert again.start is missions.MISSIONS[1] and len(again.design.parts) == len(e.design.parts) and not again.locked("side")
+    assert "career" not in Design.names() and not Design.saved()
+
+
+def test_locked_parts_cannot_be_flown_in_the_career_but_the_sandbox_has_them_all():
+    flown = []
+    e = career_editor()
+    e.launch = lambda *a: flown.append(a)
+    first = len(e.design.parts)
+    e.design.place("laser", 1, 0)
+    e.go()
+    assert not flown and "Laser" in e.note
+    e.switch(False)
+    assert e.design.name == "scout" and e.start == "pad" and not e.locked("laser") and "corsair" in e.names
+    e.open("corsair")
+    e.go()
+    assert len(flown) == 1
+    e.switch(True)
+    assert len(e.design.parts) == first and e.start is missions.MISSIONS[0]
+    e.design.name = "droplet"
+    e.named()
+    assert not e.design.droplet
+    e.switch(False)
+    assert e.design.name == "corsair"
+
+
+def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    press(pygame.K_TAB)
+    game.frame([], DT)
+    for rect, _ in game.menu.buttons.items[:-2]:             # locked missions cannot be chosen
+        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
+        assert game.editor.start is missions.MISSIONS[0]
+    press(pygame.K_ESCAPE)
+    press(pygame.K_RETURN)
+    game.screen.world.mission.stage = 1
+    for _ in range(4):
+        game.frame([], DT)
+    assert game.screen.gains == ("side", "ammo")
+    press(pygame.K_ESCAPE)
+    game.frame([], DT)
+    assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")

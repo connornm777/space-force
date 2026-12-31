@@ -9,6 +9,7 @@ import pygame
 
 import air
 import comet
+import career
 import controls
 import fort
 import kraken
@@ -92,10 +93,10 @@ def make_clouds(n=256):
 
 
 class Flight:
-    def __init__(self, parts_factory, start, leave, speaker, keys=None):
+    def __init__(self, parts_factory, start, leave, speaker, keys=None, won=None):
         self.controls = keys or controls.Controls()
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
-        self.speaker = speaker
+        self.speaker, self.won = speaker, won      # won(mission) returns the parts a career win unlocks
         self.stars, self.clouds = make_stars(), make_clouds()
         size = [CLOUD_CELL * n for n in self.clouds.shape[:2]]
         self.cloud_tile = pygame.transform.smoothscale(pygame.surfarray.make_surface(self.clouds), size).convert()
@@ -117,6 +118,7 @@ class Flight:
         self.clock = 0.0
         self.cam = self.world.player.pos.copy()
         self.messages, self.path, self.path_age = [], ([], None), 99
+        self.gains = ()
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
 
     # ------------------------------------------------------------ input
@@ -250,6 +252,8 @@ class Flight:
         if run and run.done and not self.recorded:
             self.recorded = True
             missions.complete(run.mission)
+            if self.won:
+                self.gains = self.won(run.mission)
         for event in self.world.events:
             self.messages.append((event, 3.0))
         self.world.events.clear()
@@ -1212,6 +1216,8 @@ class Flight:
         if run.done:
             text(surf, "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
             text(surf, "Esc for the hangar and the next mission, or fly on", (w / 2, h * 0.27 + 38), INK, 24, "center")
+            if self.gains:
+                text(surf, f"New parts for your ship: {career.named(self.gains)}", (w / 2, h * 0.27 + 72), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
         if self.world.boss:

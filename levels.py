@@ -103,7 +103,7 @@ class Invasion(World):
 
     def arrange(self, craft, start):
         self.home = None
-        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400), air=0.4)
+        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400), air=0.1)
         self.bodies = [planet]
         self.hostile_wait = 5.0
         self.sent = 0
@@ -120,7 +120,8 @@ class Invasion(World):
 
 
 class Farm(Invasion):
-    """The same planet from the ground, where the cows are."""
+    """The same planet from the ground, where the cows are. No rocks: they rained down on the car."""
+    most_asteroids = 0
     clear_height, appear_at, most_hostiles, hostile_every = -math.inf, 320.0, 2, 14.0
 
     def settle(self, craft, planet):

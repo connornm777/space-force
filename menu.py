@@ -3,6 +3,7 @@ import math
 
 import pygame
 
+import career
 import hyperbolic
 import levels
 import missions
@@ -153,25 +154,38 @@ class LevelMenu:
     def __init__(self, editor, back, speaker):
         self.editor, self.back, self.speaker = editor, back, speaker    # the editor holds the choice and the ship
         self.buttons, self.pictures = Buttons(), {}
+        self.sure = False                        # asked to start the career over, waiting for a yes
         self.scroll, self.hidden = 0, 0          # pixels scrolled, and how many there are to scroll
 
     def handle(self, e):
         if e.type == pygame.KEYDOWN:
+            self.sure = False
             if e.key in (pygame.K_ESCAPE, pygame.K_TAB):
                 self.back()
             elif e.key in (pygame.K_RETURN, pygame.K_SPACE):
-                self.editor.go()
+                self.launch()
         elif e.type == pygame.MOUSEWHEEL:
             self.scroll = max(0, min(self.hidden, self.scroll - 60 * e.y))
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.buttons.click(e.pos):
             self.speaker.play("click")
+
+    def launch(self):
+        """Fly. If the ship still has locked parts, go back to the hangar, which says which ones."""
+        self.back()
+        self.editor.go()
+
+    def start_over(self):
+        if self.sure:
+            self.editor.restart_career()
+        self.sure = not self.sure
 
     def update(self, dt):
         self.speaker.update(dt, {"space": 0.4})
 
     def draw(self, surf):
         w, h = surf.get_size()
-        done = missions.completed()
+        progress = self.editor.career if self.editor.in_career else None
+        done = progress.done if progress else missions.completed()
         surf.fill((12, 15, 24))
         self.buttons.clear()
         columns = max(1, min(4, (w - 2 * EDGE + GAP) // (CARD[0] + GAP)))
@@ -179,7 +193,8 @@ class LevelMenu:
         view = pygame.Rect(0, TOP, w, h - TOP - BOTTOM)
         surf.set_clip(view)
         y = TOP - self.scroll
-        for title, items in (("Free flight", [level for level in levels.LEVELS if level.free]), ("Missions", missions.MISSIONS)):
+        free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free])]
+        for title, items in free + [("Missions", missions.MISSIONS)]:
             text(surf, title, (left, y + 6), INK, 26)
             if title == "Missions":
                 text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (left + 100, y + 10), DIM)
@@ -192,11 +207,15 @@ class LevelMenu:
         self.hidden = max(0, y + self.scroll - (h - BOTTOM))
         self.scroll = min(self.scroll, self.hidden)
 
-        text(surf, "Choose a level", (left, 20), INK, 36)
+        text(surf, "Career" if progress else "Choose a level", (left, 20), INK, 36)
+        if progress:
+            text(surf, "Win a mission to open the next one and unlock new parts", (left + 100, 31), DIM)
+            self.buttons.add(surf, (w - left - 260, 20, 150, 28), "Lose all progress?" if self.sure else "Start over", self.start_over,
+                             color=WARN if self.sure else INK)
         chosen = levels.title(self.editor.start)
         bar = h - BOTTOM + 12
         self.buttons.add(surf, (left, bar, 220, 46), "Back to the hangar (Esc)", self.back)
-        self.buttons.add(surf, (w - left - 320, bar, 320, 46), "LAUNCH (Enter)", self.editor.go, True)
+        self.buttons.add(surf, (w - left - 320, bar, 320, 46), "LAUNCH (Enter)", self.launch, True)
         text(surf, f"{chosen},  flying {self.editor.design.name}", (left + 240, bar + 23), WARN, 22, "midleft")
         if self.hidden:
             text(surf, "Scroll for more", (w - left, 30), DIM, 18, "topright")
@@ -207,7 +226,9 @@ class LevelMenu:
         seen = rect.clip(view)
         if not seen.height:
             return
-        active, hover = self.editor.start == start, seen.collidepoint(pygame.mouse.get_pos())
+        progress = self.editor.career if self.editor.in_career else None
+        closed = bool(progress) and not progress.open(item)
+        active, hover = self.editor.start == start, not closed and seen.collidepoint(pygame.mouse.get_pos())
         pygame.draw.rect(surf, (36, 56, 90) if active else (38, 44, 62) if hover else PANEL, rect, border_radius=8)
         pygame.draw.rect(surf, ACCENT if active else LINE, rect, 2 if active else 1, border_radius=8)
         key = item.start if mission else item.key
@@ -215,10 +236,17 @@ class LevelMenu:
             self.pictures[key] = picture(key)
         surf.blit(self.pictures[key], (rect.x + 10, rect.y + 10))
         x, wide = rect.x + PICTURE + 22, rect.width - PICTURE - 32
-        text(surf, f"{i + 1}. {item.name}" if mission else item.name, (x, rect.y + 11), INK, 22)
+        text(surf, f"{i + 1}. {item.name}" if mission else item.name, (x, rect.y + 11), DIM if closed else INK, 22)
         wrapped(surf, item.brief, (x, rect.y + 33), wide, DIM, 17)
         if mission:
             if item.key in done:
                 text(surf, "done", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DONE, 20, "midtop")
-            text(surf, "Good ships: " + ", ".join(item.ships), (x, rect.bottom - 9), WARN, 16, "bottomleft")
+            gains = career.named(career.STEPS[item.key][0]) or "The droplet, a secret ship name"
+            text(surf, f"New: {gains}" if progress else "Good ships: " + ", ".join(item.ships), (x, rect.bottom - 9), WARN, 16, "bottomleft")
+        if closed:
+            veil = pygame.Surface(rect.size, pygame.SRCALPHA)
+            veil.fill((12, 15, 24, 130))
+            surf.blit(veil, rect)
+            text(surf, "locked", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DIM, 20, "midtop")
+            return
         self.buttons.items.append((seen, lambda: self.editor.choose(start)))

@@ -10,6 +10,15 @@ python main.py
 
 Or play it in the browser at https://connornm777.github.io/space-force/
 
+## Career and sandbox
+
+In the **career** you start with a gun, a thruster, a tank and struts, and one mission. Each win opens the next
+mission and unlocks parts that help with it, so rebuild your ship in between. The hangar shows advice for the
+mission you chose. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
+
+The **sandbox** has every part, every starter ship, every mission and the free flights. The two buttons at the top left
+of the hangar switch between them, and each keeps its own ship.
+
 ## Hangar
 
 - Pick a part on the left and click the grid. Touching parts are welded together.
@@ -269,6 +278,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
+| `career.py` | What each mission unlocks, and the pilot's progress |
 | `saucers.py`, `whale.py` | The flying saucers, and the space whale |
 | `herd.py`, `cattle.py` | The cows and people that saucers take, and how they are drawn |
 | `mothership.py` | The mothership boss |

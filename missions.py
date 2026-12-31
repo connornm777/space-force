@@ -272,7 +272,7 @@ MISSIONS = [
             "your own can throw rocks back.", "saucers",
             [Goal(lambda w: f"Destroy flying saucers: {min(w.kills, 6)} of 6", lambda w: w.kills >= 6, lowest_rustler)], None, send_saucers,
             ships=["corsair", "whaler"]),
-    Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the ground. Drive after them in the buggy and shoot them "
+    Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the ground. Drive after them by car and shoot them "
             "down. Whoever is on board floats back to safety.", "farm",
             [Goal(farm_state, lambda w: w.kills >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy"]),
     Mission("whale", "Whale rider", "Something enormous is out there, and it eats ships. Get out of its way, harpoon it and ride it until "

@@ -4,7 +4,9 @@ import math
 
 import pygame
 
+import career
 import levels
+import missions
 import warp
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
@@ -13,8 +15,15 @@ from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, loa
 
 LEFT, RIGHT = 220, 290
 WAYS = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
+SHUT, GOOD = (88, 96, 114), (110, 225, 140)      # locked parts, and finished missions
 MODIFIERS = {"left shift", "right shift", "left ctrl", "right ctrl", "left alt", "right alt",
              "left meta", "right meta", "caps lock"}
+
+
+def draw_lock(surf, centre):
+    x, y = centre
+    pygame.draw.circle(surf, SHUT, (x, y - 2), 4, 2)
+    pygame.draw.rect(surf, SHUT, (x - 5, y - 2, 10, 7), border_radius=1)
 
 
 def cell_mapper(centre, size, rot):
@@ -25,7 +34,7 @@ def cell_mapper(centre, size, rot):
 
 
 class Editor:
-    def __init__(self, launch, speaker, open_levels=lambda: None):
+    def __init__(self, launch, speaker, open_levels=lambda: None, career=None):
         self.launch = launch               # called with (parts, start place)
         self.speaker = speaker
         self.open_levels = open_levels     # shows the level menu
@@ -43,12 +52,68 @@ class Editor:
         self.doomed = None                 # the saved ship waiting for a yes before it is deleted
         self.scroll = 0                    # first ship shown in the list
         self.note = ""
+        self.career = career               # None where there is only the sandbox
+        self.parked = None                 # the sandbox's ship and level, while in the career
         self.open("scout")
+        if self.in_career:
+            self.enter_career()
+
+    # ------------------------------------------------------------ career and sandbox
+
+    @property
+    def in_career(self):
+        return bool(self.career and self.career.on)
+
+    def enter_career(self):
+        self.parked = self.design, self.start
+        self.show(self.career.current())
+        self.start = self.career.next()
+
+    def switch(self, on):
+        """Go to the career or to the sandbox. Each keeps its own ship."""
+        if on == self.in_career:
+            return
+        self.put_away()
+        self.career.on, self.tool, self.scroll = on, None, 0
+        self.career.save()
+        if on:
+            self.enter_career()
+        else:
+            design, self.start = self.parked
+            self.show(design)
+
+    def put_away(self):
+        """Remember the career ship as it is now."""
+        if self.in_career:
+            self.career.keep(self.design)
+
+    def restart_career(self):
+        self.career.restart()
+        self.tool = None
+        self.show(self.career.current())
+        self.start = self.career.next()
+
+    def locked(self, kind):
+        return self.in_career and kind not in self.career.unlocked()
+
+    def pick(self, kind):
+        """A click on the parts list."""
+        if self.locked(kind):
+            m = career.unlocked_by(kind)
+            self.note = f"{PART_TYPES[kind].name}: win mission {missions.number(m)}, {m.name}, to unlock it"
+        else:
+            self.tool, self.selected = kind, []
+
+    def list_ships(self):
+        self.names, self.saved = self.career.ships() if self.in_career else Design.names(), Design.saved()
 
     # ------------------------------------------------------------ design changes
 
     def open(self, name):
-        self.design = Design.load(name)
+        self.show(Design.load(name))
+
+    def show(self, design):
+        self.design = design
         self.selected, self.undo = [], []
         self.changed()
 
@@ -56,6 +121,8 @@ class Editor:
         """The pilot is done typing the ship's name."""
         self.typing = False
         self.design.name = self.design.name.strip() or "ship"
+        if self.design.droplet and self.in_career and not self.career.finished:
+            self.design.name = "drop"
         if self.design.droplet:
             self.design = Design(self.design.name)
             self.selected, self.undo = [], []
@@ -74,7 +141,7 @@ class Editor:
 
     def save(self):
         self.design.save()
-        self.names, self.saved = Design.names(), Design.saved()
+        self.list_ships()
         self.note = f"Saved {self.design.name}"
 
     def ask_delete(self, name):
@@ -88,7 +155,7 @@ class Editor:
         Design.delete(name)
         if name == self.design.name and Design.starter(name):
             self.open(name)
-        self.names, self.saved = Design.names(), Design.saved()
+        self.list_ships()
         self.scroll = max(0, min(len(self.names) - 1, self.scroll))
         self.note = f"{name} is back to the original" if Design.starter(name) else \
             f"Deleted {name}" + (". Save brings it back" if name == self.design.name else "")
@@ -111,7 +178,7 @@ class Editor:
         self.uses |= {"turn left": c.engines_for_turn(1)[0], "turn right": c.engines_for_turn(-1)[0]}
         self.able = c.abilities()
         self.loose = len(self.design.parts) - len(self.craft.parts)
-        self.names, self.saved = Design.names(), Design.saved()
+        self.list_ships()
 
     def twins(self, x, y, rot=0):
         spots = [(x, y, rot)]
@@ -201,6 +268,8 @@ class Editor:
                 math.floor(-(pos[1] - c[1]) / self.cell + self.view[1] + 0.5))
 
     def handle(self, e):
+        if e.type in (pygame.KEYUP, pygame.MOUSEBUTTONUP):
+            self.put_away()                  # a browser page can close without a warning
         if e.type == pygame.KEYDOWN:
             self.key_down(e)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 2, 3):
@@ -312,6 +381,12 @@ class Editor:
             self.drag = cell
 
     def go(self):
+        if self.in_career:
+            missing = self.career.missing(self.design)
+            if missing:
+                self.note = f"Still locked: {career.named(missing)}"
+                return
+            self.put_away()
         self.speaker.play("launch")
         self.launch(self.design.flight_parts(), self.start)
 
@@ -391,15 +466,37 @@ class Editor:
                      "Wheel: zoom    Middle drag: pan")
         text(surf, help_line, (area.centerx, area.bottom - 14), WARN if self.capture else DIM, 18, "midbottom")
         text(surf, "F2: mute    F3 / F4: volume", (area.centerx, area.bottom - 34), DIM, 18, "midbottom")
+        top = self.draw_briefing(surf, area) if self.in_career else 16
         if self.note:
-            text(surf, self.note, (area.centerx, 16), WARN, 22, "midtop")
+            text(surf, self.note, (area.centerx, top), WARN, 22, "midtop")
         surf.set_clip(None)
+
+    def draw_briefing(self, surf, area):
+        """The next mission, how to build for it, and what the last win unlocked. Returns the y below it."""
+        m, fresh = self.start, self.career.fresh
+        box = pygame.Rect(0, 10, min(620, area.width - 20), 100 if fresh else 78)
+        box.centerx = area.centerx
+        pygame.draw.rect(surf, PANEL, box, border_radius=8)
+        pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
+        x, y = box.x + 14, box.y + 10
+        text(surf, f"Mission {missions.number(m)}: {m.name}", (x, y), INK, 24)
+        if m.key in self.career.done:
+            text(surf, "done", (box.right - 14, y + 2), GOOD, 20, "topright")
+        y = wrapped(surf, career.STEPS[m.key][1], (x, y + 22), box.width - 28, DIM, 19)
+        if fresh:
+            text(surf, f"New parts: {career.named(fresh)}", (x, box.bottom - 24), WARN, 20)
+        return box.bottom + 8
 
     def draw_left(self, surf):
         h = surf.get_height()
         pygame.draw.rect(surf, PANEL, (0, 0, LEFT, h))
         pygame.draw.line(surf, LINE, (LEFT, 0), (LEFT, h))
-        text(surf, "Parts", (14, 14), INK, 26)
+        if self.career:
+            half = (LEFT - 30) // 2
+            self.buttons.add(surf, (12, 8, half, 26), "Career", lambda: self.switch(True), self.in_career)
+            self.buttons.add(surf, (18 + half, 8, half, 26), "Sandbox", lambda: self.switch(False), not self.in_career)
+        else:
+            text(surf, "Parts", (14, 14), INK, 26)
         y = 40
         self.buttons.add(surf, (12, y, LEFT - 24, 26), "Select (Esc)", lambda: self.set("tool", None),
                          self.tool is None)
@@ -409,10 +506,15 @@ class Editor:
             text(surf, title, (14, y), DIM, 17)
             y += 13
             for kind in kinds:
+                locked = self.locked(kind)
                 r = self.buttons.add(surf, (12, y, LEFT - 24, row - 1), f"       {PART_TYPES[kind].name}",
-                                     lambda kind=kind: (self.set("tool", kind), self.set("selected", [])),
-                                     self.tool == kind, align="left")
-                draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
+                                     lambda kind=kind: self.pick(kind), self.tool == kind, SHUT if locked else INK, "left")
+                if locked:
+                    draw_lock(surf, (r.x + 20, r.centery))
+                else:
+                    draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
+                    if self.in_career and kind in self.career.fresh:
+                        text(surf, "new", (r.right - 6, r.centery), WARN, 17, "midright")
                 y += row
             y += 3
         y += 4
