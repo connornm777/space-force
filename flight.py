@@ -10,6 +10,7 @@ import pygame
 import air
 import comet
 import archangel
+import arrival
 import career
 import controls
 import fort
@@ -145,13 +146,15 @@ class Flight:
         else:
             walked = self.world.player.walker
             parts = self.parts_factory() if walked else self.world.player.parts        # the same ship, with whatever is left of it
-            score, self.flash = self.world.score, 1.0
-            self.world = make_world(parts, self.start)
-            self.world.score = score
+            old, self.world = self.world, make_world(parts, self.start)
+            if hasattr(self.world, "join"):                  # the same place, so nothing seems to happen
+                self.world.join(old)
+            else:
+                self.world.score, self.flash = old.score, 1.0
+                self.computer, self.map, self.map_zoom = Computer(self.controls), False, self.world.map_zoom
+                self.trigger = self.smiting = False
             if walked:
                 self.zoom = self.world.zoom
-            self.computer, self.map, self.map_zoom = Computer(self.controls), False, self.world.map_zoom
-            self.trigger = self.smiting = False
             self.path_age = 99
         self.recorded, self.gains, self.next_wait = False, (), 0.0
         self.world.events.append(f"{missions.label(self.start)}: {self.start.name}")
@@ -233,8 +236,8 @@ class Flight:
 
     @property
     def scene(self):
-        """The ending, while it is played."""
-        return self.world.ending if self.world.ending and not self.world.ending.over else None
+        """The scene before or after the last fight, while it is played."""
+        return next((s for s in (self.world.arrival, self.world.ending) if s and not s.over), None)
 
     def play_scene(self):
         """Move the view to where the ending takes place, and back afterwards."""
@@ -245,7 +248,7 @@ class Flight:
             return
         self.zoom_before = self.zoom_before or self.zoom
         self.map = self.trigger = self.smiting = False
-        near = pygame.display.get_surface().get_height() / 260
+        near = pygame.display.get_surface().get_height() / (260 if scene is self.world.ending else 640)
         self.zoom = self.zoom_before * (near / self.zoom_before) ** scene.focus
         self.pan = (scene.middle - self.cam) * scene.focus
 
@@ -518,7 +521,9 @@ class Flight:
         if world.swarm:
             self.draw_crawlers(surf, world.swarm)
         scene = self.scene if not self.help else None
-        if self.scene:
+        if self.scene and self.scene is world.arrival:
+            self.draw_black_ship(surf, world.arrival)
+        elif self.scene:
             burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
             archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, self.turn, world.time,
                            self.px(self.scene.man.pos if not self.scene.struck or not world.player else world.player.pos), burning)
@@ -656,16 +661,61 @@ class Flight:
     def draw_scene(self, surf, scene):
         """The flash of the strike, and what the archangel says."""
         w, h = self.size
-        flash = 1 - (scene.time - ending.SMITE) / 0.7
+        last = scene is self.world.ending
+        flash = 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
         if 0 < flash <= 1:
-            surf.fill((int(190 * flash),) * 3, special_flags=pygame.BLEND_ADD)
+            surf.fill((int(190 * flash),) * 3 if last else (int(120 * flash), 0, int(170 * flash)), special_flags=pygame.BLEND_ADD)
         if scene.words:
             shade = pygame.Surface((w, 110), pygame.SRCALPHA)
             shade.fill((0, 0, 0, 150))
             surf.blit(shade, (0, h - 150))
             k = min(1.0, scene.shown / 0.5)
-            text(surf, scene.words, (w / 2, h - 100), tuple(int(v * k) for v in (255, 226, 150)), 60 if scene.line == 0 else 30, "center")
-            text(surf, "Click to go on", (w / 2, h - 56), DIM, 18, "center")
+            text(surf, scene.words, (w / 2, h - 100), tuple(int(v * k) for v in (255, 226, 150)), 60 if last and scene.line == 0 else 30, "center")
+            text(surf, "Click to go on" if last else "Click to skip", (w / 2, h - 56), DIM, 18, "center")
+
+    def draw_black_ship(self, surf, scene):
+        """A galleon of black magic: torn sails, violet fire at the stern, and the pirate on deck."""
+        if scene.inside:
+            return
+        time, z = scene.time, self.shown_zoom * scene.size
+        x, y = self.px(scene.pos)
+        a = scene.heading + self.turn
+        c, s = math.cos(a), math.sin(a)
+        up = 1 if c >= 0 else -1                                      # it never flies upside down
+        at = lambda u, v: (x + (u * c - v * up * s) * z, y - (u * s + v * up * c) * z)
+        for k in range(26, 0, -1):                                     # the trail it leaves behind
+            px, py = self.px(scene.spot(max(0.0, time - 0.07 * k)))
+            r = z * 0.24 * (1 - k / 27) * random.uniform(0.7, 1.1)
+            pygame.draw.circle(surf, (int(75 - 2.2 * k), 10, int(120 - 3.4 * k)), (px, py), max(1, r))
+        aura = pygame.Surface((int(4 * z) + 4,) * 2, pygame.SRCALPHA)
+        for k in range(8, 0, -1):
+            pygame.draw.circle(aura, (110, 30, 170, 7), (2 * z + 2, 2 * z + 2), z * (0.7 + 0.14 * k + 0.03 * math.sin(5 * time + k)))
+        surf.blit(aura, (x - 2 * z - 2, y - 2 * z - 2), special_flags=SMOOTH)
+        for k in range(5):
+            v, long = -0.16 + 0.08 * k, random.uniform(0.25, 0.6)
+            pygame.draw.polygon(surf, (150, 50, 220) if k % 2 else (225, 150, 255), [at(-0.95, v - 0.06), at(-0.95 - long, v), at(-0.95, v + 0.06)])
+        rim, hull, sail = (170, 80, 235), (16, 10, 24), (38, 22, 54)
+        for mast, tall in ((-0.45, 0.85), (0.05, 1.05), (0.5, 0.8)):
+            pygame.draw.line(surf, (70, 50, 90), at(mast, 0.1), at(mast, tall), max(1, int(0.035 * z)))
+            for low, high, wide in ((0.32, 0.62, 0.3), (0.66, 0.95, 0.22)):
+                low, high = low * tall, high * tall
+                belly = 0.13 + 0.03 * math.sin(4 * time + 5 * mast)
+                torn = [at(mast + belly * 0.5 - wide * (n / 6 - 0.5) * 0.9, low + (0.07 if n % 2 else 0.0)) for n in range(7)]
+                cloth = [at(mast - wide * 0.4, high), at(mast + wide * 0.4, high), at(mast + wide * 0.45 + belly, (low + high) / 2)] + torn
+                pygame.draw.polygon(surf, sail, cloth)
+                pygame.draw.polygon(surf, (105, 50, 150), cloth, 1)
+        shape = [at(*p) for p in ((-0.95, 0.38), (-0.6, 0.36), (-0.55, 0.12), (0.6, 0.12), (0.75, 0.22), (1.25, 0.42), (0.9, 0.0), (0.6, -0.24), (-0.6, -0.26), (-0.9, -0.08))]
+        pygame.draw.polygon(surf, hull, shape)
+        pygame.draw.lines(surf, rim, True, shape, max(1, int(0.025 * z)))
+        for k in range(6):                                             # runes along the side
+            glow = 0.55 + 0.45 * math.sin(6 * time - k)
+            pygame.draw.circle(surf, tuple(int(v * glow) for v in (120, 255, 170)), at(-0.6 + 0.22 * k, -0.06), max(1, 0.04 * z))
+        man = lambda u, v: at(-0.75 + 0.2 * u, 0.55 + 0.2 * v)
+        cattle.draw_person(surf, man, 0.4, 1, 1, True, patch=True)
+        spot = self.size[0] - 100, 240                                 # a close-up of him in a corner
+        pygame.draw.circle(surf, (26, 12, 40), spot, 72)
+        cattle.draw_person(surf, lambda u, v: (spot[0] + 52 * u, spot[1] + 18 - 52 * v), 3 * time, -1, 1, True, patch=True)
+        pygame.draw.circle(surf, rim, spot, 72, 3)
 
     def draw_man(self, surf, man):
         """The man from the hole, as large as life, and a close-up of him in a corner."""
@@ -1298,6 +1348,8 @@ class Flight:
                 across /= np.maximum(np.sqrt((across ** 2).sum(1, keepdims=True)), 1e-6)
                 a, b = [self.px(p) for p in left + across * grow], [self.px(p) for p in right - across * grow]
                 faint = np.array((120, 34, 40) if holds else (62, 44, 78))
+                if beast.weak and (beast.weak > 3 or math.sin(14 * time) > 0):      # they can be hurt, but not for much longer
+                    faint = np.array((215, 60, 40))
                 for k in range(0, len(a) - 1, 4):
                     m = min(k + 4, len(a) - 1)
                     shape = a[k:m + 1] + b[k:m + 1][::-1]
@@ -1311,12 +1363,12 @@ class Flight:
                         shade = np.minimum(shade + (np.array(color) - shade) * max(0.0, (lit - 0.45) / 0.55), 255)
                     pygame.draw.polygon(surf, shade, shape)
                     pygame.draw.circle(surf, shade, ((a[m][0] + b[m][0]) / 2, (a[m][1] + b[m][1]) / 2), math.hypot(a[m][0] - b[m][0], a[m][1] - b[m][1]) / 2)
-        awake = beast.phase != "arms" or any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
-        self.lid += (float(awake) - self.lid) * 0.06                  # its eye is shut until it wants you
-        lid = self.lid if self.lid > 0.05 and math.sin(time * 0.43) < 0.985 else 0.0
+        awake = beast.phase != "arms"
+        self.lid = self.lid + (1 - self.lid) * 0.06 if awake else beast.lid         # its eye is shut until somebody comes close
+        lid = self.lid if self.lid > 0.05 and (not awake or math.sin(time * 0.43) < 0.985) else 0.0
         r = hole.radius * z * 0.8
         if lid and r > 3 and self.visible(hole.pos, hole.radius):
-            glow = (225, 60, 40) if awake else (175, 130, 60)
+            glow = (225, 60, 40) if awake else tuple(int(c + (255 - c) * beast.pupil.glow) for c in (225, 150, 50))
             gaze = self.turned(craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
             n, full, r = 24, r, min(r, 500.0)                         # a huge eye is drawn smaller and blown up
             top = [(x - r + 2 * r * k / n, y - lid * 0.62 * r * math.sin(math.pi * k / n)) for k in range(n + 1)]
@@ -1344,7 +1396,7 @@ class Flight:
             else:
                 surf.blit(layer, (ox, oy), special_flags=SMOOTH)
         if craft and beast.holding(craft):
-            text(surf, "It has you! Shoot the arm, or pull away from the hole", (self.size[0] / 2, 142), BAD, 24, "center")
+            text(surf, "It has you! Shoot the arm, or pull away from the hole" if beast.weak else "It has you! Shoot its eye, or pull away from the hole", (self.size[0] / 2, 142), BAD, 24, "center")
 
     def draw_eye(self, surf, place, size, craft, glow):
         x, y = self.px(place)
@@ -1677,7 +1729,7 @@ class Flight:
             text(surf, f"{level.name} complete" if level and not goes_on else "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
             if goes_on and craft:
                 line = f"Next: {self.start.name}" + ("" if self.world.at_base() or craft.walker else ". Land at the hangar to change your ship")
-            elif career.LEFT_OUT in self.gains or run.mission in missions.EXTRA:
+            elif career.LEFT_OUT in self.gains:
                 line = "Esc for the hangar, or fly on"
             else:
                 line = "Esc for the hangar and the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")

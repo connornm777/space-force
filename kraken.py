@@ -1,7 +1,8 @@
 """Something that lives in a black hole. Its arms reach out, take hold of ships and asteroids, and drag them in.
 
-Once all its arms are off, the hole swells and the pilot has to outrun it. Then it throws small black holes, each one
-a piece of itself, until nothing is left of the dark. Inside was an ordinary man with an eye patch."""
+Its arms are only darkness, and shots go right through them until its eye has been hit. It only opens the eye for ships that come close. Once all its arms are off, the hole swells and the pilot has to outrun it. Then it throws small black holes, each one
+a piece of itself, until nothing is left of the dark. Inside was an ordinary man with an eye patch.
+How he got in there is in arrival.py."""
 import math
 import random
 
@@ -17,7 +18,7 @@ START = 1400.0                      # where the station with the hangar is, and 
 ARMS, JOINTS = 6, 15
 REACH, LONGEST = 520.0, 900.0       # how far from the hole an arm goes, and how far after somebody who hurts it
 THICK, THIN = 17.0, 3.5             # radius of an arm at its root and at its tip
-HEALTH, FLINCH = 1500.0, 250.0      # and how much hurt makes it let go of what it holds
+HEALTH, FLINCH = 600.0, 250.0       # and how much hurt makes it let go of what it holds
 SPEED, AGILITY = 125.0, 170.0       # of a tip that reaches for something
 TRY_TIME, REST = 7.0, (2.5, 6.0)    # seconds until it gives up, and between attempts
 GRIP, REEL = 140.0, 38.0            # force it pulls ships with, and speed at which it reels them in
@@ -26,6 +27,10 @@ AT_ONCE = 2                         # arms that go for the player at the same ti
 ANGER = 8.0                         # seconds an arm stays after the player when hurt
 LUNGE = (14.0, 24.0)                # seconds between long lunges at a player who stays out of reach
 REGROW = 30.0
+HIT_MOST, HEAL = 250.0, 80.0         # most hurt all arms together take at once, and how much more they can take every second after that
+EYE_OPENS, EYE_SHUTS = 540.0, 600.0  # how close a ship has to come before it looks, and how far away it stops looking
+EYE_HEALTH, WEAK = 90.0, 16.0       # hurt the open eye takes, and seconds in which the arms can be hurt after that
+STUN = 5.0                          # seconds the arms hang limp once the eye is hit
 SCORE = 150
 ROCKS, ROCK_DELAY = 32, 2.5 * HOLE_SPAWN_DELAY
 
@@ -77,6 +82,13 @@ class Flesh(Asteroid):
         self.whale, self.arm, self.mass, self.spin = owner, arm, 900.0, 0.0
 
 
+class Pupil(Flesh):
+    """The open eye. It fills the hole, so whatever flies into the hole hits it."""
+    def __init__(self, owner):
+        super().__init__(owner, None, owner.hole.radius)
+        self.pos = owner.hole.pos.copy()
+
+
 class Arm:
     def __init__(self, owner, k):
         self.slot = 2 * math.pi * k / ARMS       # where on the horizon it grows
@@ -104,11 +116,13 @@ class Kraken:
         self.cut, self.roar, self.lunge = 0, 0.0, LUNGE[0]
         self.phase, self.time = "arms", 0.0      # then swell, throw, fade, man, judged and dead; and seconds in it
         self.small, self.left, self.wait = [], THROWS, 0.0           # [body, velocity, age] of thrown holes, and how many are to come
+        self.pupil, self.lid = Pupil(self), 0.0  # the eye, and how far it is open
+        self.spare = HIT_MOST                    # hurt the arms can still take right now
+        self.sore, self.weak = 0.0, 0.0          # hurt of the eye, and seconds the arms stay weak
         self.start = hole.radius                 # its radius when it began to swell
         self.eye, self.health = None, MAN_HEALTH
         for arm in self.arms:
             self.place(world, arm, None)
-            world.asteroids += arm.joints
 
     # ------------------------------------------------------------ being hurt
 
@@ -124,9 +138,16 @@ class Kraken:
                     entry[2] = SPAWN_TIME + 1
                 world.ending = ending.Ending(world, self)
             return
+        if piece is self.pupil:
+            self.sting(world, amount)
+            return
         arm = piece.arm
         if not arm.alive:
             return
+        if not self.weak:
+            return
+        amount = min(amount, self.spare)
+        self.spare -= amount
         arm.health -= amount
         arm.hurt += amount
         if world.player and self.gap(world.player) < LONGEST:
@@ -138,6 +159,50 @@ class Kraken:
                 world.events.append("It let go of you")
             self.let_go(arm)
             arm.anger = 0.0
+
+    def sting(self, world, amount):
+        """The eye is hit. Once it has had enough it shuts, and the arms lose their hold and their strength for a while."""
+        if self.weak or self.phase != "arms":
+            return
+        self.sore += amount
+        self.pupil.glow = 1.0
+        if self.sore < EYE_HEALTH:
+            return
+        self.weak, self.sore = WEAK, 0.0
+        for arm in self.arms:
+            if arm.alive:
+                self.let_go(arm)
+                arm.anger, arm.hurt = 0.0, 0.0
+        self.show_eye(world, False)
+        self.harden(world, False)
+        world.burst(self.hole.pos, np.zeros(2), 40)
+        self.call(world, self.hole.pos)
+        world.events.append("You hit its eye! Shoot the arms now")
+
+    def show_eye(self, world, there):
+        if there != (self.pupil in world.asteroids):
+            (world.asteroids.append if there else world.asteroids.remove)(self.pupil)
+
+    def harden(self, world, hard):
+        """Weak arms are flesh that shots can hit. Otherwise there is nothing to hit."""
+        world.asteroids = [a for a in world.asteroids if getattr(a, "arm", None) is None]
+        if not hard:
+            world.asteroids += [j for a in self.arms if a.alive for j in a.joints]
+
+    def look(self, world, dt):
+        """Open the eye for a ship that is close, unless it still hurts."""
+        craft, grown = world.player, self.hole.radius - HORIZON
+        before, self.weak = self.weak, max(0.0, self.weak - dt)
+        if before and not self.weak:
+            world.events.append("Its arms are only darkness again")
+            self.harden(world, True)
+        near = craft is not None and self.gap(craft) < grown + (EYE_SHUTS if self.lid > 0.5 else EYE_OPENS)
+        self.lid = max(0.0, min(1.0, self.lid + (1.5 if near and not self.weak else -1.5 - 4 * bool(self.weak)) * dt))
+        if not self.lid:
+            self.sore = 0.0                      # it has had time to rest
+        self.pupil.pos, self.pupil.vel, self.pupil.radius = self.hole.pos.copy(), np.zeros(2), self.hole.radius * 1.03
+        self.pupil.glow = max(0.0, self.pupil.glow - 3 * dt)
+        self.show_eye(world, self.lid > 0.5)
 
     def sever(self, world, arm):
         self.severed.append([np.array([j.pos for j in arm.joints]), [j.radius for j in arm.joints], arm.vel * 0.3, 0.0])
@@ -151,6 +216,8 @@ class Kraken:
         self.call(world, arm.tip)
         if not any(a.alive for a in self.arms):
             self.enter("swell")
+            self.show_eye(world, False)
+            self.weak = 0.0
             self.start = self.hole.radius
             world.events.append("Something is wrong with the dark")
 
@@ -172,7 +239,8 @@ class Kraken:
         arm.gone, arm.health, arm.root = 0.0, HEALTH, arm.slot
         arm.tip, arm.vel = self.hole.pos + direction(arm.slot) * 60, np.zeros(2)
         self.place(world, arm, None)
-        world.asteroids += arm.joints
+        if self.weak:
+            world.asteroids += arm.joints
 
     # ------------------------------------------------------------ grabbing
 
@@ -233,6 +301,8 @@ class Kraken:
         if self.phase != "arms":
             {"swell": self.swell, "throw": self.throw, "fade": self.fade, "man": self.hunt, "judged": lambda *_: None, "dead": lambda *_: None}[self.phase](world, dt)
             return
+        self.look(world, dt)
+        self.spare = min(HIT_MOST, self.spare + HEAL * dt)
         self.lunge -= dt
         if self.lunge <= 0:
             self.lunge = random.uniform(*LUNGE)
@@ -320,7 +390,7 @@ class Kraken:
         world.burst(self.hole.pos, np.zeros(2), 60)
         world.noise("hole-out", self.hole.pos)
         self.call(world, self.hole.pos)
-        world.events.append("It was only a man with an eye patch")
+        world.events.append("It was only the pirate with the eye patch")
 
     def hunt(self, world, dt):
         """The man floats there and paddles away from the ship, slowly. Flying into him is enough."""
@@ -354,7 +424,7 @@ class Kraken:
             self.let_go(arm)
         if arm.mood == "rest":
             arm.wait -= dt * (4 if arm.anger else 1)
-            if arm.wait <= 0:
+            if arm.wait <= 0 and self.weak <= WEAK - STUN:
                 if arm.anger and player and not player.droplet and not world.warp and self.after(player) < AT_ONCE:
                     arm.target = player, self.nearest_part(player, arm.tip)
                 else:
@@ -513,15 +583,27 @@ class Lair(World):
 
     def wake(self):
         if self.kraken is None:
+            self.bodies[0].name = "It"
             self.kraken = Kraken(self, self.bodies[0])
 
     def sleep(self):
         """An ordinary black hole, as far as anyone can tell."""
         self.kraken, self.hostile_wait = None, math.inf
+        self.bodies[0].name = "The one"
         self.asteroids = [a for a in self.asteroids if not a.whale]
+
+    def join(self, old):
+        """Take over from the world of the two holes, now that they are one: everything around the hole stays as it is."""
+        self.player, self.crafts, self.radar = old.player, old.crafts, old.radar
+        self.asteroids = [a for a in self.asteroids if a.whale] + [a for a in old.asteroids if not a.whale]
+        for name in ("bullets", "sparks", "missiles", "blasts", "slugs", "hooks", "tractor", "course", "warp", "bolts", "score", "time", "kills", "broken", "events"):
+            setattr(self, name, getattr(old, name))
+        self.base = Station(old.base.radius, self.bodies[0].orbit_speed(old.base.radius), old.base.angle)
 
     def step(self):
         super().step()
+        if self.arrival:
+            self.arrival.update(self, DT)
         if self.kraken is None:
             return
         self.kraken.update(self, DT)

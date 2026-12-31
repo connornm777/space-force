@@ -16,6 +16,7 @@ APART = 800.0                       # distance between the two
 MEAL = 240.0                        # mass of the rocks that brings them together, about seven good ones
 CLOSER, SPIRAL = 0.55, 7.0          # share of the distance that is lost on the way there, and seconds of the last plunge
 HORIZON, SURFACE_GRAVITY = 32.0, 1406.0      # gives the same speed of light as the single hole has
+SETTLED, SETTLE = (40.0, 900.0), 3.0         # radius and pull of the one they become, once it has stopped ringing, and seconds until then
 START = 1500.0                      # the player's first orbit, around both
 ROCKS, ROCK_DELAY = 24, 2.0
 FORGET = 3500.0
@@ -45,8 +46,9 @@ class Twins(World):
     def feed_them(self):
         """From now on they come closer with every rock that falls in. Fresh rocks circle outside, and stay there if left alone."""
         self.hungry = True
-        self.asteroids = []
-        for _ in range(ROCKS):
+        here = self.player.pos if self.player else np.zeros(2)
+        self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - here)) < 700]      # none vanish in front of the pilot
+        while len(self.asteroids) < ROCKS:
             self.add_rock()
 
     # ------------------------------------------------------------ the dance
@@ -75,10 +77,19 @@ class Twins(World):
         super().step()
         if self.merged:
             self.ripple += DT
+            self.settle(self.bodies[0])
         else:
             self.watch_gap()
             if self.hungry:
                 self.draw_closer()
+
+    def settle(self, hole):
+        """The waves of the crash carry a lot of it away. What is left is the hole of the next missions, see kraken.py."""
+        k = min(1.0, DT / max(DT, SETTLE - self.ripple + DT))
+        radius, mu = hole.radius + (SETTLED[0] - hole.radius) * k, hole.mu
+        mu += (SETTLED[1] * SETTLED[0] ** 2 - mu) * k
+        if self.ripple < SETTLE + 2 * DT:
+            hole.radius, hole.surface_gravity = radius, mu / radius ** 2
 
     @property
     def fed(self):

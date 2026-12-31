@@ -9,6 +9,7 @@ import numpy as np
 
 import hostiles
 import parts
+from arrival import Arrival
 from craft import perp
 from mothership import Mothership
 
@@ -387,16 +388,9 @@ def hole_place(world):
 
 
 def awaken(world):
-    """The hole of the mission before was this one all along."""
-    if world.kraken is None:
-        world.wake()
-        world.kraken.call(world, world.bodies[0].pos)
-        world.events.append("The black hole has opened an eye")
-    stay_cut(world)
-
-
-def stay_cut(world):
-    world.kraken.regrows = False
+    """An ordinary hole, until somebody flies into it. He wakes it, see arrival.py."""
+    world.sleep()
+    world.arrival = Arrival(world)
 
 
 def thrown(world):
@@ -417,8 +411,18 @@ def queen_state(world):
     return "Shoot her"
 
 
+def arm_state(world):
+    k = world.kraken
+    if k is None:
+        return "Somebody else is here"
+    count = f"{k.cut} of 6 arms are off"
+    if k.weak:
+        return f"Shoot the arms now, for {math.ceil(k.weak)} s. {count}"
+    return f"{'Shoot its eye' if k.lid > 0.5 else 'Go close to the hole, so that it opens its eye'}. {count}"
+
+
 def nearest_arm(world):
-    arms = [a.joints[0].pos for a in world.kraken.arms if a.alive]
+    arms = [a.joints[0].pos for a in world.kraken.arms if a.alive] if world.kraken else ()
     return arms[0] if arms else None
 
 
@@ -512,9 +516,9 @@ CHAPTERS = [
                       lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
                 lambda w: w.sleep(), ships=["scout", "two-stage"]),
-        Mission("kraken", "The hungry dark", "The hole has opened an eye. Something lives in it after all. Cut off all six of its arms before "
-                "they drag you in. It will not like that, so be ready to run.", "kraken",
-                [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.phase != "arms", nearest_arm),
+        Mission("kraken", "The hungry dark", "Somebody has moved into the black hole, and it has opened an eye. Shots go through its arms until "
+                "you hit that eye, and it only opens when you come close. Then cut off all six.", "kraken",
+                [Goal(arm_state, lambda w: w.kraken and w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
                  Goal(thrown, lambda w: w.kraken.phase in ("man", "judged", "dead")),
                  Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
@@ -523,17 +527,6 @@ CHAPTERS = [
 ]
 MISSIONS = [m for chapter in CHAPTERS for m in chapter.missions]
 
-# Not part of the campaign. They are flown from the sandbox.
-EXTRA = [
-    Mission("hole", "Event horizon", "Dive close to a black hole and come back out. It grows with everything "
-            "that falls in, so do not wait around.", "hole",
-            [Goal(lambda w: f"Get within 300 of the black hole's centre ({distance(w, w.bodies[0]):.0f} now)",
-                  lambda w: distance(w, w.bodies[0]) < 300, lambda w: w.bodies[0].pos),
-             Goal(lambda w: f"Escape to a distance of 650 ({distance(w, w.bodies[0]):.0f} now)",
-                  lambda w: distance(w, w.bodies[0]) > 650)], ships=["scout", "two-stage"]),
-]
-
-
 def chapter(mission):
     """The level of the campaign a mission belongs to, or None."""
     return next((c for c in CHAPTERS if mission in c.missions), None)
@@ -541,7 +534,7 @@ def chapter(mission):
 
 def label(mission):
     level = chapter(mission)
-    return f"{level.name}, mission {level.missions.index(mission) + 1}" if level else "Extra mission"
+    return f"{level.name}, mission {level.missions.index(mission) + 1}"
 
 
 def follows(mission):
@@ -553,8 +546,7 @@ def follows(mission):
 
 def after(mission):
     """The next mission, or the same one if it is the last."""
-    line = MISSIONS if mission in MISSIONS else EXTRA
-    return line[min(line.index(mission) + 1, len(line) - 1)]
+    return MISSIONS[min(MISSIONS.index(mission) + 1, len(MISSIONS) - 1)]
 
 
 def completed():
