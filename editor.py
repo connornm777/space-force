@@ -110,7 +110,7 @@ class Editor:
     # ------------------------------------------------------------ design changes
 
     def open(self, name):
-        self.show(Design.load(name))
+        self.show(Design(name) if name == career.LEFT_OUT else Design.load(name))
 
     def show(self, design):
         self.design = design
@@ -341,6 +341,8 @@ class Editor:
             self.open_levels()
         elif e.key == pygame.K_RETURN:
             self.go()
+        elif e.key == pygame.K_t:
+            self.go(levels.TEST)
 
     def mouse_down(self, e):
         if self.typing:
@@ -380,7 +382,8 @@ class Editor:
         else:
             self.drag = cell
 
-    def go(self):
+    def go(self, start=None):
+        """Launch into the chosen level, or into another one."""
         if self.in_career:
             missing = self.career.missing(self.design)
             if missing:
@@ -388,7 +391,7 @@ class Editor:
                 return
             self.put_away()
         self.speaker.play("launch")
-        self.launch(self.design.flight_parts(), self.start)
+        self.launch(self.design.flight_parts(), start or self.start)
 
     def choose(self, start):
         self.start = start
@@ -484,7 +487,7 @@ class Editor:
             text(surf, "done", (box.right - 14, y + 2), GOOD, 20, "topright")
         y = wrapped(surf, career.STEPS[m.key][1], (x, y + 22), box.width - 28, DIM, 19)
         if fresh:
-            text(surf, f"New parts: {career.named(fresh)}", (x, box.bottom - 24), WARN, 20)
+            text(surf, career.news(fresh), (x, box.bottom - 24), WARN, 20)
         return box.bottom + 8
 
     def draw_left(self, surf):
@@ -618,7 +621,9 @@ class Editor:
             y += 30
 
         text(surf, levels.title(self.start), (x, h - 126), INK)
-        self.buttons.add(surf, (x, h - 102, wide, 34), "Choose level (Tab)", self.open_levels)
+        half = (wide - 6) // 2
+        self.buttons.add(surf, (x, h - 102, half, 34), "Test flight (T)", lambda: self.go(levels.TEST))
+        self.buttons.add(surf, (x + half + 6, h - 102, half, 34), "Missions (Tab)" if self.in_career else "Levels (Tab)", self.open_levels)
         self.buttons.add(surf, (x, h - 60, wide, 46), "LAUNCH (Enter)", self.go, True)
 
     def draw_flying(self, surf, x, y, wide):

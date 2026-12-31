@@ -28,7 +28,7 @@ from computer import SIDES, Computer
 from craft import perp
 from fluid import CELL, COLUMNS, ROWS
 from hyperbolic import DISK
-from levels import make_world
+from levels import TEST, make_world
 from parts import WEAPONS, draw_part
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT
@@ -1215,9 +1215,9 @@ class Flight:
         craft = self.world.player
         if run.done:
             text(surf, "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
-            text(surf, "Esc for the hangar and the next mission, or fly on", (w / 2, h * 0.27 + 38), INK, 24, "center")
+            text(surf, "Esc for the hangar" + ("" if career.LEFT_OUT in self.gains else " and the next mission") + ", or fly on", (w / 2, h * 0.27 + 38), INK, 24, "center")
             if self.gains:
-                text(surf, f"New parts for your ship: {career.named(self.gains)}", (w / 2, h * 0.27 + 72), WARN, 28, "center")
+                text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
         if self.world.boss:
@@ -1267,8 +1267,13 @@ class Flight:
             rel = craft.pos - b.pos
             dist = np.hypot(*rel)
             low = craft.radius if not craft.landed else math.inf
-            text(surf, f"{b.name}: {max(0, self.world.altitude(craft.pos, b) - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
-            text(surf, f"Speed {np.hypot(*craft.vel):.0f}   Climb {craft.vel @ rel / dist:+.0f}", (16, 36), INK, 20)
+            speed = f"Speed {np.hypot(*craft.vel):.0f}"
+            if self.start == TEST:
+                text(surf, "Test flight", (16, 14), INK, 22)
+            else:
+                text(surf, f"{b.name}: {max(0, self.world.altitude(craft.pos, b) - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
+                speed += f"   Climb {craft.vel @ rel / dist:+.0f}"
+            text(surf, speed, (16, 36), INK, 20)
             if craft.droplet:
                 text(surf, "The droplet. Click where it should fly", (16, 60), INK, 20)
             else:

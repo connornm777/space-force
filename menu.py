@@ -28,7 +28,11 @@ def picture(key):
         disc(x, y, r + 7, (90, 45, 18))
         disc(x, y, r + 3, (255, 205, 140))
         disc(x, y, r, (0, 0, 0))
-    if key == "pad":
+    if key == levels.TEST:
+        pygame.draw.polygon(s, INK, [(88, 58), (100, 84), (100, 114), (76, 114), (76, 84)])
+        for x, y, r in ((34, 40, 9), (144, 58, 12), (130, 142, 7)):
+            disc(x, y, r, (130, 125, 115))
+    elif key == "pad":
         disc(88, 260, 150, (70, 130, 190))
         pygame.draw.polygon(s, INK, [(88, 44), (100, 72), (100, 104), (76, 104), (76, 72)])
         pygame.draw.polygon(s, (255, 170, 60), [(80, 106), (96, 106), (88, 136)])
@@ -209,7 +213,7 @@ class LevelMenu:
 
         text(surf, "Career" if progress else "Choose a level", (left, 20), INK, 36)
         if progress:
-            text(surf, "Win a mission to open the next one and unlock new parts", (left + 100, 31), DIM)
+            text(surf, "Every mission is open again" if progress.finished else "Win a mission to open the next one and unlock new parts", (left + 100, 31), DIM)
             self.buttons.add(surf, (w - left - 260, 20, 150, 28), "Lose all progress?" if self.sure else "Start over", self.start_over,
                              color=WARN if self.sure else INK)
         chosen = levels.title(self.editor.start)

@@ -3127,6 +3127,35 @@ def test_locked_parts_cannot_be_flown_in_the_career_but_the_sandbox_has_them_all
     assert e.design.name == "corsair"
 
 
+def test_missions_come_one_by_one_until_all_are_won_then_any_can_be_flown_with_the_droplet():
+    e = career_editor()
+    c, last = e.career, missions.MISSIONS[-1]
+    for m in missions.MISSIONS:
+        assert [n for n in missions.MISSIONS if c.open(n)] == [m] and "droplet" not in c.ships()
+        gains = c.win(m)
+    assert gains == ("droplet",) and c.finished and all(map(c.open, missions.MISSIONS)) and c.win(last) == ()
+    e.list_ships()
+    assert "droplet" in e.names
+    e.open("droplet")
+    e.go()
+    assert e.craft.droplet and not c.missing(e.design) and career.Career().current().droplet
+
+
+def test_flights_to_try_a_ship_are_in_empty_space_and_change_nothing():
+    flown = []
+    e = career_editor()
+    e.launch = lambda *a: flown.append(a)
+    e.key_down(SimpleNamespace(key=pygame.K_t, mod=0, unicode="t"))
+    ship, start = flown[0]
+    assert start == levels.TEST and e.start is missions.MISSIONS[0] and not e.career.done
+    w = levels.make_world(ship, start)
+    pilot(w, 5)
+    assert np.hypot(*w.player.vel) < 0.1 and w.mission is None and len(w.asteroids) == 6 and not hostiles.enemies(w)
+    w.asteroids = []
+    run(w, 0.1)
+    assert len(w.asteroids) == 6                 # new targets
+
+
 def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")

@@ -61,18 +61,19 @@ class Career:
         return START.union(*(STEPS[key][0] for key in self.done))
 
     def next(self):
-        """The first mission still to win, or the last one."""
+        """The mission that Launch flies: the first still to win, or the last one."""
         return next((m for m in missions.MISSIONS if m.key not in self.done), missions.MISSIONS[-1])
 
     def open(self, mission):
-        return mission.key in self.done or mission is self.next()
+        """Only the next mission can be flown, until all are won. Then the pilot can fly any of them again."""
+        return self.finished or mission is self.next()
 
     def win(self, mission):
         """Note a win and return the kinds of parts it unlocks."""
         if mission.key in self.done or not self.open(mission):
             return ()
         self.done.add(mission.key)
-        self.fresh = STEPS[mission.key][0]
+        self.fresh = (LEFT_OUT,) if self.finished else STEPS[mission.key][0]
         self.save()
         return self.fresh
 
@@ -101,12 +102,19 @@ class Career:
     def ships(self):
         """The first ship, and those the pilot saved that need nothing locked."""
         mine = [name for name in Design.saved() if not self.missing(Design.load(name))]
-        return sorted({FIRST_SHIP, *mine})
+        return sorted({FIRST_SHIP, *mine} | ({LEFT_OUT} if self.finished else set()))
 
 
 def unlocked_by(kind):
     """The mission whose win unlocks a part."""
     return next(m for m in missions.MISSIONS if kind in STEPS[m.key][0])
+
+
+def news(kinds):
+    """What a win unlocked, in words."""
+    if LEFT_OUT in kinds:
+        return "Career complete! The droplet is in your ship list, and you can fly every mission again"
+    return f"New parts for your ship: {named(kinds)}"
 
 
 def named(kinds):

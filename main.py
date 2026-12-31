@@ -40,7 +40,10 @@ class Game:
         """Back to the hangar. A finished mission makes way for the next one."""
         run = self.screen.world.mission
         if run and run.done:
-            self.editor.start = self.editor.career.next() if self.editor.career.on else missions.after(run.mission)
+            if not self.editor.career.on:
+                self.editor.start = missions.after(run.mission)
+            elif not self.editor.career.finished:
+                self.editor.start = self.editor.career.next()
         self.screen = self.editor
 
     def frame(self, events, dt):
