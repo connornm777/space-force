@@ -117,13 +117,14 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar shows them as pale blue dots.
 
-**Warp drive (beta).** `T` starts it. It warms up for 2.5 seconds while you still fly as usual, then wraps the ship in a bubble for 4 seconds.
+**Warp drive (beta).** `T` starts it. It warms up for 2.5 seconds while you still fly as usual, then wraps the ship in a bubble for 12 seconds.
 Click a place, in the main view or on the radar, also while it warms up, and the ship races there at up to 700. Close places are approached
-more slowly. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
+more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 20 times faster.
+Clicking a planet on the map takes you to a place beside it, but nothing steers you around what lies between. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
 place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click
 close by to slow down first. Compact, well braced ships with the drive in the middle turn hardest, and the hangar shows the limit.
 Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Engines and weapons rest in the bubble. `T` again calls it off.
-Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. It does not work in
+Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. Solar panels do not work in there. It does not work in
 hyperbolic space. The starter ship `voyager` has one.
 
 **Harpoon.** Select it, then click to shoot the hook at an asteroid, a ship, wreckage or a planet up to 250 away. Hold the click to wind the chain in and
@@ -150,7 +151,7 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are sixteen, from landing on
+**Missions.** They are in the level menu. There are seventeen, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
 
@@ -169,6 +170,10 @@ air, but each big piece is a new danger.
 **The hungry dark.** Something lives in this black hole. Its six arms go up to 520 from the hole for rocks and ships, hold on and pull
 them in, and now and then one lunges further. An arm that is hurt comes after you, and one that holds you lets go when it is hurt
 enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
+
+**Two suns.** Two solar systems 600,000 apart, as a free flight and as the mission *Another sun*. On engines alone the
+trip takes ages, so bring a warp drive. `voyager` needs about five jumps, with waits in between for its solar panels. Orphan, a dark
+planet halfway, is a place to land and recharge.
 
 **Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
 mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
@@ -234,6 +239,7 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
 | `levels.py`, `menu.py` | The list of levels, the ring, pocket and giant planet levels, and the level menu |
 | `warp.py` | The warp drive |
+| `voyage.py` | The two solar systems |
 | `air.py` | Atmospheres: drag and shooting stars |
 | `arena.py`, `comet.py` | The round level that wraps around, and the comet |
 | `kraken.py` | What lives in the black hole |

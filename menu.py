@@ -36,6 +36,15 @@ def picture(key):
         disc(88, 426, 330, (123, 74, 57))
         pygame.draw.polygon(s, INK, [(88, 58), (94, 72), (94, 84), (82, 84), (82, 72)])
         pygame.draw.polygon(s, (255, 170, 60), [(83, 85), (93, 85), (88, 108)])
+    elif key == "stars":
+        disc(30, 142, 26, (90, 66, 30))
+        disc(30, 142, 20, (255, 205, 110))
+        disc(66, 118, 6, (70, 130, 190))
+        disc(146, 34, 22, (30, 60, 100))
+        disc(146, 34, 16, (150, 200, 255))
+        disc(116, 54, 6, (110, 175, 130))
+        for k in range(5):
+            pygame.draw.line(s, (120, 205, 255), (74 + 8 * k, 110 - 11 * k), (78 + 8 * k, 104.5 - 11 * k), 3)
     elif key == "saucers":
         for x, y, k in ((112, 52, 26), (44, 96, 15)):
             pygame.draw.polygon(s, (120, 230, 150), [(x - k * 0.3, y), (x + k * 0.3, y), (x + k * 0.9, y + 3.2 * k), (x - k * 0.9, y + 3.2 * k)], 2)
@@ -66,16 +75,15 @@ def picture(key):
         for x, y, r in ((98, 70, 5), (112, 82, 4), (108, 66, 3)):
             disc(x, y, r, (120, 155, 172))
     elif key == "kraken":
-        for k in range(6):
-            a = 2 * math.pi * k / 6 + 0.3
-            for n in range(40):
-                r, turn = 30 + 1.45 * n, a + 0.45 * math.sin(n / 6 + 2 * k)
-                x, y, size = 88 + r * math.cos(turn), 88 + r * math.sin(turn), 11 - 0.23 * n
-                disc(x, y, size + 1.5, (98, 58, 104))
-            for n in range(40):
-                r, turn = 30 + 1.45 * n, a + 0.45 * math.sin(n / 6 + 2 * k)
-                disc(88 + r * math.cos(turn), 88 + r * math.sin(turn), 11 - 0.23 * n, (34, 22, 42))
-        hole(88, 88, 32)
+        for r in range(86, 30, -4):
+            disc(88, 88, r, tuple(int(c * (90 - r) / 60) + f for c, f in ((46, 6), (24, 8), (48, 18))))
+        for grow, color in ((3, (120, 70, 44)), (0, (0, 0, 0))):      # one dark shape with one rim
+            disc(88, 88, 40 + grow, (255, 205, 140) if grow else color)
+            for k in range(6):
+                for n in range(48):
+                    r, turn = 26 + 1.35 * n, 2 * math.pi * k / 6 + 0.3 + 0.45 * math.sin(n / 7 + 2 * k)
+                    disc(88 + r * math.cos(turn), 88 + r * math.sin(turn), max(1.5, 9 - 0.17 * n + 8 * math.exp(-n / 6)) + grow * (0.4 + 0.6 * math.exp(-n / 12)),
+                         tuple(int(c * (0.55 + 0.45 * math.exp(-n / 12))) for c in color))
         pygame.draw.ellipse(s, (60, 18, 12), (62, 72, 52, 32))
         disc(88, 88, 13, (225, 60, 40))
         pygame.draw.ellipse(s, (0, 0, 0), (84, 76, 8, 24))

@@ -33,6 +33,7 @@ import rail
 import saucers
 import sound
 import tractor
+import voyage
 import droplet
 import warp
 import weapons
@@ -2149,23 +2150,31 @@ def test_warp_goes_where_you_click_for_a_short_time_and_costs_a_lot():
     run(w, 3.6)
     assert w.warp and np.hypot(*(w.player.pos - start - (900, 300))) < 12 and np.hypot(*w.player.vel) < 30
     run(w, 1)
+    assert w.warp and w.player.charge() == pytest.approx(400 - warp.COST, abs=6)       # no sun in there
+    run(w, warp.LASTS - 4.4)
     assert w.warp is None and len(w.player.parts) == n
     np.testing.assert_allclose(w.player.vel, (10, 5), atol=0.5)             # back to the speed it had
+
+
+def follow(w, degrees, seconds):
+    """Keep the click held in this direction."""
+    a = math.radians(degrees)
+    for _ in range(int(seconds / DT)):
+        if w.warp:
+            w.course = droplet.Course(w.player.pos + 700 * np.array([math.cos(a), math.sin(a)]))
+        w.step()
 
 
 def turned(degrees, ship="voyager", slow=False):
     """Fly straight at full speed, then click this far to the side."""
     w = warping(ship=ship)
     c = w.player
-    w.course = droplet.Course(c.pos + (5000.0, 0.0))
-    run(w, 1.7)
+    follow(w, 0, 1.7)
     assert np.hypot(*w.player.vel) > 650 and w.player.stress.max() < 0.01   # straight on is free
     if slow:
         w.course = droplet.Course(w.player.pos + (60.0, 0.0))
         run(w, 1.0)
-    a = math.radians(degrees)
-    w.course = droplet.Course(w.player.pos + 5000 * np.array([math.cos(a), math.sin(a)]))
-    run(w, 0.5)
+    follow(w, degrees, 0.5)
     return w, len(c.parts)
 
 
@@ -2185,9 +2194,7 @@ def test_lines_show_the_turn_that_the_ship_survives():
     assert 0.1 < w.warp.safe[1] < 0.6
     for share, holds in ((0.9, True), (1.6, False)):
         w, n = turned(0)
-        a = w.warp.heading + share * w.warp.safe[1]
-        w.course = droplet.Course(w.player.pos + 5000 * np.array([math.cos(a), math.sin(a)]))
-        run(w, 0.5)
+        follow(w, math.degrees(w.warp.heading + share * w.warp.safe[1]), 0.5)
         assert (w.player is not None and len(w.player.parts) == n) == holds
 
 
@@ -2255,6 +2262,74 @@ def test_clicks_steer_the_bubble_and_do_not_fire_afterwards(monkeypatch):
     for _ in range(5):
         f.update(DT)
     assert not f.world.bullets and not f.world.beams and f.world.player.ammo() == rounds
+
+
+def test_warp_is_faster_the_emptier_space_is():
+    w = levels.make_world(Design.load("voyager").flight_parts(), "stars")
+    assert warp.top_speed(w, w.home.pos + (0, 1000.0)) == warp.TOP_SPEED
+    assert warp.top_speed(w, voyage.GULF * 0.3) == warp.DEEP_SPEED
+    assert warp.top_speed(w, w.home.pos + (0, 5600.0)) == pytest.approx(5000)
+
+
+def cross_the_gulf(goal):
+    """Warp from one solar system to the other, towards this body. Returns the world and the number of jumps."""
+    w = mission("stars", "voyager")
+    w.populate, w.asteroids = (lambda: None), []
+    jumps, there = 0, missions.body(w, goal)
+    while w.time < 240 and w.player and np.hypot(*(there.pos - w.player.pos)) > 3000:
+        if not w.warp and w.player.charge() >= warp.COST:
+            w.press("t")
+            w.course = droplet.Course(warp.stop_short(w, there, w.player.pos))
+            jumps += 1
+        w.step()
+    return w, jumps
+
+
+def test_warping_to_another_sun_takes_several_jumps_and_the_mission_ends_with_a_landing():
+    w, jumps = cross_the_gulf("Haven")
+    assert w.player and len(w.player.parts) == len(Design.load("voyager").flight_parts()) and 3 <= jumps <= 8 and w.time < 200
+    assert w.mission.stage == 1                                    # at the other sun
+    haven = missions.body(w, "Haven")
+    w.warp = w.course = None
+    w.player.pos, w.player.vel = haven.pos + (0, haven.radius + 5.0), np.zeros(2)
+    w.player.angle = w.player.spin = 0.0
+    c = Computer()
+    c.choose(w, "hover")
+    pilot(w, 25, "back", c)
+    assert w.mission.done
+
+
+def test_without_warp_the_other_sun_is_out_of_reach():
+    for name in ("voyager", "heavy-lifter", "longbow"):
+        c = Craft(Design.load(name).flight_parts(), (0, 0))
+        fuel = sum(p.fuel for p in c.parts if p.kind == "tank")
+        main = next(p for p in c.parts if p.kind == "thruster")
+        gain = main.type.exhaust * math.log(c.mass / (c.mass - fuel))       # all the speed its fuel can give it, half of it to stop
+        assert np.hypot(*voyage.GULF) / (gain / 2) > 300
+
+
+def test_clicking_a_planet_on_the_map_warps_to_a_place_beside_it(monkeypatch):
+    f, screen = flying("voyager", monkeypatch, (0, 0))
+    f.start = "stars"
+    f.restart()
+    f.world.populate, f.world.asteroids = (lambda: None), []
+    f.map = True
+    f.draw(screen)
+    cobalt = missions.body(f.world, "Cobalt")
+    f.pan = cobalt.pos - f.world.player.pos
+    for _ in range(90):
+        f.update(DT)
+        f.draw(screen)
+    x, y = f.px(cobalt.pos)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(x) + 3, int(y)))
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(int(x) + 3, int(y))))
+    goal = f.world.course.pos.copy()
+    assert cobalt.radius + 300 < np.hypot(*(goal - cobalt.pos)) < 3 * cobalt.radius
+    for _ in range(int(4 / DT)):
+        f.update(DT)
+    assert f.world.warp and np.hypot(*(f.world.course.pos - goal)) < 1      # holding the button changes nothing
+    assert np.hypot(*f.world.player.vel) > warp.TOP_SPEED
 
 
 # ---------------------------------------------------------------- plasma cannon and a stronger force field

@@ -267,6 +267,38 @@ class Kraken:
     def holding(self, craft):
         return craft is not None and any(a.mood == "hold" and a.target[0] is craft for a in self.arms)
 
+    def shadow(self, arm):
+        """The edges of an arm as it is drawn. It starts inside the hole and widens towards it, so that both are one dark shape."""
+        spots, radii = np.array([j.pos for j in arm.joints]), np.array([j.radius for j in arm.joints])
+        out = direction(arm.root)
+        inside = self.hole.pos + out * self.hole.radius * 0.3
+        spots = np.vstack([inside, spots])
+        beyond = np.maximum(0, np.hypot(*(spots - self.hole.pos).T) - self.hole.radius)
+        return sides(spots, np.append(radii[0], radii) + 13 * np.exp(-beyond / 16))
+
+    def fingers(self, world, arm):
+        """The tip splits and closes around what the arm holds, or opens towards what it reaches for: [(points, radii)]."""
+        thing = arm.target and arm.target[0]
+        if arm.mood == "rest" or thing is None:
+            return
+        rel = thing.pos - arm.tip
+        far = math.hypot(*rel)
+        size = min(14.0, thing.radius) + 1.5
+        if far > size + 90:
+            return
+        closed = max(0.0, 1 - max(0.0, far - size) / 90)
+        ahead = arm.joints[-1].pos - arm.joints[-2].pos
+        start = math.atan2(*ahead[::-1])
+        for side in (1, -1):
+            for length, bend in ((1.0, 1.0), (0.65, 0.55)):
+                points, a, spot = [arm.tip - direction(start) * 2], start + side * (1.1 * closed + 0.15) * bend, arm.tip.copy()
+                for n in range(7):
+                    step = length * size * 0.55
+                    spot = spot + direction(a) * step
+                    a -= side * closed * step / size * 1.05
+                    points.append(spot)
+                yield np.array(points), np.linspace(THIN * 0.8, 0.4, len(points))
+
     def outline(self, arm):
         """The edge of an arm, for drawing."""
         return edge(np.array([j.pos for j in arm.joints]), [j.radius for j in arm.joints])
@@ -281,13 +313,20 @@ def smooth(points, times=4):
     return np.vstack([curve.transpose(1, 0, 2).reshape(-1, points.shape[1]), points[-1:]])
 
 
-def edge(spots, radii):
+def sides(spots, radii):
+    """The left and right edge of something long and round, as points on smooth curves."""
     fine = smooth(np.column_stack([spots, radii]))
     spots, radii = fine[:, :2], fine[:, 2]
     along = np.gradient(spots, axis=0)
     along /= np.maximum(np.sqrt((along ** 2).sum(1, keepdims=True)), 1e-6)
     side = np.stack([-along[:, 1], along[:, 0]], -1) * np.array(radii)[:, None]
-    return np.vstack([spots + side, (spots[-1] + along[-1] * radii[-1])[None], (spots - side)[::-1]])
+    return spots + side, spots - side
+
+
+def edge(spots, radii):
+    """The same as one closed line."""
+    left, right = sides(spots, radii)
+    return np.vstack([left, right[::-1]])
 
 
 class Lair(World):

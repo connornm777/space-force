@@ -139,6 +139,7 @@ class World:
     own_aim = False            # whether it works out where to aim guns itself, in intercept
     fluid = False              # whether it is filled with something that slows things down, see fluid.py
     zoom, map_zoom = 6.5, 0.12          # pixels per unit, until the pilot changes them
+    least_zoom = 0.004         # of the map
     radar_range = 1000.0
     look_step = 0.2            # seconds per step when radar looks ahead
     clear_height, low_height = 150.0, 60.0      # hostile ships come above the first and stay above the second
@@ -404,7 +405,6 @@ class World:
             if craft is self.player and self.warp and self.warp.warming:
                 self.warp.warm(self, craft, dt)
             if craft is self.player and self.warp and not self.warp.warming:
-                craft.recharge(sum(p.type.solar for p in craft.parts) * dt)
                 self.warp.move(self, craft, dt)
                 continue
             local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
@@ -658,6 +658,8 @@ class World:
             return
         here = self.player.pos
         self.asteroids = [a for a in self.asteroids if self.away(a.pos) < ASTEROID_RANGE * 1.15]
+        if self.warp and math.hypot(*self.player.vel) > 1.05 * warp.TOP_SPEED:      # too fast to see new ones coming
+            return
         body = self.nearest_body(here)
         r = np.hypot(*(here - body.pos))
         fresh = self.time < 1                    # fill everything at once, later they come in from out of sight
