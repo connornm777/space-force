@@ -26,6 +26,8 @@ HOSTILE_BLAST = 0.3                 # hostile missiles do this much of the damag
 
 
 class Missile:
+    windage = 0.0006
+
     def __init__(self, pos, vel, angle, target, hostile=False):
         self.pos, self.vel, self.angle = pos, vel, angle
         self.target = target        # a Contact of its own, or None once it has lost it

@@ -38,6 +38,7 @@ FIELD_BLAST = 0.7                          # share of an explosion that gets thr
 class Bullet:
     speed, mass, damage, chip, size = BULLET_SPEED, BULLET_MASS, BULLET_DAMAGE, BULLET_CHIP, 0.1
     field_share, touched = FIELD_BULLET_SHARE, None
+    windage = 0.0005
 
     def __init__(self, pos, vel, hostile):
         self.pos, self.vel, self.hostile = pos, vel, hostile
@@ -219,7 +220,7 @@ def shine(world, craft, i, dt):
         target.health -= LASER_DAMAGE * dt
     elif target in world.asteroids:
         target.glow = min(1.0, target.glow + 4 * dt)
-        world.wear_down(target, LASER_MELT * dt, along[k], scores=not hostile)
+        world.wear_down(target, LASER_MELT * target.tender * dt, along[k], scores=not hostile)
 
 
 def move_bullets(world, dt):

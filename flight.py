@@ -1,4 +1,5 @@
 """The flight screen: camera, map, instruments and pilot input."""
+import copy
 import math
 import random
 from types import SimpleNamespace
@@ -6,8 +7,11 @@ from types import SimpleNamespace
 import numpy as np
 import pygame
 
+import air
+import comet
 import controls
 import fort
+import kraken
 import cattle
 import droplet
 import harpoon
@@ -316,8 +320,9 @@ class Flight:
         self.size = surf.get_size()
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
-        if self.world.whale and self.world.whale.roar > 0:       # its call shakes everything
-            self.eye = self.eye + np.random.uniform(-1, 1, 2) * 3 * self.world.whale.roar / self.shown_zoom
+        beast = self.world.whale or self.world.kraken
+        if beast and beast.roar > 0:                             # its call shakes everything
+            self.eye = self.eye + np.random.uniform(-1, 1, 2) * 3 * beast.roar / self.shown_zoom
         surf.fill((4, 5, 12))
         if self.world.curved:
             self.draw_floor(surf)
@@ -339,17 +344,26 @@ class Flight:
                 for corner in corners:
                     surf.blit(tile, corner)
         for b in self.world.bodies:
+            if b.air:
+                self.draw_air(surf, b)
             self.draw_body(surf, b)
         self.draw_path(surf)
+        self.draw_fates(surf)
         self.draw_tracks(surf)
         world = self.world
         if world.whale:
             self.draw_whale(surf)
         if world.herd:
             self.draw_herd(surf, world.herd)
+        if world.kraken:
+            self.draw_kraken(surf, world.kraken)
         for a in self.world.asteroids:
+            if a.ice:
+                self.draw_tail(surf, a)
             if not a.whale and self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
+        if world.rim:
+            self.draw_rim(surf)
         for craft in self.world.crafts:
             if craft.field_hits is not None and self.visible(craft.pos, craft.radius + weapons.FIELD_DEPTH):
                 self.draw_field(surf, craft)
@@ -375,6 +389,8 @@ class Flight:
                 pygame.draw.circle(surf, INK, line[-1], random.uniform(1, 4))
         for craft in self.world.crafts:
             if self.visible(craft.pos, craft.radius + 3):
+                if craft.wind > 600:
+                    self.draw_heat(surf, craft)
                 self.draw_craft(surf, craft)
         for hook in world.hooks:
             self.draw_hook(surf, hook)
@@ -809,11 +825,12 @@ class Flight:
         pygame.draw.circle(surf, (2, 0, 3), (x, y), r * 0.27)
 
     def draw_dread(self, surf):
-        """The dark closes in from the edges when the whale is near."""
-        q, here = self.world.whale, self.world.player
-        if q is None or q.dead or q.tamed or here is None:
+        """The dark closes in from the edges when the whale, or an arm of the thing in the black hole, is near."""
+        q, arms, here = self.world.whale, self.world.kraken, self.world.player
+        if here is None or not arms and (q is None or q.dead or q.tamed):
             return
-        near = min(math.hypot(*(here.pos - b.pos)) - b.radius for b in q.body)
+        body = [j for a in arms.arms if a.alive for j in a.joints] if arms else q.body
+        near = min((math.hypot(*(here.pos - b.pos)) - b.radius for b in body), default=math.inf) * (1.7 if arms else 1)
         strength = max(0.0, min(1.0, (420 - near) / 340))
         if strength <= 0:
             return
@@ -825,6 +842,162 @@ class Flight:
             self.dark = pygame.transform.smoothscale(small, self.size)
         self.dark.set_alpha(int(255 * strength))
         surf.blit(self.dark, (0, 0))
+
+    def draw_air(self, surf, b):
+        """The atmosphere, thinning out with height."""
+        r, top, z = b.radius, b.radius + air.TOP, self.shown_zoom
+        if not self.visible(b.pos, top):
+            return
+        sky = tuple(int(c * 0.45 + e * 0.55) for c, e in zip(b.color, (120, 175, 235)))
+        x, y = self.px(b.pos)
+        if air.TOP * z < 30:
+            for k in range(5, 0, -1):
+                share = air.density(b, air.TOP * k / 6) * 0.8 + 0.03
+                pygame.draw.circle(surf, tuple(int(d + (c - d) * share) for c, d in zip(sky, (4, 5, 12))), (x, y), (r + air.TOP * k / 6) * z)
+            return
+        w, h = self.size
+        cell = 16
+        a, c = np.arange(0, w + cell, cell)[:, None], np.arange(0, h + cell, cell)[None]
+        height = np.maximum(np.sqrt((a - x) ** 2 + (c - y) ** 2) / z - r, 0)
+        thick = np.where(height < air.TOP, (np.exp(-height / air.THINNING) - air.VACUUM) / (1 - air.VACUUM), 0)
+        small = pygame.Surface(thick.shape, pygame.SRCALPHA)
+        small.fill((*sky, 0))
+        pygame.surfarray.pixels_alpha(small)[:] = (190 * thick).astype("uint8")
+        surf.blit(pygame.transform.smoothscale(small, (thick.shape[0] * cell, thick.shape[1] * cell)), (-cell // 2, -cell // 2))
+
+    def draw_heat(self, surf, craft):
+        """Air glowing in front of a ship that comes in fast, and streaming past it."""
+        way = craft.vel / math.hypot(*craft.vel)
+        hot = min(1.0, (craft.wind - 600) / 3000)
+        color = (int(90 + 165 * hot), int(50 + 90 * hot), int(40 + 20 * hot))
+        for spot, share in zip(craft.world_parts(), craft.exposed if craft.exposed is not None and len(craft.exposed) == len(craft.parts) else ()):
+            if share < 1:
+                continue
+            for side in (-1, -0.4, 0.4, 1):
+                start = spot + way * (0.9 - 0.4 * abs(side)) + perp(way) * side * 0.65
+                end = start - way * random.uniform(2, 4 + 9 * hot) + perp(way) * side * random.uniform(0.2, 1.2)
+                pygame.draw.line(surf, color, self.px(start), self.px(end), max(1, int(0.25 * self.shown_zoom)))
+
+    def draw_rim(self, surf):
+        """The edge of a world that wraps around, and beyond it what is waiting on the other side."""
+        world, x_y = self.world, self.px((0, 0))
+        depth = 90.0
+        for a, place in world.ghosts(world.asteroids, depth):
+            if self.visible(place, a.radius * 1.2):
+                twin = copy.copy(a)
+                twin.pos = place
+                self.draw_asteroid(surf, twin)
+        for c, place in world.ghosts(world.crafts, depth):
+            if self.visible(place, c.radius + 3):
+                twin = copy.copy(c)
+                twin.pos = place
+                self.draw_craft(surf, twin)
+        z = self.shown_zoom
+        for k, color in ((3, (22, 60, 80)), (1.5, (45, 120, 150)), (0, (130, 220, 240))):
+            pygame.draw.circle(surf, color, x_y, (world.rim + k) * z, max(1, int(0.5 * z)) if k else 1)
+
+    def draw_tail(self, surf, a):
+        """Gas and dust streaming away from the sunlight, and a glow around the ice."""
+        z, r = self.shown_zoom, a.size
+        if r * z < 0.5:
+            return
+        dice, side = random.Random(int(r * 10)), perp(-comet.SUN)
+        for k in range(46):
+            off, long = dice.uniform(-1, 1), dice.uniform(4, 13) * r
+            flow = 0.5 + 0.5 * math.sin(self.world.time * dice.uniform(0.5, 1.6) + 6 * dice.random())
+            start = a.pos + side * off * r * 0.95
+            end = start - comet.SUN * long * (0.7 + 0.3 * flow) + side * off * long * 0.12
+            for n in range(5):
+                shade = (1 - n / 5) * (0.22 + 0.3 * flow) * (1 - 0.5 * abs(off))
+                p, q = start + (end - start) * n / 5, start + (end - start) * (n + 1) / 5
+                pygame.draw.line(surf, tuple(int(c * shade) for c in (130, 205, 235)), self.px(p), self.px(q), max(1, int(r * z * 0.045 * (1 - n / 6))))
+        size = int(1.7 * r * z)
+        if size < 900 and self.visible(a.pos, 1.7 * r):
+            glow = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
+            for k in range(16):
+                pygame.draw.circle(glow, (140, 215, 245, 5 + 8 * k), (size, size), size * (1 - k / 38))
+            x, y = self.px(a.pos)
+            surf.blit(glow, (x - size, y - size))
+
+    def draw_fates(self, surf):
+        """Where the pieces of the comet are heading."""
+        for fate in self.world.fates:
+            bad = fate.lowest < air.TOP
+            color = (225, 110, 60) if bad else (70, 150, 90)
+            dots = [self.px(p) for p in fate.path]
+            for a, b in zip(dots[::2], dots[1::2]):
+                if max(map(abs, a + b)) < 20000:
+                    pygame.draw.aaline(surf, color, a, b)
+            x, y = dots[-1]
+            if fate.hits is not None and max(abs(x), abs(y)) < 20000:
+                pygame.draw.circle(surf, BAD, (x, y), 9, 2)
+
+    def draw_kraken(self, surf, beast):
+        """Arms with suckers and eyes, and the eye in the middle of the hole."""
+        z, time, craft = self.shown_zoom, self.world.time, self.world.player
+        skin, rim = (40, 25, 48), (128, 76, 134)
+        for spots, radii, _, age in beast.severed:
+            pygame.draw.polygon(surf, tuple(int(c * (1 - age / 5)) for c in (60, 30, 50)), [self.px(p) for p in kraken.edge(spots, radii)])
+        for arm in beast.arms:
+            if not arm.alive:
+                continue
+            hurt = 1 - arm.health / kraken.HEALTH
+            shape = [self.px(p) for p in beast.outline(arm)]
+            pygame.draw.polygon(surf, (int(skin[0] + 60 * hurt), skin[1], skin[2]), shape)
+            for j in arm.joints[1:]:
+                pygame.draw.circle(surf, (int(skin[0] + 60 * hurt + 90 * j.glow), skin[1] + int(30 * j.glow), skin[2]), self.px(j.pos), j.radius * z * 0.97)
+            pygame.draw.aalines(surf, (200, 70, 80) if arm.mood == "hold" else rim, True, shape)
+            spots = np.array([j.pos for j in arm.joints])
+            along = np.gradient(spots, axis=0)
+            along /= np.maximum(np.sqrt((along ** 2).sum(1, keepdims=True)), 1e-6)
+            for k in range(1, 2 * len(spots) - 2):                       # two rows of suckers
+                n, part = k // 2, k % 2 / 2
+                p, r = spots[n] + (spots[min(n + 1, len(spots) - 1)] - spots[n]) * part, arm.joints[n].radius
+                for side in (0.25, 0.62):
+                    at = self.px(p + perp(along[n]) * r * side)
+                    pygame.draw.circle(surf, (118, 78, 112), at, max(1, r * z * 0.15))
+                    pygame.draw.circle(surf, (38, 20, 40), at, max(1, r * z * 0.08))
+            if arm.mood != "rest" or arm.anger:                          # eyes along the arm open when it is after something
+                for n in range(3, len(spots) - 1, 3):
+                    self.draw_eye(surf, spots[n] - perp(along[n]) * arm.joints[n].radius * 0.4, arm.joints[n].radius * 0.36, craft, (225, 60, 45))
+        hole = beast.hole
+        awake = any(a.mood != "rest" and craft and a.target and a.target[0] is craft for a in beast.arms)
+        lid = 0.0 if math.sin(time * 0.43) > 0.985 else 1.0 if awake else 0.42 + 0.12 * math.sin(time * 0.6)
+        x, y = self.px(hole.pos)
+        r = hole.radius * z * 0.8
+        if lid and r > 3 and self.visible(hole.pos, hole.radius):
+            glow = (225, 60, 40) if awake else (175, 130, 60)
+            gaze = (craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
+            n = 24
+            top = [(x - r + 2 * r * k / n, y - lid * 0.62 * r * math.sin(math.pi * k / n)) for k in range(n + 1)]
+            low = [(px, 2 * y - py) for px, py in reversed(top)]
+            layer = pygame.Surface((int(2 * r) + 4, int(2 * r) + 4), pygame.SRCALPHA)
+            ox, oy = x - r - 2, y - r - 2
+            shape = [(px - ox, py - oy) for px, py in top + low]
+            pygame.draw.polygon(layer, (*[c // 5 for c in glow], 255), shape)
+            cx, cy = r + 2 + gaze[0] * r * 0.38, r + 2 - gaze[1] * r * 0.2
+            for k in range(5, 0, -1):
+                pygame.draw.circle(layer, tuple(int(c * (1.1 - 0.17 * k)) for c in glow), (cx, cy), r * 0.1 * k)
+            for k in range(30):
+                a = 2 * math.pi * k / 30
+                pygame.draw.aaline(layer, tuple(c // 3 for c in glow), (cx + 0.16 * r * math.cos(a), cy + 0.16 * r * math.sin(a)), (cx + 0.48 * r * math.cos(a), cy + 0.48 * r * math.sin(a)))
+            pygame.draw.ellipse(layer, (0, 0, 0), (cx - r * 0.1, cy - r * 0.42, r * 0.2, r * 0.84))
+            mask = pygame.Surface(layer.get_size(), pygame.SRCALPHA)
+            pygame.draw.polygon(mask, (255, 255, 255, 255), shape)
+            layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            surf.blit(layer, (ox, oy))
+        if craft and beast.holding(craft):
+            text(surf, "It has you! Shoot the arm, or pull away from the hole", (self.size[0] / 2, 142), BAD, 24, "center")
+
+    def draw_eye(self, surf, place, size, craft, glow):
+        x, y = self.px(place)
+        r = size * self.shown_zoom
+        if r < 1.5:
+            return
+        pygame.draw.circle(surf, tuple(c // 4 for c in glow), (x, y), r * 1.35)
+        pygame.draw.circle(surf, glow, (x, y), r)
+        gaze = (craft.pos - place) / max(math.hypot(*(craft.pos - place)), 1e-6) if craft else np.zeros(2)
+        pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
 
     def draw_body(self, surf, b):
         if b.hole:
@@ -886,9 +1059,24 @@ class Flight:
         b = self.world.nearest_body(a.pos)
         glow = b.clock(math.hypot(*(a.pos - b.pos)))     # light climbing out of a hole reddens and dims
         color = (int(a.shade * glow ** 0.5), int(a.shade * glow ** 1.5), int(a.shade * 0.95 * glow ** 2))
+        if a.ice:
+            color = (145, 178, 197)
         color = tuple(int(c + (hot - c) * 0.7 * a.glow) for c, hot in zip(color, (255, 110, 40)))
         pygame.draw.polygon(surf, color, pts)
         pygame.draw.polygon(surf, tuple(int(c * 0.6) for c in color), pts, 2)
+        if a.ice:                                        # craters, and a dark side away from the sun
+            dice = random.Random(int(a.size * 10))
+            for _ in range(13):
+                t, far, r = dice.uniform(0, 6.28) + a.angle, dice.uniform(0.1, 0.75) * a.radius, dice.uniform(0.05, 0.15) * a.radius
+                spot = a.pos + far * np.array([math.cos(t), math.sin(t)])
+                pygame.draw.circle(surf, (98, 128, 148), self.px(spot), r * self.shown_zoom)
+                pygame.draw.circle(surf, (122, 155, 175), self.px(spot - comet.SUN * r * 0.25), r * 0.8 * self.shown_zoom)
+            night = [a.pos + a.radius * k * np.array([math.cos(t + a.angle), math.sin(t + a.angle)]) for t, k in a.shape]
+            for deep, shade in ((0.35, (120, 152, 172)), (0.6, (84, 110, 130))) if a.radius * self.shown_zoom > 12 else ():
+                rim = [p for p in night if (p - a.pos) @ comet.SUN < -deep * a.radius]
+                if len(rim) > 2:
+                    rim.sort(key=lambda p: math.atan2(*(np.array([[comet.SUN[1], -comet.SUN[0]], comet.SUN]) @ (p - a.pos))))
+                    pygame.draw.polygon(surf, shade, [self.px(p) for p in rim])
         self.draw_cracks(surf, a, color)
 
     def draw_cracks(self, surf, a, color):
@@ -1027,6 +1215,16 @@ class Flight:
             color = WARN if world.whale.jaw > 0.3 else INK
             for shape in world.whale.outline(world.time):
                 pygame.draw.aalines(dial, color, True, [spot(p) for p in shape])
+        if world.rim:
+            pygame.draw.circle(dial, (60, 130, 150), spot((0, 0)), world.rim * scale, 1)
+        for arm in world.kraken.arms if world.kraken else ():
+            if arm.alive:
+                pygame.draw.aalines(dial, BAD if arm.mood != "rest" else INK, True, [spot(p) for p in world.kraken.outline(arm)])
+        for fate in world.fates:
+            dots = [spot(p) for p in fate.path]
+            for a, b in zip(dots[::2], dots[1::2]):
+                if near(a, 60):
+                    pygame.draw.aaline(dial, (225, 110, 60) if fate.lowest < air.TOP else (70, 150, 90), a, b)
         for a in world.asteroids:
             if a.whale:
                 continue

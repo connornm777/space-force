@@ -50,6 +50,35 @@ def picture(key):
         pygame.draw.polygon(s, (165, 60, 50), [(16, 132), (16, 104), (31, 90), (46, 104), (46, 132)])
         for x, y in ((96, 92), (134, 120)):
             draw_cow(s, lambda u, v: (x + 13 * u, y - 13 * v), 0.0)
+    elif key == "arena":
+        disc(88, 88, 78, (130, 220, 240), 3)
+        disc(88, 88, 9, (150, 160, 175))
+        for x, y, r in ((52, 48, 13), (132, 74, 10), (62, 128, 9), (118, 128, 14)):
+            disc(x, y, r, (130, 125, 115))
+        pygame.draw.polygon(s, INK, [(14, 78), (30, 88), (14, 98), (18, 88)])
+        pygame.draw.polygon(s, INK, [(158, 78), (174, 88), (158, 98), (162, 88)])
+    elif key == "comet":
+        disc(20, 172, 58, (70, 130, 190))
+        for k in range(14):
+            pygame.draw.line(s, (60 + 5 * k, 95 + 6 * k, 115 + 6 * k), (108 + (k * 37) % 28 - 14, 74 + (k * 23) % 28 - 14), (176, 4 + 5 * k), 3)
+        disc(104, 76, 24, (90, 130, 150))
+        disc(104, 76, 20, (165, 200, 215))
+        for x, y, r in ((98, 70, 5), (112, 82, 4), (108, 66, 3)):
+            disc(x, y, r, (120, 155, 172))
+    elif key == "kraken":
+        for k in range(6):
+            a = 2 * math.pi * k / 6 + 0.3
+            for n in range(40):
+                r, turn = 30 + 1.45 * n, a + 0.45 * math.sin(n / 6 + 2 * k)
+                x, y, size = 88 + r * math.cos(turn), 88 + r * math.sin(turn), 11 - 0.23 * n
+                disc(x, y, size + 1.5, (98, 58, 104))
+            for n in range(40):
+                r, turn = 30 + 1.45 * n, a + 0.45 * math.sin(n / 6 + 2 * k)
+                disc(88 + r * math.cos(turn), 88 + r * math.sin(turn), 11 - 0.23 * n, (34, 22, 42))
+        hole(88, 88, 32)
+        pygame.draw.ellipse(s, (60, 18, 12), (62, 72, 52, 32))
+        disc(88, 88, 13, (225, 60, 40))
+        pygame.draw.ellipse(s, (0, 0, 0), (84, 76, 8, 24))
     elif key == "whale":
         skin, rim = (30, 34, 46), (84, 96, 120)
         for d in (-1, 1):

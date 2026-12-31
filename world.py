@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import air
 import droplet
 import harpoon
 import tractor
@@ -44,6 +45,7 @@ class Body:
     deadly: bool = False
     belt: tuple = None         # (inner, outer) radius of an asteroid belt
     hole: bool = False         # a black hole; radius is then its event horizon
+    air: float = 0.0           # how thick the atmosphere is at the ground, see air.py
 
     @property
     def mu(self):
@@ -81,7 +83,7 @@ def make_bodies(start):
     b = lambda name, x, y, *rest, **kw: Body(name, np.array([x, y], float), *rest, **kw)
     bodies = [
         b("Sun", 0, 0, 2500, 15, math.inf, (255, 215, 120), deadly=True, belt=(17000, 21000)),
-        b("Home", 26000, 0, 600, 6, 6000, (70, 130, 190), belt=(1100, 1800)),
+        b("Home", 26000, 0, 600, 6, 6000, (70, 130, 190), belt=(1100, 1800), air=1.0),
         b("Pebble", 28600, 1500, 180, 2, 700, (150, 150, 155)),
         b("Rust", -9000, 14000, 450, 4, 4000, (190, 95, 60)),
         b("Goliath", -22000, -24000, 1600, 10, 12000, (200, 165, 120), belt=(2500, 4500)),
@@ -91,7 +93,11 @@ def make_bodies(start):
 
 
 class Asteroid:
-    whale = None               # whose body it is part of, see whale.py
+    whale = None               # whose body it is part of, see whale.py and kraken.py
+    limb = False               # part of an arm, which gravity does not move
+    ice = False
+    tender = 1.0               # how much more easily than rock it burns
+    porous = 1.0               # share of a slug's energy that goes into breaking it
 
     def __init__(self, pos, vel, radius):
         self.pos, self.vel, self.radius = np.array(pos, float), np.array(vel, float), radius
@@ -117,6 +123,14 @@ class Asteroid:
     def toughness(self):
         """What it takes to break it. Grows faster than its area, so the big ones are hard work."""
         return self.size ** 2 * max(1.0, self.size / 4.5)
+
+    @property
+    def windage(self):
+        return 0.02 / self.size
+
+    def piece(self, pos, vel, size):
+        """What it breaks into."""
+        return Asteroid(pos, vel, size)
 
 
 class World:
@@ -146,6 +160,9 @@ class World:
         self.tractor = None        # the player's tractor beam, while it has hold of something
         self.threw = False         # it has just thrown something and the button is still down
         self.whale = None          # see whale.py
+        self.kraken = None         # see kraken.py
+        self.fates = []            # where the pieces of a comet are going, see comet.py
+        self.rim = None            # radius of a world that wraps around, see arena.py
         self.herd = None           # cows and people, see herd.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
@@ -269,13 +286,14 @@ class World:
             pos, vel = np.array([b.pos for b in self.bullets]), np.array([b.vel for b in self.bullets])
             for b, pull in zip(self.bullets, self.fall_all(self.bullets, pos, vel, 0.0)[0]):
                 b.vel = b.vel + pull * dt
+                air.slow(self, b, dt)
         weapons.move_bullets(self, dt)
 
     def predict(self, craft, steps=205, longest=20.0):
         """Points along the unpowered path ahead, and the body it hits, if any."""
         x, y = map(float, craft.pos)
         vx, vy = map(float, craft.vel)
-        points = []
+        points, windage = [], air.windage(craft)
         for _ in range(steps):
             b = self.nearest_body((x, y))
             dx, dy = x - b.pos[0], y - b.pos[1]
@@ -285,6 +303,9 @@ class World:
             dt = min(longest, max(0.05, 0.03 * r / max(math.hypot(vx, vy), b.orbit_speed(r))))
             g = -b.pull(r) / r
             vx, vy = vx + g * dx * dt, vy + g * dy * dt
+            if b.air and r < b.radius + air.TOP:
+                slower = 1 / (1 + windage * air.density(b, r - b.radius) * math.hypot(vx, vy) * dt)
+                vx, vy = vx * slower, vy * slower
             x, y = x + vx * dt, y + vy * dt
             points.append((x, y))
         return points, None
@@ -531,7 +552,7 @@ class World:
         self.broken += scores
         if a.size > 2.2:
             side = perp(push / max(np.hypot(*push), 1e-9))
-            pieces = [Asteroid(a.pos + side * s * a.radius * 0.6, a.vel + side * s * random.uniform(2, 6), a.size * 0.62)
+            pieces = [a.piece(a.pos + side * s * a.radius * 0.6, a.vel + side * s * random.uniform(2, 6), a.size * 0.62)
                       for s in (-1, 1)]
             self.asteroids += pieces
             return pieces
@@ -556,13 +577,20 @@ class World:
         rel = thing.pos - b.pos
         r = max(math.hypot(*rel), 1e-6)
         thing.vel = thing.vel - rel * (b.pull(r) / r * local)
+        if b.air:
+            air.slow(self, thing, dt)
         self.limit_speed(thing)
         thing.pos = thing.pos + thing.vel * local
         return local
 
     def move_asteroids(self, dt):
         for a in list(self.asteroids):
+            if a.limb:
+                continue
             a.angle += a.spin * self.coast(a, dt)
+            if air.burn(self, a, dt):
+                self.asteroids.remove(a)
+                continue
             b = self.nearest_body(a.pos)
             if b.hole and math.hypot(*(a.pos - b.pos)) < b.radius:
                 self.asteroids.remove(a)
@@ -659,6 +687,8 @@ class World:
         for c in solid:
             for a in list(self.asteroids):
                 gap = a.pos - c.pos
+                if a.limb:
+                    continue                       # arms wind around ships
                 if a.whale and a.whale.saddle and c is self.player:
                     continue                       # it sits on the whale
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:

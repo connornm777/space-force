@@ -21,6 +21,10 @@ import hostiles
 import fluid
 import hyperbolic
 import levels
+import air
+import arena
+import comet
+import kraken
 import missiles
 import missions
 import parts
@@ -112,7 +116,7 @@ def test_starter_ships_stand_fly_and_hold_together(name):
     run(w, 5)
     assert abs(altitude(w)) < 12 and abs(w.player.angle) < 0.02 and w.player.landed
     pilot(w, 6, "forward")
-    assert altitude(w) > 40
+    assert altitude(w) > 35
     assert len(w.player.parts) == n
 
 
@@ -2816,3 +2820,183 @@ def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
     w.wear_down(body[2], whale.HEALTH / whale.SOAK, np.array([1.0, 0]))
     w.step()
     assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)
+
+
+# ---------------------------------------------------------------- atmosphere, the round world, the comet, the thing in the hole
+
+def falling(height, speed, name="scout"):
+    w = World(Design.load(name).flight_parts(), "orbit")
+    w.populate, w.hostile_wait, w.asteroids = (lambda: None), math.inf, []
+    w.player.pos, w.player.vel = w.home.pos + (0, w.home.radius + height), np.array([0.0, -speed])
+    return w
+
+
+def test_air_slows_a_fall_and_space_does_not():
+    w = falling(140, 85)
+    while altitude(w) > 15:
+        w.step()
+    assert np.hypot(*w.player.vel) < 0.93 * math.sqrt(85 ** 2 + 2 * 5 * 125)      # what it would be without air
+    w = falling(400, 60)
+    before = w.player.vel @ w.player.vel / 2 - w.home.mu / np.hypot(*(w.player.pos - w.home.pos))
+    while altitude(w) > air.TOP + 5:
+        w.step()
+    after = w.player.vel @ w.player.vel / 2 - w.home.mu / np.hypot(*(w.player.pos - w.home.pos))
+    assert after == pytest.approx(before, rel=5e-3) and w.player.wind == 0
+    assert all(b.air == 0 for b in w.bodies if b.name != "Home")
+
+
+def test_parts_behind_others_are_sheltered():
+    spots = np.array([(0.0, 0), (0, 1), (0, 2), (1, 2)])
+    up = air.exposure(spots, np.array([0.0, 1]))
+    np.testing.assert_allclose(up, [air.SHELTERED, air.SHELTERED, 1, 1])
+
+
+def test_path_ahead_takes_the_air_into_account():
+    w = falling(120, 0)
+    w.player.vel = np.array([60.0, -5])
+    w.step()
+    points, body = w.predict(w.player)
+    w.home.air = 0.0
+    airless, _ = w.predict(w.player)
+    w.home.air = 1.0
+    assert body is w.home
+    while altitude(w) > 8:
+        w.hold(set(), 0)
+        w.step()
+    with_air = min(np.hypot(*(w.player.pos - p)) for p in points)
+    assert with_air < 60 and with_air < 0.5 * min(np.hypot(*(w.player.pos - p)) for p in airless)
+
+
+def test_small_rocks_burn_up_and_slow_ones_do_not():
+    w = falling(1000, 0)
+    fast = Asteroid(w.home.pos + (0, w.home.radius + 160), (30, -90), 3)
+    slow = Asteroid(w.home.pos + (200, w.home.radius + 60), (0, -10), 3)
+    w.asteroids = [fast, slow]
+    run(w, 4)
+    assert fast not in w.asteroids and slow in w.asteroids and w.broken == 0
+
+
+def test_what_leaves_the_round_world_comes_back_on_the_other_side():
+    w = mission("arena", "corsair")
+    rock = Asteroid((arena.RIM - 1, 0.0), (30, 6), 4)
+    w.asteroids = [rock]
+    w.player.pos, w.player.vel = np.array([0.0, -arena.RIM + 1]), np.array([0.0, -40.0])
+    w.slugs.append(rail.Slug(np.array([200.0, 200.0]), np.array([300.0, 300.0]), None))
+    run(w, 0.5)
+    assert rock.pos[0] < -arena.RIM + 20 and rock.vel[0] == pytest.approx(30, abs=1)
+    assert w.player.pos[1] > arena.RIM - 25 and w.player.vel[1] == pytest.approx(-40, abs=1)
+    assert np.hypot(*w.slugs[0].pos) <= arena.RIM + 1
+    assert w.ghosts([rock], 60)[0][1][0] > arena.RIM
+
+
+def test_arena_mission_ends_with_the_last_asteroid_and_free_flight_goes_on():
+    w = mission("arena", "corsair")
+    assert len(w.asteroids) == arena.ROCKS and not w.mission.done
+    w.asteroids = []
+    w.step()
+    assert w.mission.done
+    w = levels.make_world(Design.load("corsair").flight_parts(), "arena")
+    w.asteroids = []
+    run(w, arena.NEXT_WAVE + 0.5)
+    assert len(w.asteroids) == arena.ROCKS + 2
+
+
+def test_comet_hits_home_unless_something_is_done():
+    w = mission("comet", "corsair")
+    assert w.threats[0].hits == pytest.approx(comet.COMING, abs=3)
+    w.comet.pos, w.comet.vel = w.threats[0].path[-25], w.comet.vel / np.hypot(*w.comet.vel) * 95
+    w.comet.vel = -w.comet.pos / np.hypot(*w.comet.pos) * 95
+    w.asteroids = [w.comet]
+    run(w, 40)
+    assert w.struck and not w.mission.done and "again" in w.mission.goal.text(w)
+
+
+def test_pushing_the_comet_aside_wins():
+    w = mission("comet", "corsair")
+    w.asteroids = [w.comet]
+    run(w, 1)
+    assert not w.mission.done
+    way = w.comet.vel / np.hypot(*w.comet.vel)
+    w.comet.vel = w.comet.vel + np.array([-way[1], way[0]]) * 12
+    run(w, comet.SAFE + 1)
+    assert w.mission.done and not w.threats
+
+
+def test_comet_breaks_into_comets_and_then_into_harmless_rocks():
+    w = mission("comet", "corsair")
+    w.asteroids = [w.comet]
+    way = np.array([1.0, 0])
+    w.shatter(w.comet, way)
+    assert len(w.pieces) == 2
+    while w.pieces:
+        w.shatter(w.pieces[0], way)
+    assert w.asteroids and all(a.size < comet.DANGEROUS for a in w.asteroids)
+    run(w, comet.SAFE + 1)
+    assert w.mission.done
+
+
+def lair(name="corsair", pos=(0.0, 400.0)):
+    w = mission("kraken", name)
+    w.asteroids = [a for a in w.asteroids if a.limb]
+    w.player.pos = np.array(pos)
+    w.player.vel = np.array([w.bodies[0].orbit_speed(np.hypot(*pos)), 0.0])
+    return w
+
+
+def test_arms_grab_the_ship_and_drag_it_in():
+    random.seed(3)
+    w = lair()
+    held = False
+    for _ in range(60 * 60):
+        w.step()
+        held |= w.kraken.holding(w.player)
+        if w.player is None:
+            break
+    assert held and w.player is None
+
+
+def test_arms_feed_the_hole_with_asteroids():
+    random.seed(1)
+    w = lair(pos=(0.0, 3000.0))
+    rock = Asteroid((0.0, 350.0), (w.bodies[0].orbit_speed(350), 0.0), 4)      # it would stay in orbit
+    w.asteroids.append(rock)
+    before = w.bodies[0].radius
+    run(w, 40)
+    assert rock not in w.asteroids and w.bodies[0].radius > before
+
+
+def grabbed():
+    w = lair()
+    arm = w.kraken.arms[1]
+    arm.mood, arm.target, arm.tip = "hold", (w.player, w.player.parts[0]), w.player.pos.copy()
+    w.step()
+    assert w.kraken.holding(w.player)
+    return w, arm
+
+
+def test_a_hurt_arm_lets_go():
+    w, arm = grabbed()
+    w.wear_down(arm.joints[5], kraken.FLINCH + 1, np.zeros(2))
+    assert arm.alive and not w.kraken.holding(w.player)
+
+
+def test_flying_out_of_reach_breaks_free():
+    w, arm = grabbed()
+    w.player.pos = np.array([0.0, 1000.0])
+    w.step()
+    assert not w.kraken.holding(w.player) and arm.alive
+
+
+def test_cutting_off_all_arms_wins_and_they_stay_off():
+    w = lair(pos=(0.0, 1500.0))
+    for arm in w.kraken.arms:
+        assert not w.mission.done
+        w.wear_down(arm.joints[3], kraken.HEALTH + 1, np.zeros(2))
+    run(w, kraken.REGROW + 2)
+    assert w.mission.done and not any(a.limb for a in w.asteroids)
+    w = levels.make_world(Design.load("corsair").flight_parts(), "kraken")
+    w.populate, w.hostile_wait = (lambda: None), math.inf
+    w.wear_down(w.kraken.arms[0].joints[3], kraken.HEALTH + 1, np.zeros(2))
+    assert not w.kraken.arms[0].alive
+    run(w, kraken.REGROW + 1)
+    assert w.kraken.arms[0].alive

@@ -197,10 +197,38 @@ def boss_place(world):
     return craft and craft.pos
 
 
+def nearest_rock(world):
+    return min((a.pos for a in world.asteroids), key=lambda p: math.hypot(*(p - world.player.pos)), default=None) if world.player else None
+
+
+def comet_state(world):
+    if world.struck:
+        return "The comet hit Home. Press F5 to try again"
+    if not world.threats:
+        return "It will miss Home. Hold on"
+    fate = world.threats[0]
+    if fate.hits is None:
+        return "It only just misses. Push a little more"
+    what = "The comet hits" if len(world.pieces) == 1 else f"{len(world.threats)} pieces heading for Home, the first hits"
+    return f"{what} in {int(fate.hits) // 60}:{int(fate.hits) % 60:02d}. Push it aside or break it up"
+
+
+def stay_cut(world):
+    world.kraken.regrows = False
+
+
+def nearest_arm(world):
+    arms = [a.joints[0].pos for a in world.kraken.arms if a.alive]
+    return arms[0] if arms else None
+
+
 MISSIONS = [
     Mission("pebble", "Touchdown", "You are in orbit around Pebble, a small moon. Slow down, drop, and land "
             "gently on your tail.", "orbit",
             [land("Pebble", "Land on Pebble")], orbit("Pebble", 400), ships=["scout"]),
+    Mission("arena", "Round and round", "Clear every asteroid from this small round space. Whatever leaves on one side comes back on the other, and so do you. "
+            "Land on the hub for more ammo.", "arena",
+            [Goal(lambda w: f"Clear the asteroids: {len(w.asteroids)} left", lambda w: not w.asteroids, nearest_rock)], ships=["corsair", "scout"]),
     Mission("belt", "Rock breaker", "Clear a path through the asteroid belt around Home. Watch your ammo.", "orbit",
             [Goal(lambda w: f"Break asteroids: {min(w.broken, 25)} of 25", lambda w: w.broken >= 25)],
             orbit("Home", 1450), ships=["scout", "corsair"]),
@@ -221,6 +249,9 @@ MISSIONS = [
     Mission("hopper", "Planet hopper", "Stand on four other tiny planets. The hover key makes "
             "landing easy, and landing refuels you.", "pocket",
             [Goal(lambda w: f"Planets visited: {hopped(w)} of 4", lambda w: hopped(w) >= 4)], ships=["scout"]),
+    Mission("comet", "Deep impact", "A comet will hit Home in four minutes. Push it off course with your ship or your weapons, or break it "
+            "into pieces small enough to burn up.", "comet",
+            [Goal(comet_state, lambda w: w.averted, lambda w: w.threats[0].piece.pos if w.threats else None)], ships=["corsair", "longbow", "heavy-lifter"]),
     Mission("needle", "Thread the needle", "Fly between two circling black holes and get away. Brown "
             "circles show where they will be when you arrive.", "twins",
             [Goal(lambda w: f"Fly between the black holes ({middle(w):.0f} from the middle)", lambda w: w.threaded > 0,
@@ -243,6 +274,9 @@ MISSIONS = [
     Mission("whale", "Whale rider", "Something enormous is out there, and it eats ships. Get out of its way, harpoon it and ride it until "
             "it gives in. Hardly anything can kill it.", "whale",
             [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos)], ships=["whaler", "longbow"]),
+    Mission("kraken", "The hungry dark", "Something lives in this black hole. Cut off all six of its arms before they drag you in.", "kraken",
+            [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.cut >= 6, nearest_arm)], stay_cut,
+            ships=["corsair", "longbow"]),
     Mission("mothership", "The mothership", "A huge warship is in orbit around Rust. Shoot down its missiles, laser the two "
             "field generators at its edges, then break through to the command module.", "orbit",
             [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],

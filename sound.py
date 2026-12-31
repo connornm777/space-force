@@ -138,6 +138,7 @@ def make_loops(rng):
         "winch": 0.3 * n(4, 250, 2200) * (slow(56) > 0.2) + 0.1 * (sine(92) + 0.6 * sine(184)),
         "motor": 0.3 * n(4, 60, 500) * (0.6 + 0.4 * slow(48)) + 0.12 * (sine(74) + 0.6 * sine(148)),
         "field": 0.2 * (sine(98) + 0.6 * sine(147) + 0.3 * sine(294)) * (0.7 + 0.3 * slow(6)),
+        "wind": 0.7 * n(4, 150, 1100, 0.6),
         "strain": 0.4 * n(4, 120, 420) * (0.55 + 0.45 * slow(5) * slow(3)),
         "hole": 0.8 * n(4, 30, 150, 0.8),
         "dread": 0.22 * (sine(55) + 0.8 * sine(58.25) + 0.5 * sine(116.5) + 0.35 * sine(155.5)) * (0.75 + 0.25 * slow(3)),
@@ -285,6 +286,11 @@ def flight_loops(world, ear):
     if world.whale and not world.whale.dead:
         near = min(math.hypot(*(ear - b.pos)) - b.radius for b in world.whale.body)
         loops["dread"] = 1 / (1 + (max(0.0, near) / 200) ** 2)
+    if world.kraken:
+        near = min((math.hypot(*(ear - j.pos)) - j.radius for a in world.kraken.arms if a.alive for j in a.joints), default=math.inf)
+        loops["dread"] = 1 / (1 + (max(0.0, near) / 130) ** 2)
+    if world.player and world.player.wind > 60:
+        loops["wind"] = min(0.9, world.player.wind / 2500 + 0.1)
     if boss:
         loops["dread"] = 1 / (1 + (math.hypot(*(ear - boss.pos)) / 250) ** 2)
     body = world.nearest_body(ear)
