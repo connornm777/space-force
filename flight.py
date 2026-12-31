@@ -38,7 +38,7 @@ from levels import TEST, make_world
 from parts import WEAPONS, draw_part
 from queen import PIECES
 from spiders import Egg
-from ui import ACCENT, BAD, INK, WARN, load_color, text
+from ui import ACCENT, BAD, INK, WARN, Buttons, load_color, text
 from world import DT
 
 SMOOTH = pygame.BLEND_ALPHA_SDL2      # for see-through pictures: looks the same as without, but is four times as fast in a browser
@@ -63,8 +63,8 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Mouse wheel", "zoom"), ("Compass", "arrows point to planets, put the mouse on it for their names. The button under it turns the view"),
         ("Warnings", "whatever is going to hit you is marked with the seconds left, at the screen's edge if it is further out"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
-        ("F5", "restart this flight"),
-        ("F2, F3 / F4", "sound options, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
+        ("F5", "start this mission again"),
+        ("F2, F3 / F4", "sound options, volume down / up"), ("Space", "at the hangar: go in and change your ship"), ("Esc", "pause, with a menu"), ("F1", "close this help")]
 HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive"}      # only shown to ships that have one
 
 
@@ -139,13 +139,71 @@ class Flight:
         self.messages, self.path, self.path_age = [], ([], None), 99
         self.gains, self.theme = (), None          # theme: the music that is wanted, see music.py
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
+        self.saved, self.docked = None, True       # the world at the last landing at the hangar, and whether the ship has stayed there since
+        self.paused, self.choices = False, Buttons()       # the menu on Esc
         self.next_wait, self.flash = 0.0, 0.0      # seconds until the next mission starts, and of white light after a change of place
+
+    def save_point(self):
+        """Remember the world as it is now, with the ship at the hangar. Leaving anywhere else goes back to this."""
+        self.saved = copy.deepcopy(self.world)
+
+    def watch_landings(self):
+        """Every landing at the hangar saves the flight."""
+        world = self.world
+        if self.start == TEST:
+            return
+        if self.at_hangar and not self.docked:
+            self.docked = True
+            if world.peril and world.peril.threats:            # it might be too late to stop it from here
+                world.events.append("The flight is not saved while the comet is coming")
+            else:
+                self.save_point()
+                world.events.append("Flight saved")
+        elif self.docked and not (world.player and world.base and world.away(world.base.pos) < 200):
+            self.docked = False
+
+    def give_up(self):
+        """Back to how everything was at the last landing at the hangar. Without one, the mission starts again."""
+        self.paused = False
+        if self.saved:
+            self.world, self.saved = self.saved, None
+            self.next_wait = float(bool(self.world.mission and self.world.mission.done))          # then the next one was about to start
+            self.zoom_before, self.warping, self.dark, self.docked = None, False, None, True
+            self.cam = self.world.player.pos.copy()
+        self.leave()
+
+    @property
+    def lost(self):
+        return self.world.player is None or self.world.doom is not None and self.world.doom.over
+
+    def pause(self, on=True):
+        self.paused, self.help = on, False
+        self.drop_keys()
+
+    def pause_menu(self):
+        """What the menu offers: (label, what it does), and a line about what the last one costs."""
+        run = self.world.mission
+        items = [("Keep flying (Esc)", lambda: self.pause(False)), ("Keys and help (F1)", lambda: (self.pause(False), setattr(self, "help", True))),
+                 ("Sound (F2)", lambda: self.speaker.set_options(True)),
+                 ("Start this mission again (F5)" if run else "Start again (F5)", self.restart)]
+        if self.start == TEST:
+            return items + [("End the test flight", self.leave)], ""
+        if self.at_hangar:
+            return items + [("Into the hangar", self.leave)], ""
+        if run and run.done:
+            return items + [("To the hangar", self.give_up)], "Your win is saved."
+        if self.saved:
+            return items + [("Back to your last hangar visit", self.give_up)], "You lose everything since you last landed there."
+        return items + [("Back to the hangar", self.give_up)], "You have not landed there yet, so nothing of this flight is kept."
 
     def go_on(self):
         """Start the next mission of the level, usually right where the last one ended."""
         if self.start.start == self.world.mission.mission.start:
             self.world.mission = missions.Run(self.start, self.world)
+            if self.at_hangar:
+                self.save_point()
         else:
+            self.saved = None
             walked = self.world.player.walker
             parts = self.parts_factory() if walked else self.world.player.parts        # the same ship, with whatever is left of it
             old, self.world = self.world, make_world(parts, self.start)
@@ -169,7 +227,7 @@ class Flight:
     @property
     def at_hangar(self):
         """Whether the ship can go into the hangar and come out again without losing this flight."""
-        return self.world.at_base() and not self.world.doom
+        return self.world.at_base() and not self.world.doom and not self.world.player.walker
 
     def come_out(self, parts_factory):
         """Fly on with a ship that was changed in the hangar."""
@@ -182,13 +240,26 @@ class Flight:
         self.held.clear()
         self.trigger = self.smiting = self.map = False
         self.pan, self.path_age = np.zeros(2), 99
+        self.docked = False                  # it is saved again as soon as it stands there
 
     # ------------------------------------------------------------ input
 
     def handle(self, e):
-        if e.type == pygame.KEYDOWN:
+        if self.paused:
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+                self.pause(False)
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F5:
+                self.restart()
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F1:
+                self.pause(False)
+                self.help = True
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                self.choices.click(e.pos)
+        elif e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
-                self.leave()
+                self.pause()
+            elif e.key == pygame.K_SPACE and self.start != TEST and not self.help and (self.lost or self.at_hangar):
+                self.give_up() if self.lost else self.leave()
             elif e.key in (pygame.K_F5, pygame.K_BACKSPACE):
                 self.restart()
             elif e.key == pygame.K_TAB:
@@ -315,7 +386,7 @@ class Flight:
 
     def update(self, dt):
         self.messages = [(m, t - dt) for m, t in self.messages if t > dt]
-        if self.help:
+        if self.help or self.paused:
             self.speaker.update(dt, {"space": 0.6}, self.theme)
             return
         stick = {self.controls.action(key) for key in self.held}
@@ -358,6 +429,7 @@ class Flight:
                 return
             if missions.follows(run.mission):
                 self.start, self.next_wait = missions.follows(run.mission), NEXT_WAIT
+        self.watch_landings()
         self.flash = max(0.0, self.flash - dt)
         if self.next_wait > 0 and self.world.player:
             self.next_wait -= dt
@@ -1749,9 +1821,11 @@ class Flight:
             if goes_on and craft:
                 line = f"Next: {self.start.name}" + ("" if self.world.at_base() or craft.walker else ". Land at the hangar to change your ship")
             elif career.LEFT_OUT in self.gains:
-                line = "Esc for the hangar, or fly on"
+                line = "Go to the hangar, or fly on"
             else:
-                line = "Esc for the hangar and the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")
+                line = "Go to the hangar for the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")
+            if not (goes_on and craft):
+                line += " (Space)" if self.at_hangar else " (Esc for the menu)"
             text(surf, line, (w / 2, h * 0.27 + 38), INK, 24, "center")
             if self.gains:
                 text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
@@ -1912,7 +1986,7 @@ class Flight:
                 text(surf, "At the hangar: refuelling, charging, restocking, repairing", (16, y), WARN)
                 y += 20
             if self.at_hangar:
-                text(surf, "Press Esc to change your ship", (w / 2, h - 96), WARN, 24, "midbottom")
+                text(surf, "Press Space to go into the hangar", (w / 2, h - 96), WARN, 24, "midbottom")
             if b.hole:
                 text(surf, f"Horizon radius {b.radius:.1f}", (16, y + 2), INK)
                 rate = self.world.clock_at(craft.pos)
@@ -1931,13 +2005,25 @@ class Flight:
                 y += 20
         elif not self.world.doom:
             text(surf, "They got you" if self.world.raid else "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
-            text(surf, "F5 to fly again, Esc for the hangar", (w / 2, h / 2 - 20), INK, 26, "center")
-        if self.world.doom:
+            text(surf, "Space to go back to your last hangar visit, F5 to start again", (w / 2, h / 2 - 20), INK, 26, "center")
+        self.choices.clear()
+        if self.paused:
+            items, cost = self.pause_menu()
+            high = 110 + 48 * len(items)
+            shade = pygame.Surface((420, high), pygame.SRCALPHA)
+            shade.fill((14, 17, 27, 235))
+            x, y = w / 2 - 210, (h - high) / 2
+            surf.blit(shade, (x, y))
+            text(surf, "Paused", (w / 2, y + 34), INK, 34, "center")
+            for k, (label, action) in enumerate(items):
+                self.choices.add(surf, (x + 40, y + 62 + 48 * k, 340, 40), label, action, k == 0)
+            text(surf, cost, (w / 2, y + high - 24), DIM, 18, "center")
+        elif self.world.doom:
             shade = pygame.Surface((560, 130), pygame.SRCALPHA)
             shade.fill((0, 0, 0, 170))
             surf.blit(shade, (w / 2 - 280, h / 2 - 170))
             text(surf, f"{self.world.doom.planet.name} is lost", (w / 2, h / 2 - 130), BAD, 64, "center")
-            text(surf, "F5 to try again, Esc for the hangar", (w / 2, h / 2 - 82), INK, 26, "center")
+            text(surf, "F5 to try again, Space to go back to your last hangar visit", (w / 2, h / 2 - 82), INK, 26, "center")
         elif self.world.mission:
             self.draw_mission(surf, self.world.mission)
         for i, (m, _) in enumerate(self.messages):

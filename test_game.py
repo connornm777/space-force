@@ -959,17 +959,23 @@ def test_a_ship_changed_in_the_hangar_comes_out_into_the_same_world(monkeypatch)
     game = main.Game()
     game.editor.switch(False)
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    def pick(n):                                                # from the pause menu
+        press(pygame.K_ESCAPE)
+        game.frame([], DT)
+        spot = game.screen.choices.items[n][0].center
+        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=spot)], DT)
     game.editor.choose(find_mission("rocks"))
     press(pygame.K_RETURN)
     f = game.screen
     f.world.broken = 7
     for _ in range(20):
         game.frame([], DT)
-    press(pygame.K_ESCAPE)
+    press(pygame.K_SPACE)
     assert game.screen is game.editor and game.parked is f
     game.editor.go(levels.TEST)                                 # a test flight does not disturb it
     assert game.screen is not f
-    press(pygame.K_ESCAPE)
+    pick(-1)
+    assert game.screen is game.editor
     game.editor.open("corsair")
     game.editor.choose(find_mission("rocks"))
     press(pygame.K_RETURN)
@@ -981,9 +987,87 @@ def test_a_ship_changed_in_the_hangar_comes_out_into_the_same_world(monkeypatch)
     assert w.at_base()
     w.player.pos = w.player.pos + (0, 500.0)
     game.frame([], DT)
-    press(pygame.K_ESCAPE)                                      # in mid flight: the mission starts again
+    f.world.broken += 5
+    press(pygame.K_SPACE)                                       # the hangar is far away
+    assert game.screen is f
+    press(pygame.K_ESCAPE)
+    time = w.time
+    game.frame([], DT)
+    assert game.screen is f and f.paused and w.time == time
+    press(pygame.K_ESCAPE)
+    game.frame([], DT)
+    assert game.screen is f and not f.paused and w.time > time
+    pick(-1)
+    assert game.screen is game.editor and game.parked is f      # everything is as it was at the last landing
     press(pygame.K_RETURN)
-    assert game.screen is not f and missions.broken(game.screen.world) == 0
+    assert game.screen is f and f.world is not w and missions.broken(f.world) == 7
+    f.restart()
+    f.world.player.pos = f.world.player.pos + (0, 500.0)        # never landed at the hangar: from the start
+    pick(-1)
+    assert game.screen is game.editor and game.parked is None
+
+
+def test_pause_menu_leads_to_help_and_sound(monkeypatch):
+    f, screen = flying("corsair", monkeypatch, (900, 300))
+    f.speaker.set_options = lambda on: setattr(f.speaker, "options", on)
+    for n, check in ((0, lambda: not f.paused), (1, lambda: f.help), (2, lambda: f.speaker.options)):
+        f.pause()
+        f.draw(screen)
+        f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=f.choices.items[n][0].center))
+        assert check()
+        f.speaker.set_options(False)
+        f.help = False
+    w = f.world
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F5))
+    assert f.world is not w and not f.paused
+
+
+def test_landing_at_the_hangar_saves_the_flight_and_losing_the_ship_goes_back_to_it(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "rocks")
+    gone = []
+    f.leave = lambda: gone.append(f.world)
+    def fly(seconds):
+        for _ in range(int(seconds * 60)):
+            f.update(DT)
+    fly(1)
+    assert f.saved is None
+    f.world.player.pos = f.world.player.pos + (0, 500.0)
+    fly(0.1)
+    f.world.broken = 9
+    f.world.base.place(f.world.player)
+    fly(1)
+    assert f.saved and any("saved" in m for m, _ in f.messages)
+    f.world.broken = 15
+    f.world.player.pos = f.world.player.pos + (0, 500.0)
+    fly(0.1)
+    f.world.break_up(f.world.player, range(len(f.world.player.parts)), ())
+    fly(0.1)
+    assert f.world.player is None
+    f.draw(screen)
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=""))
+    assert gone == [f.world] and f.at_hangar and missions.broken(f.world) == 9
+    f.come_out(f.parts_factory)
+    fly(1)
+    f.draw(screen)
+    assert f.world.mission.mission is find_mission("rocks") and not f.world.mission.done
+
+
+def test_a_win_that_was_saved_is_still_won_after_giving_up_the_next_flight(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "rocks")
+    f.leave = lambda: None
+    win(f)
+    f.docked = False
+    f.update(DT)
+    assert f.saved.mission.done and f.start.key == "lap"
+    f.world.player.pos = f.world.player.pos + (0, 500.0)
+    f.next_wait = 0.0
+    f.go_on()
+    f.give_up()
+    assert f.world.mission.done
+    f.come_out(f.parts_factory)
+    for _ in range(60):
+        f.update(DT)
+    assert f.world.mission.mission.key == "lap" and f.saved.mission.mission.key == "lap"
 
 
 def test_station_holds_a_ship_and_fills_it_up():
@@ -3568,7 +3652,7 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     for _ in range(4):
         game.frame([], DT)
     assert game.screen.gains == ("side", "ammo")
-    press(pygame.K_ESCAPE)
+    press(pygame.K_SPACE)
     game.frame([], DT)
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
 
