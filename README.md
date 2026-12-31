@@ -162,7 +162,7 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Campaign.** Fifteen missions in five levels: Home, Rust and Anvil, Roswell, the desert, and the black holes. The missions of a level follow
+**Campaign.** Sixteen missions in five levels: Home, Rust and Anvil, Roswell, the hive, and the black holes. The missions of a level follow
 each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
 all of them in any order, and one more. Finished missions are kept in `saves/`.
 
@@ -201,13 +201,17 @@ beams reach 300 and drag you in together, but each can be shot off. It dies with
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
 in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too, but its blubber soaks up nearly
-everything. Once it is tame, flying saucers come for you. Steer it at them: it sucks in and swallows whatever is ahead of its mouth, and
-four of them win the mission. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
-armed rail guns. Its eyes go out one by one as it weakens. Both levels can also be flown freely.
+everything. Once it is tame, steer it at spiders: it sucks in and swallows whatever is ahead of its mouth, and
+four of them win the mission. Some settle on its skin, and with three or more there it is in too much pain to eat, so shoot them off. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
+armed rail guns. Its eyes go out one by one as it weakens. It can also be flown freely.
 
-**Under the dunes.** A giant ant lion lives in the desert planet Sahra. Dust shows which of the eight pits it comes out of next. It
-hurls boulders at where you are going to be, then digs on. Its head is the weak spot, its body takes less than half of the damage, and
-enough of it makes it dive early. Closer than about 130 to the ground, or landed, it hunts you: its jaws crush everything between them.
+**Eight legs.** Spiders hop between the rocks around Sahra and leap at ships within 240. One that lands on yours cuts through a part in
+about five seconds, then moves on. Shoot it, turn on a force field, or spin fast to shake it off. Two giant ant lions live in the ground
+of Sahra and hurl boulders at ships within 900. Closer than about 130 to the ground near one of their pits, they bite.
+
+**The queen.** She sits on Sahra, on the side without ant lions. Her eggs stick to ships, rocks and the ground, and hatch a spider after
+3.5 seconds unless they are shot. She also throws asteroids. From above, her shell lets through only a sixteenth of the damage, so
+come in low or land beside her, but not within reach of her claws.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
@@ -254,7 +258,8 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `warp.py` | The warp drive |
 | `air.py` | Atmospheres: drag and shooting stars |
 | `base.py`, `comet.py` | The hangar out in the world, and the comet |
-| `kraken.py`, `bug.py` | What lives in the black hole, and in the desert |
+| `kraken.py` | What lives in the black hole |
+| `bug.py`, `spiders.py`, `queen.py` | Ant lions, spiders and their eggs, and the insect queen |
 | `twins.py` | The level with two black holes |
 | `radar.py` | What the ship keeps track of, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |

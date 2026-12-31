@@ -32,6 +32,8 @@ from computer import SIDES, Computer
 from craft import perp
 from levels import TEST, make_world
 from parts import WEAPONS, draw_part
+from queen import PIECES
+from spiders import Egg
 from ui import ACCENT, BAD, INK, WARN, load_color, text
 from world import DT
 
@@ -381,7 +383,7 @@ class Flight:
         self.size = surf.get_size()
         self.mid = self.size[0] / 2, self.size[1] / 2
         self.eye = self.cam + self.pan
-        beast = self.world.whale or self.world.kraken or self.world.bug
+        beast = max((b for b in (self.world.whale, self.world.kraken, self.world.queen, *self.world.bugs) if b), key=lambda b: b.roar, default=None)
         if beast and beast.roar > 0:                             # its call shakes everything
             self.eye = self.eye + np.random.uniform(-1, 1, 2) * 3 * beast.roar / self.shown_zoom
         surf.fill((4, 5, 12))
@@ -416,8 +418,10 @@ class Flight:
             self.draw_crew(surf, world.boss.crew)
         if world.kraken:
             self.draw_kraken(surf, world.kraken)
-        if world.bug:
-            self.draw_bug(surf, world.bug)
+        for b in world.bugs:
+            self.draw_bug(surf, b)
+        if world.queen:
+            self.draw_queen(surf, world.queen)
         for a in self.world.asteroids:
             if a.ice:
                 self.draw_tail(surf, a)
@@ -451,6 +455,8 @@ class Flight:
                 if craft.wind > 600:
                     self.draw_heat(surf, craft)
                 self.draw_craft(surf, craft)
+        if world.swarm:
+            self.draw_crawlers(surf, world.swarm)
         scene = self.scene if not self.help else None
         if self.scene:
             burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
@@ -600,6 +606,87 @@ class Flight:
         pygame.draw.circle(surf, (16, 20, 34), spot, 62)
         cattle.draw_person(surf, frame(spot[0], spot[1] + 14, 44), paddle, 1, 1, True, patch=True)
         pygame.draw.circle(surf, WARN, spot, 62, 2)
+
+    def draw_crawlers(self, surf, swarm):
+        """Spiders and eggs."""
+        z, time = self.shown_zoom, self.world.time
+        for n, c in enumerate(swarm.crawlers):
+            if not self.visible(c.pos, 6):
+                continue
+            x, y = self.px(c.pos)
+            up = c.way
+            along = np.array([-up[1], up[0]])
+            at = lambda u, v: (x + (u * along[0] + v * up[0]) * z, y - (u * along[1] + v * up[1]) * z)
+            hot = lambda color: tuple(int(a + (b - a) * min(1, 6 * c.glow)) for a, b in zip(color, (255, 190, 120)))
+            c.glow = max(0.0, c.glow - 1 / 60)
+            if isinstance(c, Egg):                             # an egg: it throbs faster as it gets ready
+                stuck = c.host is not None or c.part is not None
+                r = c.radius * (1 + 0.12 * math.sin(time * (14 if stuck else 5)))
+                pygame.draw.circle(surf, hot((206, 214, 160)), (x, y), max(2, r * z))
+                pygame.draw.circle(surf, (120, 96, 60), (x, y), max(1, 0.55 * r * z))
+                pygame.draw.circle(surf, (245, 245, 215), at(-0.4, 0.5), max(1, 0.22 * r * z))
+                continue
+            if z < 1.5:
+                pygame.draw.circle(surf, (200, 70, 160), (x, y), 3)
+                continue
+            flying = c.host is None and c.part is None
+            for side in (-1, 1):
+                for k in range(4):
+                    a = 0.35 + 0.5 * k
+                    move = 0.25 * math.sin(time * (16 if c.part else 7) + k * 1.9 + side + n)
+                    if flying:                                     # legs stretched out
+                        knee, foot = (side * 1.7 * math.sin(a), 0.6 + 1.3 * math.cos(a)), (side * 3.1 * math.sin(a), 0.4 + 2.8 * math.cos(a))
+                    else:
+                        knee, foot = (side * (0.9 + 0.55 * k), 1.5 + move), (side * (1.2 + 0.85 * k) + move, -1.2)
+                    pygame.draw.lines(surf, (96, 44, 92), False, [at(side * 0.4, 0.1), at(*knee), at(*foot)], max(1, int(0.24 * z)))
+            pygame.draw.circle(surf, hot((66, 30, 70)), at(0, 0.9), max(2, 1.25 * z))
+            pygame.draw.circle(surf, (196, 60, 120), at(0, 1.1), max(1, 0.45 * z))
+            pygame.draw.circle(surf, hot((92, 44, 90)), at(0, -0.25), max(2, 0.85 * z))
+            for u in (-0.45, -0.15, 0.15, 0.45):
+                pygame.draw.circle(surf, (255, 70, 60), at(u, -0.55), max(1, 0.14 * z))
+
+    def draw_queen(self, surf, queen):
+        """A swollen, glowing abdomen, a shell along her back, sickle claws and a crown of spikes."""
+        z, time, dead = self.shown_zoom, self.world.time, queen.dead
+        if not self.visible(queen.body[2].pos, 120):
+            return
+        at = lambda u, v: self.px(queen.at(u, v * (1 - 0.35 * queen.heave)))
+        flesh, rim = ((112, 96, 82), (70, 58, 50)) if dead else ((214, 150, 96), (120, 66, 44))
+        shell, edge = ((74, 66, 66), (46, 40, 42)) if dead else ((92, 52, 84), (190, 120, 170))
+        if queen.blocked > 0:
+            shell, edge = (170, 150, 190), (255, 245, 255)
+        mix = lambda color, b: tuple(int(a + (h - a) * min(1, 4 * b.glow)) for a, h in zip(color, (255, 110, 70)))
+        thick = max(1, int(1.8 * z))
+        for k, u in enumerate((26, 14, 2)):                        # legs, far and near
+            for near in (0, 1):
+                step = 0 if dead else 1.5 * math.sin(2 * time + k * 2 + near)
+                knee, foot = (u + 12 - 14 * k + 5 * near + step, 33 - 4 * k), (u + 22 - 24 * k + 6 * near + step, 0)
+                pygame.draw.lines(surf, rim if near else (84, 46, 34), False, [at(u, 14), at(*knee), at(*foot)], max(1, int((2.6 - 0.8 * (1 - near)) * z)))
+        for b, (u, v, r) in reversed(list(zip(queen.body, PIECES))):
+            throb = 0 if dead or u > -10 else 0.7 * math.sin(3 * time + u)
+            pygame.draw.circle(surf, rim, self.px(b.pos), (r + throb + 0.8) * z)
+            pygame.draw.circle(surf, mix(flesh, b), self.px(b.pos), (r + throb) * z)
+            if u < -10 and not dead:                               # eggs that show through her skin
+                for k in range(5):
+                    a = 2.4 * k + u
+                    pygame.draw.circle(surf, (240, 214, 150), at(u + 0.55 * r * math.cos(a), v - 3 + 0.5 * r * math.sin(a)), max(1, 2.6 * z))
+        for k, (u0, u1, low, high) in enumerate(((-74, -54, 20, 34), (-59, -34, 30, 47), (-40, -14, 32, 48), (-20, 4, 30, 47), (-1, 18, 25, 39), (15, 34, 22, 35))):
+            arch = [at(u0 + (u1 - u0) * t, low + (high - low) * math.sin(math.pi * (0.12 + 0.76 * t))) for t in np.linspace(0, 1, 9)]
+            plate = arch + [at(u1 - 2, low - 3), at((u0 + u1) / 2, low + 5), at(u0 + 1, low - 3)]
+            pygame.draw.polygon(surf, shell, plate)
+            pygame.draw.lines(surf, edge, False, arch, max(1, int(0.9 * z)))
+            pygame.draw.polygon(surf, edge, [at((u0 + u1) / 2 - 2, high - 1), at((u0 + u1) / 2 - 4, high + 8), at((u0 + u1) / 2 + 2, high - 1)])
+        for k in range(5):                                         # the crown
+            a = 0.5 + 0.42 * k
+            pygame.draw.polygon(surf, shell, [at(40 + 7 * math.cos(a - 0.2), 26 + 7 * math.sin(a - 0.2)), at(40 + 19 * math.cos(a), 26 + 19 * math.sin(a)),
+                                              at(40 + 7 * math.cos(a + 0.2), 26 + 7 * math.sin(a + 0.2))])
+        open_ = 0.3 if dead else 0.5 + 0.35 * math.sin(5 * time)
+        for d in (-1, 1):                                          # jaws and claws
+            pygame.draw.lines(surf, edge, False, [at(47, 24 + 2 * d), at(55, 24 + 9 * d * open_ + 3 * d), at(60, 24 + 3 * d * open_)], thick)
+        lift = 0 if dead else 6 * math.sin(1.3 * time) + (12 if queen.rock_wait < 0.8 else 0)
+        pygame.draw.lines(surf, rim, False, [at(28, 20), at(37, 30 + lift), at(48, 32 + 1.3 * lift), at(56, 25 + 1.4 * lift)], max(1, int(1.8 * z)))
+        for u, v, r in ((44, 28, 2.2), (47, 25, 1.5), (43, 23, 1.3), (39, 30, 1.4)):
+            pygame.draw.circle(surf, (60, 40, 40) if dead else (255, 60, 50), at(u, v), max(1, r * z))
 
     def draw_bug(self, surf, bug):
         """The pits, and as much of the ant lion as sticks out of one."""
@@ -1477,7 +1564,7 @@ class Flight:
                 text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
-        beast = self.world.bug or self.world.kraken
+        beast = self.world.queen or self.world.kraken
         if beast or self.world.boss:
             left = beast.share if beast else self.world.boss.hull(self.world)
             pygame.draw.rect(surf, (40, 46, 62), (w - 236, 134, 220, 10))

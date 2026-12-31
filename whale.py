@@ -15,6 +15,7 @@ import numpy as np
 
 import harpoon
 from craft import perp
+from spiders import Spider
 from world import Asteroid
 
 SIZES = (44.0, 56.0, 64.0, 68.0, 67.0, 62.0, 53.0, 42.0, 31.0, 21.0, 13.0)      # radius of each piece, head first
@@ -28,6 +29,7 @@ TURN, AIM_TURN = 0.45, 0.16          # how fast it turns; slower while charging,
 QUICKEN, SLOW = 30.0, 9.0            # how fast it speeds up, and loses the speed that its fins gave it
 RIDE, RIDE_TURN = 75.0, 0.9          # speed and turning once it obeys
 BITE_AT, DRAW = 190.0, 120.0         # a tame whale opens its mouth for enemies this close ahead, and sucks them in this hard
+ITCH = 3                             # this many spiders on its body keep it from eating
 TAME_TIME = 20.0                     # seconds on its back until it gives in
 WAKE = 0.7                           # how quickly a ship in tow is dragged along, so that it does not circle forever
 CUSHION, BRAKE_AT = 4.0, 25.0        # the same close to its skin, so that the landing is soft
@@ -286,8 +288,17 @@ class Whale:
     # ------------------------------------------------------------ eating
 
     def inhale(self, world, dt):
-        """Draw in enemy ships in front of its mouth. Returns whether there are any."""
+        """Draw in spiders and enemy ships in front of its mouth. Returns whether there are any.
+        With too many parasites on it, it is in too much pain to eat."""
         found = False
+        if world.swarm and len(world.swarm.parasites) >= ITCH:
+            return False
+        for s in world.swarm.spiders if world.swarm else ():
+            rel = self.mouth - s.pos
+            far = max(math.hypot(*rel), 1e-6)
+            if far < BITE_AT and s.part is None and not s.parasite and (far < MOUTH or float(-rel @ self.way) > 0.4 * far):
+                found = True
+                s.fly(self.body[0].vel + rel / far * 70)
         for c in world.crafts:
             rel = self.mouth - c.pos
             far = max(math.hypot(*rel), 1e-6)
@@ -304,6 +315,11 @@ class Whale:
         for a in list(world.asteroids):
             if not a.whale and math.hypot(*(a.pos - mouth)) < MOUTH:
                 world.asteroids.remove(a)
+                world.noise("swallow", mouth)
+        for s in list(world.swarm.crawlers) if world.swarm else ():
+            if s.part is None and not world.swarm.on_whale(s) and math.hypot(*(s.pos - mouth)) < MOUTH:
+                self.eaten += isinstance(s, Spider)
+                world.swarm.squash(world, s)
                 world.noise("swallow", mouth)
         for c in list(world.crafts):
             if c.droplet or self.saddle and c is craft or math.hypot(*(c.pos - mouth)) > MOUTH + 0.4 * c.radius:

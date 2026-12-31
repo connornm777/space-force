@@ -26,8 +26,9 @@ STEPS = {
     "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
                 "their rocks back."),
     "carrier": (("ion",), "Rail gun slugs and missiles get through its hull best, from outside the reach of its beams. A force field takes the edge off plasma."),
-    "whale": (("plasma",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
-    "bug": ((), "Plasma and rail guns hurt it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
+    "spiders": (("plasma",), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),
+    "whale": ((), "Bring a harpoon to hook it, strong side thrusters to get out of its way, and a laser or gun with a free view for the spiders."),
+    "queen": ((), "Shock absorbers and side thrusters help you land next to her. A force field turns eggs away. Plasma burns right through her."),
     "flyby": (("separator",), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
     "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
     "kraken": ((), "The end. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),

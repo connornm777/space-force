@@ -162,7 +162,9 @@ class World:
         self.threw = False         # it has just thrown something and the button is still down
         self.whale = None          # see whale.py
         self.kraken = None         # see kraken.py
-        self.bug = None            # see bug.py
+        self.bugs = []             # ant lions, see bug.py
+        self.swarm = None          # spiders and their eggs, see spiders.py
+        self.queen = None          # see queen.py
         self.ending = None         # see ending.py
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.peril = None          # a comet that is going to hit a planet, see comet.py

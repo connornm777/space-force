@@ -97,6 +97,9 @@ def make_effects(rng):
         "whale": 0.55 * fade((tone(5, 62, 33) + 0.8 * tone(5, 65.5, 34.5) + 0.5 * tone(5, 124, 71) + 0.35 * tone(5, 187, 96))
                              * (0.6 + 0.4 * tone(5, 9, 4)), 1.6, 0.7) + 0.25 * fade(n(5, 40, 260), 1.4, 0.9),
         "fin": 0.6 * fade(n(1.6, 25, 220), 0.5, 0.4),
+        "hiss": 0.3 * fade(n(0.5, 2500, 9000), 0.2, 0.03),
+        "gnaw": 0.35 * join(*[fade(n(0.05, 900, 5000), 0.02) for _ in range(3)]),
+        "squash": 0.5 * fade(n(0.4, 120, 1400), 0.1, 0.01) + 0.3 * fade(tone(0.4, 240, 60), 0.12),
         "swallow": 0.6 * fade(tone(1.2, 150, 28), 0.6, 0.15),
         "separate": 0.5 * fade(n(0.5, 200, 3500), 0.1) + 0.5 * fade(tone(0.5, 160, 60), 0.08),
         "missile": 0.6 * fade(n(0.9, 250, 4500), 0.3, 0.05),
@@ -297,8 +300,9 @@ def flight_loops(world, ear):
         if beast.phase in ("swell", "throw"):
             near = math.hypot(*(ear - beast.hole.pos)) - beast.hole.radius
         loops["dread"] = 1 / (1 + (max(0.0, near) / (130 if beast.phase == "arms" else 500)) ** 2)
-    if world.bug and world.bug.out and not world.bug.dead:
-        loops["dread"] = 0.7 / (1 + (math.hypot(*(ear - world.bug.head)) / 300) ** 2)
+    beasts = [b.head for b in world.bugs if b.out and not b.dead] + [q.body[2].pos for q in (world.queen,) if q and not q.dead]
+    if beasts:
+        loops["dread"] = 0.7 / (1 + (min(math.hypot(*(ear - b)) for b in beasts) / 300) ** 2)
     if world.player and world.player.wind > 60:
         loops["wind"] = min(0.9, world.player.wind / 2500 + 0.1)
     if boss:

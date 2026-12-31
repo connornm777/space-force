@@ -1,4 +1,4 @@
-"""A giant ant lion that lives inside a desert planet.
+"""A giant ant lion that lives inside a desert planet, one of the dangers of places full of insects.
 
 It digs from one hole to the next, comes up on the side where the ship is, and hurls boulders at it. Whoever comes close
 to the ground, or lands, gets bitten: it lunges out of the nearest hole, and hardly any part survives its jaws."""
@@ -7,15 +7,14 @@ import random
 
 import numpy as np
 
-from world import Asteroid, Body, World
+from world import Asteroid
 
 RADIUS, GRAVITY, HOLES = 420.0, 5.0, 8
-START = 950.0                        # distance from the middle at which the pilot starts
 SIZES = (13.0, 10.0, 16.0, 23.0, 28.0, 30.0, 28.0, 22.0)      # radius of each piece that sticks out, head first
 MASS = 60000.0
-HEALTH = 1600.0
+HEALTH = 700.0
 SHELL = 0.4                          # share of the damage that gets through the plates; its head has none
-FLINCH = 450.0                      # so much damage during one visit makes it dive
+FLINCH = 250.0                      # so much damage during one visit makes it dive
 TALL = 115.0                         # how far it rears up out of a hole
 DIG, RUMBLE, QUICK = (1.6, 3.2), 1.6, 1.0     # seconds underground, and of dust from a hole before it comes; when it hunts
 RISE, SINK, LUNGE = 110.0, 130.0, 330.0       # speed of its head
@@ -25,12 +24,23 @@ BOULDERS = (2.2, 4.2)
 NEAR, REACH = 130.0, 290.0           # it hunts ships lower than this, and bites this far from its hole
 COIL, BITE = 0.7, 19.0               # it draws back this long before it lunges, and crushes everything this close to the middle of its jaws
 REST = 1.6                           # seconds that it lies there after a lunge
-SCORE = 4000
-FAR = 1500.0                        # it leaves ships alone that are further away than this
+SCORE = 500
+FAR = 900.0                        # it leaves ships alone that are further away than this
 
 
 def unit(v):
     return v / max(math.hypot(*v), 1e-6)
+
+
+def aim_throw(world, start, craft, speed, error):
+    """The velocity for something thrown from `start` to meet the ship: where that will be, and how far it drops on the way."""
+    rel, time = craft.pos - start, 0.0
+    fall = world.gravity(start[None])[0]
+    for _ in range(4):
+        time = min(6.0, math.hypot(*(rel + craft.vel * time - fall * time * time / 4)) / speed)
+    way = rel + craft.vel * time - fall * time * time / 4
+    a = math.atan2(way[1], way[0]) + random.gauss(0, error)
+    return speed * np.array([math.cos(a), math.sin(a)])
 
 
 class Chitin(Asteroid):
@@ -43,9 +53,9 @@ class Chitin(Asteroid):
 
 
 class Bug:
-    def __init__(self, planet):
+    def __init__(self, planet, holes=None):
         self.planet = planet
-        self.holes = [2 * math.pi * k / HOLES + 0.2 for k in range(HOLES)]
+        self.holes = holes or [2 * math.pi * k / HOLES + 0.2 for k in range(HOLES)]
         self.body = [Chitin(self, r) for r in SIZES]
         self.health, self.hurt = HEALTH, 0.0
         self.mood, self.time, self.left = "under", 2.0, 0
@@ -87,7 +97,7 @@ class Bug:
             self.call(world)
             for b in self.body:
                 world.burst(b.pos, np.zeros(2), 25)
-            world.events.append("The bug is dead. The desert is quiet")
+            world.events.append("An ant lion is dead")
         elif self.hurt > FLINCH and self.mood in ("rise", "throw"):
             self.set("sink")
 
@@ -118,10 +128,11 @@ class Bug:
         if self.mood == "dead":
             self.head = self.head + ((base - up * 60) - self.head) * 0.35 * dt
         elif self.mood == "under":
-            if craft and self.time <= 0 and not self.far(craft):
+            sides = [h for h in self.holes if craft and (craft.pos - self.gate(h)) @ self.up(h) > 0]      # those on this side of the planet
+            if sides and self.time <= 0 and not self.far(craft):
                 near = self.nearest_hole(craft.pos)
                 self.hunting = self.prey(world, near)
-                sides = sorted(self.holes, key=lambda h: math.hypot(*(craft.pos + craft.vel - self.gate(h))))
+                sides.sort(key=lambda h: math.hypot(*(craft.pos + craft.vel - self.gate(h))))
                 self.hole = near if self.hunting else random.choice(sides[:3])
                 self.set("rumble", QUICK if self.hunting else RUMBLE)
                 world.noise("thud", self.gate(self.hole))
@@ -203,13 +214,7 @@ class Bug:
     def fling(self, world, craft):
         size = random.uniform(*BOULDERS)
         start = self.head + unit(craft.pos - self.head) * (SIZES[0] + size + 1)
-        rel, time = craft.pos - start, 0.0
-        fall = world.gravity(start[None])[0]
-        for _ in range(4):                            # where the ship will be, and how far the boulder drops on the way
-            time = min(6.0, math.hypot(*(rel + craft.vel * time - fall * time * time / 4)) / FLING)
-        way = unit(rel + craft.vel * time - fall * time * time / 4)
-        a = math.atan2(way[1], way[0]) + random.gauss(0, ERROR)
-        world.asteroids.append(Asteroid(start, FLING * np.array([math.cos(a), math.sin(a)]), size))
+        world.asteroids.append(Asteroid(start, aim_throw(world, start, craft, FLING, ERROR), size))
         world.noise("throw", start)
 
     def bite(self, world):
@@ -224,27 +229,3 @@ class Bug:
                     self.bitten = True
                     world.events.append("It bit you!")
                 world.break_up(craft, caught, ())
-
-
-class Dunes(World):
-    """A desert planet full of holes, and what digs them."""
-    most_hostiles, most_asteroids, map_zoom = 0, 0, 0.3
-
-    def arrange(self, craft, start):
-        self.home = None
-        planet = Body("Sahra", np.zeros(2), RADIUS, GRAVITY, math.inf, (214, 170, 105))
-        self.bodies, self.hostile_wait = [planet], math.inf
-        self.bug = Bug(planet)
-        craft.pos, craft.vel = np.array([0.0, START]), np.array([planet.orbit_speed(START), 0.0])
-
-    def step(self):
-        super().step()
-        self.bug.update(self, 1 / 60)
-
-    def populate(self):
-        """No belt here. Boulders that nobody will meet again are cleared away."""
-        if self.player is not None:
-            loose = [a for a in self.asteroids if not a.whale]
-            old = {id(a) for a in loose if math.hypot(*(a.pos - self.player.pos)) > 1600}
-            old |= {id(a) for a in loose[:max(0, len(loose) - 40)]}
-            self.asteroids = [a for a in self.asteroids if id(a) not in old]
