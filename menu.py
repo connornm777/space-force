@@ -285,6 +285,7 @@ class LevelMenu:
         chosen = levels.title(self.editor.start)
         bar = h - BOTTOM + 12
         self.buttons.add(surf, (left, bar, 220, 46), "Back to the hangar (Esc)", self.back)
+        self.buttons.add(surf, (left + 230, bar, 110, 46), "Sound (F2)", lambda: self.speaker.set_options(True))
         self.buttons.add(surf, (w - left - 320, bar, 320, 46), "LAUNCH (Enter)", self.launch, True)
         text(surf, f"{chosen},  flying {self.editor.design.name}", (left + 240, bar + 23), WARN, 22, "midleft")
         if self.hidden:

@@ -1,4 +1,5 @@
-"""Sound: every effect is worked out from noise and tones at start-up, so there are no audio files.
+"""Sound: every effect is worked out from noise and tones at start-up, so there are no audio files
+for them. Only the boss themes are, see music.py.
 
 The simulation only notes what made a noise and where (World.noise). The flight
 screen hands those notes to a Sound, which makes far things quiet and puts them
@@ -12,6 +13,7 @@ import numpy as np
 import pygame
 
 import parts
+from music import Music
 
 RATE = 44100
 BUFFER = 512               # samples worked out at a time; more is safer but makes sounds late
@@ -21,6 +23,8 @@ VARIANTS = {"gun": ["gun", "gun 2", "gun 3"]}      # picked at random, so rapid 
 FADE = 8.0                 # how quickly loops follow their target volume
 STEP = 0.1                 # one press of a volume key
 VOLUME_FILE = "volume.txt"
+MIX = ("music", "effects", "ambience")              # these have a volume of their own, on top of the one for everything
+AMBIENCE = ("space", "wind", "hole", "dread")       # loops that belong to the surroundings
 
 
 # ------------------------------------------------------------ building blocks
@@ -175,8 +179,11 @@ def make_ambience(rng, seconds=40):
 class Sound:
     def __init__(self):
         self.volume, self.muted = 0.7, False
+        self.mix = dict.fromkeys(MIX, 1.0)
+        self.options = False                   # whether the sound options are open, see soundmenu.py
         self.levels, self.last, self.time = {}, {}, 0.0
         self.effects, self.loops = {}, {}
+        self.music = Music()
         self.recall()
         try:
             if pygame.mixer.get_init() != (RATE, -16, 2):
@@ -209,29 +216,49 @@ class Sound:
 
     def recall(self):
         try:
-            volume, muted = (parts.SAVE_DIR / VOLUME_FILE).read_text().split()
+            volume, muted, *mix = (parts.SAVE_DIR / VOLUME_FILE).read_text().split()      # older files have no mix
             self.volume, self.muted = max(0.0, min(1.0, float(volume))), muted == "muted"
+            self.mix.update({name: max(0.0, min(1.0, float(level))) for name, level in zip(MIX, mix)})
         except (OSError, ValueError):
             pass
 
     def change(self, key):
-        """F2 mutes, F3 and F4 turn it down and up. Returns whether the key was one of these."""
-        if key == pygame.K_F2:
-            self.muted = not self.muted
-        elif key in (pygame.K_F3, pygame.K_F4):
-            self.volume = round(max(0.0, min(1.0, self.volume + (STEP if key == pygame.K_F4 else -STEP))), 2)
-            self.muted = False
-        else:
+        """F3 and F4 turn everything down and up. Returns whether the key was one of these."""
+        if key not in (pygame.K_F3, pygame.K_F4):
             return False
-        parts.SAVE_DIR.mkdir(exist_ok=True)
-        (parts.SAVE_DIR / VOLUME_FILE).write_text(f"{self.volume} {'muted' if self.muted else 'on'}")
+        self.set("volume", self.volume + (STEP if key == pygame.K_F4 else -STEP))
+        self.remember()
         return True
+
+    def set(self, name, level):
+        """Set the volume of everything ("volume") or of one kind of sound."""
+        level = round(max(0.0, min(1.0, level)), 2)
+        self.muted = False
+        if name == "volume":
+            self.volume = level
+        else:
+            self.mix[name] = level
+
+    def level_of(self, name):
+        return self.volume if name == "volume" else self.mix[name]
+
+    def set_options(self, on):
+        self.options = on
+
+    def mute(self):
+        self.muted = not self.muted
+        self.remember()
+
+    def remember(self):
+        parts.SAVE_DIR.mkdir(exist_ok=True)
+        mix = " ".join(str(self.mix[name]) for name in MIX)
+        (parts.SAVE_DIR / VOLUME_FILE).write_text(f"{self.volume} {'muted' if self.muted else 'on'} {mix}")
 
     # ---------------------------------------- effects and loops
 
     def play(self, name, loud=1.0, side=0.0):
         """Play an effect once. `side` runs from -1 (left) to 1 (right)."""
-        loud *= self.master
+        loud *= self.master * self.mix["effects"]
         if name not in self.effects or loud < 0.02 or self.time - self.last.get(name, -1) < REPEAT_GAP:
             return
         channel = pygame.mixer.find_channel()
@@ -246,14 +273,17 @@ class Sound:
         for loud, name, pos in sorted(heard, key=lambda h: -h[0]):
             self.play(name, loud, 0.7 * max(-1.0, min(1.0, (pos[0] - ear[0]) / HEARING)))
 
-    def update(self, dt, targets):
-        """Move every loop towards its wanted volume (0 if not listed)."""
+    def update(self, dt, targets, theme=None):
+        """Move every loop towards its wanted volume (0 if not listed), and the music towards this theme."""
         self.time += dt
+        self.music.update(dt, theme, self.master * self.mix["music"])
+        if self.music.playing:                 # make room for it
+            targets = {**targets, **{name: 0.4 * targets.get(name, 0.0) for name in ("space", "dread")}}
         for name, channel in self.loops.items():
             level = self.levels[name]
             level += (min(1.0, targets.get(name, 0.0)) - level) * min(1.0, FADE * dt)
             self.levels[name] = level
-            channel.set_volume(level * self.master)
+            channel.set_volume(level * self.master * self.mix["ambience" if name in AMBIENCE else "effects"])
 
 
 def nearness(ear, pos):

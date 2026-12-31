@@ -7,6 +7,7 @@ import pygame
 import parts
 import sound
 from main import Game
+from music import Music
 
 HEIGHT, LEAST = 800, (1100, 640)     # the picture is drawn at most this high, at least this large, and then stretched
 CHECK = 0.5                          # seconds between looks for changed files in saves/
@@ -28,6 +29,7 @@ def begin():
         (parts.SAVE_DIR / name).write_text(text)
     stored = stamps()
     sound.BUFFER = 2048              # with less, the sound stutters whenever a frame takes long
+    Music.fetch = page.music
     game = Game(fitting(), 0)
 
 

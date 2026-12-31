@@ -24,6 +24,7 @@ import tractor
 import missiles
 import mining
 import missions
+import music
 import rail
 import sound
 import warp
@@ -61,7 +62,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Warnings", "whatever is going to hit you is marked with the seconds left, at the screen's edge if it is further out"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "restart this flight"),
-        ("F2, F3 / F4", "mute, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
+        ("F2, F3 / F4", "sound options, volume down / up"), ("Esc", "back to the hangar"), ("F1", "close this help")]
 
 
 def make_stars():
@@ -133,7 +134,7 @@ class Flight:
         self.heading = self.world.player.angle
         self.turn_view(0.0)
         self.messages, self.path, self.path_age = [], ([], None), 99
-        self.gains = ()
+        self.gains, self.theme = (), None          # theme: of the boss fight, see music.py
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
         self.next_wait, self.flash = 0.0, 0.0      # seconds until the next mission starts, and of white light after a change of place
 
@@ -154,6 +155,11 @@ class Flight:
             self.path_age = 99
         self.recorded, self.gains, self.next_wait = False, (), 0.0
         self.world.events.append(f"{missions.label(self.start)}: {self.start.name}")
+
+    def drop_keys(self):
+        """Forget the keys that are held, when something else is about to take the input."""
+        self.held.clear()
+        self.trigger = self.smiting = False
 
     @property
     def at_hangar(self):
@@ -305,7 +311,7 @@ class Flight:
     def update(self, dt):
         self.messages = [(m, t - dt) for m, t in self.messages if t > dt]
         if self.help:
-            self.speaker.update(dt, {"space": 0.6})
+            self.speaker.update(dt, {"space": 0.6}, self.theme)
             return
         stick = {self.controls.action(key) for key in self.held}
         self.set_pick_radius()
@@ -365,7 +371,8 @@ class Flight:
             if craft.walker or self.world.warp and not self.world.warp.warming:
                 self.path, self.path_age = ([], None), 99
         self.play_scene()
-        self.speaker.update(dt, sound.flight_loops(self.world, self.cam))
+        self.theme = music.theme(self.world, self.theme)
+        self.speaker.update(dt, sound.flight_loops(self.world, self.cam), self.theme)
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
         target = self.map_zoom if self.map else self.zoom

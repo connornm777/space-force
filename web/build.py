@@ -57,6 +57,7 @@ def build(site):
         for path in sorted((ROOT / "designs").rglob("*.json")):
             pack.write(path, path.relative_to(ROOT))
         pack.write(WEB / "play.py", "play.py")
+    shutil.copytree(ROOT / "music", site / "music")          # these are downloaded one by one, when they are needed
     print("Built", site)
 
 

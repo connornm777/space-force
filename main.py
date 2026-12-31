@@ -11,6 +11,7 @@ from flight import Flight
 from levels import TEST
 from menu import LevelMenu
 from sound import Sound
+from soundmenu import SoundMenu
 from ui import INK, crosshair, text
 
 SIZE = (1400, 860)
@@ -24,6 +25,7 @@ class Game:
         pygame.display.set_caption("Space Force")
         self.surface = pygame.display.set_mode(size, flags)
         self.speaker, self.volume_shown = Sound(), 0.0
+        self.sounds = SoundMenu(self.speaker)
         self.editor = Editor(self.launch, self.speaker, self.choose_level, Career())
         self.menu = LevelMenu(self.editor, self.back, self.speaker)
         self.screen = self.editor
@@ -69,10 +71,19 @@ class Game:
         for e in events:
             if e.type == pygame.KEYDOWN and self.speaker.change(e.key):
                 self.volume_shown = 1.5
+            elif self.speaker.options:
+                self.sounds.handle(e)
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F2:
+                self.sounds.show(True)
+                if isinstance(self.screen, Flight):
+                    self.screen.drop_keys()
             else:
                 self.screen.handle(e)
-        self.screen.update(dt)
-        if self.aiming != isinstance(self.screen, Flight):
+        if self.speaker.options:
+            self.sounds.update(dt, getattr(self.screen, "theme", None))
+        else:
+            self.screen.update(dt)
+        if self.aiming != (isinstance(self.screen, Flight) and not self.speaker.options):
             self.aiming = not self.aiming
             try:
                 pygame.mouse.set_cursor(self.pointers[self.aiming])
@@ -80,8 +91,10 @@ class Game:
                 pass
         surf = pygame.display.get_surface()
         self.screen.draw(surf)
+        if self.speaker.options:
+            self.sounds.draw(surf)
         self.volume_shown -= dt
-        if self.volume_shown > 0:
+        if self.volume_shown > 0 and not self.speaker.options:
             level = "off" if self.speaker.muted else f"{self.speaker.volume * 100:.0f}%"
             text(surf, f"Sound {level}", (surf.get_width() / 2, surf.get_height() * 0.8), INK, 30, "center")
 
