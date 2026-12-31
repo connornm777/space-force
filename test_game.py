@@ -3256,3 +3256,18 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     press(pygame.K_ESCAPE)
     game.frame([], DT)
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
+
+
+def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):
+    import main
+    shown = []
+    monkeypatch.setattr(pygame.mouse, "set_cursor", shown.append)
+    game = main.Game((800, 600), 0)
+    game.frame([], DT)
+    assert not shown
+    game.launch(Design.load("scout").flight_parts(), "pad")
+    game.frame([], DT)
+    game.frame([], DT)
+    game.land()
+    game.frame([], DT)
+    assert shown == [game.pointers[True], game.pointers[False]] and shown[0].type == "color"

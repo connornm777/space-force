@@ -19,6 +19,19 @@ def text(surf, s, pos, color=INK, size=20, anchor="topleft"):
     return rect
 
 
+def crosshair():
+    """The mouse pointer while flying: four short lines around a dot, with dark edges so that it shows on anything."""
+    size, mid = 25, 12
+    s = pygame.Surface((size, size), pygame.SRCALPHA)
+    for color, wide in (((0, 0, 0, 190), 3), ((235, 240, 250, 255), 1)):
+        edge = wide // 2
+        for a, b in ((1, 8), (16, 23)):
+            s.fill(color, (a - edge, mid - edge, b - a + 1 + 2 * edge, wide))
+            s.fill(color, (mid - edge, a - edge, wide, b - a + 1 + 2 * edge))
+        s.fill(color, (mid - edge, mid - edge, wide, wide))
+    return pygame.Cursor((mid, mid), s)
+
+
 def wrapped(surf, s, pos, width, color=DIM, size=18):
     """Draw text over several lines; returns the y below it."""
     x, y = pos
