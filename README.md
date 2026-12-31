@@ -14,7 +14,7 @@ Or play it in the browser at https://connornm777.github.io/space-force/
 
 In the **career** you start with a gun, a thruster, a tank and struts, and one mission. Each win opens the next
 mission and unlocks parts that help with it, so rebuild your ship in between. The hangar shows advice for the
-mission you chose. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
+next mission, and **Launch** always flies that one. Win them all to get the droplet and to fly any mission again. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
 
 The **sandbox** has every part, every starter ship, every mission and the free flights. The two buttons at the top left
 of the hangar switch between them, and each keeps its own ship.
@@ -31,7 +31,8 @@ of the hangar switch between them, and each keeps its own ship.
 - The coloured bars are weld loads at full thrust, green to red. Past 100% a weld snaps.
 - Save writes to `saves/`. Click the ship's name to rename it.
 - The `x` next to a ship you saved deletes it. Starter ships cannot be deleted; if you saved a changed one, `x` brings the original back.
-- **Choose level** (`Tab`) opens the level menu, with every free flight and mission.
+- **Test flight** (`T`) tries the ship in empty space. Nothing is won or lost there.
+- **Levels** (`Tab`) opens the level menu, with every free flight and mission.
 
 | Part | What it does |
 | --- | --- |

@@ -133,6 +133,27 @@ class Farm(Invasion):
         return bool(self.herd.animals)
 
 
+class Range(World):
+    """Empty space to try a ship in, with a few still rocks to aim at."""
+    most_hostiles, map_zoom = 0, 0.6
+    TARGETS = 6
+
+    def arrange(self, craft, start):
+        self.home = None
+        self.bodies = [Body("Faraway", np.array([0.0, -60000.0]), 900, 1e-6, math.inf, (120, 110, 170))]
+        self.hostile_wait = math.inf
+
+    def populate(self):
+        """Put out new targets once they are all gone or far behind."""
+        if self.player is None or any(self.away(a.pos) < 600 for a in self.asteroids):
+            return
+        turn = random.uniform(0, 2 * math.pi)
+        self.asteroids = []
+        for k in range(self.TARGETS):
+            a, r = turn + 2 * math.pi * k / self.TARGETS, random.uniform(90, 160)
+            self.asteroids.append(Asteroid(self.player.pos + r * np.array([math.cos(a), math.sin(a)]), np.zeros(2), random.uniform(1.5, 5)))
+
+
 class Deep(World):
     """Empty space, far from everything, with something enormous in it."""
     most_hostiles, map_zoom = 0, 0.6
@@ -180,7 +201,10 @@ class Level:
     free: bool = True                # whether it can be flown without a mission
 
 
+TEST = "test"                        # where the hangar's test flights take place
+
 LEVELS = [
+    Level(TEST, "Empty space", "Nothing pulls and nobody shoots. A quiet place to try out a ship, with a few rocks to aim at.", Range),
     Level("pad", "Home", "Lift off from the ground, with a whole solar system above you.", grounded=True),
     Level("orbit", "Home orbit", "The same solar system, starting in orbit. Good for ships too heavy to lift off."),
     Level("pocket", "Pocket planets", "Eight tiny planets around a small star. Hop from one to the next.", Pocket, gravity=4.0, grounded=True),
