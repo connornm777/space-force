@@ -32,8 +32,6 @@ def drive(craft):
 def problem(world):
     """Why the drive cannot be started now, or None."""
     craft = world.player
-    if world.curved:
-        return "The warp drive does not work in curved space"
     if craft.landed:
         return "Take off before you warp"
     if not craft.batteries:

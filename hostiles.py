@@ -37,7 +37,7 @@ def spawn(world, name=None, pos=None, vel=None):
     if pos is None:
         a = random.uniform(0, 2 * math.pi)
         way = np.array([math.cos(a), math.sin(a)])
-        pos = world.along(target.pos, way, world.appear_at) if world.curved else target.pos + world.appear_at * way
+        pos = target.pos + world.appear_at * way
     body = world.nearest_body(pos)
     if world.altitude(pos, body) < (3 * body.radius if body.hole else 0) + 2 * world.low_height:
         return None

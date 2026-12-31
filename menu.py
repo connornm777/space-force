@@ -4,10 +4,9 @@ import math
 import pygame
 
 import career
-import hyperbolic
 import levels
 import missions
-from cattle import draw_cow
+from cattle import draw_cow, draw_gray
 from ui import ACCENT, DIM, INK, LINE, PANEL, WARN, Buttons, text, wrapped
 
 CARD, GAP, EDGE, PICTURE = (320, 142), 14, 24, 88
@@ -15,7 +14,7 @@ TOP, BOTTOM = 66, 70                  # height of the bars above and below the c
 DONE = (110, 225, 140)
 # Missions that show something else than the place they start from.
 PICTURES = {"rocks": "orbit", "lap": "lap", "trip": "trip", "comet": "comet", "rust": "rust", "mothership": "mothership",
-            "saucers": "saucers", "whale": "whale", "bug": "bug"}
+            "saucers": "saucers", "farm": "farm", "carrier": "carrier", "whale": "whale", "bug": "bug"}
 
 
 def picture(key):
@@ -39,27 +38,25 @@ def picture(key):
         disc(88, 260, 150, (70, 130, 190))
         pygame.draw.polygon(s, INK, [(88, 44), (100, 72), (100, 104), (76, 104), (76, 72)])
         pygame.draw.polygon(s, (255, 170, 60), [(80, 106), (96, 106), (88, 136)])
-    elif key == "giant":
-        disc(88, 420, 330, (150, 90, 70))
-        disc(88, 426, 330, (123, 74, 57))
-        pygame.draw.polygon(s, INK, [(88, 58), (94, 72), (94, 84), (82, 84), (82, 72)])
-        pygame.draw.polygon(s, (255, 170, 60), [(83, 85), (93, 85), (88, 108)])
-    elif key == "stars":
-        disc(30, 142, 26, (90, 66, 30))
-        disc(30, 142, 20, (255, 205, 110))
-        disc(66, 118, 6, (70, 130, 190))
-        disc(146, 34, 22, (30, 60, 100))
-        disc(146, 34, 16, (150, 200, 255))
-        disc(116, 54, 6, (110, 175, 130))
-        for k in range(5):
-            pygame.draw.line(s, (120, 205, 255), (74 + 8 * k, 110 - 11 * k), (78 + 8 * k, 104.5 - 11 * k), 3)
     elif key == "saucers":
         for x, y, k in ((112, 52, 26), (44, 96, 15)):
             pygame.draw.polygon(s, (120, 230, 150), [(x - k * 0.3, y), (x + k * 0.3, y), (x + k * 0.9, y + 3.2 * k), (x - k * 0.9, y + 3.2 * k)], 2)
             disc(x, y - k * 0.3, k * 0.55, (150, 215, 230))
             pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
         disc(112, 128, 13, (130, 125, 115))
-    elif key == "farm":
+    elif key == "carrier":
+        disc(88, 330, 210, (110, 135, 95))
+        for x in (56, 88, 120):
+            pygame.draw.polygon(s, (120, 230, 150), [(x - 4, 74), (x + 4, 74), (x + 14, 120), (x - 14, 120)], 2)
+        for x in (34, 142):
+            pygame.draw.line(s, (120, 125, 140), (x, 68), (x + (x - 88) // 8, 126), 4)
+        disc(88, 42, 26, (150, 215, 230))
+        pygame.draw.ellipse(s, (165, 170, 185), (8, 40, 160, 38))
+        for x in range(28, 160, 20):
+            disc(x, 60, 4, (255, 240, 140))
+        for x in (62, 88, 112):
+            draw_gray(s, lambda u, v: (x + 11 * u, 114 - 11 * v), 0.4, 1, 0.8)
+    elif key in ("farm", "roswell"):
         disc(88, 330, 210, (110, 135, 95))
         pygame.draw.polygon(s, (120, 230, 150), [(80, 44), (112, 44), (134, 124), (58, 124)], 2)
         disc(96, 32, 15, (150, 215, 230))
@@ -142,18 +139,6 @@ def picture(key):
         disc(88, 88, 38, (70, 130, 190))
         disc(88, 88, 70, ACCENT, 2)
         disc(138, 39, 8, INK)
-    elif key == "pocket":
-        disc(88, 88, 13, (255, 170, 80))
-        for x, y, r, color in ((88, 24, 15, (110, 175, 120)), (146, 60, 19, (100, 140, 200)), (128, 134, 12, (200, 110, 120)),
-                               (66, 148, 17, (170, 130, 90)), (26, 104, 14, (150, 120, 190)), (38, 44, 9, (220, 200, 110))):
-            disc(x, y, r, color)
-    elif key == "ring":
-        ring = pygame.Rect(6, 62, 164, 52)
-        pygame.draw.ellipse(s, (150, 135, 110), ring, 9)
-        disc(88, 88, 40, (205, 175, 125))
-        s.set_clip((0, 88, n, n))
-        pygame.draw.ellipse(s, (180, 160, 130), ring, 9)
-        s.set_clip(None)
     elif key == "hole":
         disc(88, 88, 72, (30, 38, 66), 2)
         disc(88, 88, 56, (44, 54, 92), 2)
@@ -162,11 +147,6 @@ def picture(key):
         disc(88, 88, 52, (60, 74, 120), 2)
         hole(47, 120, 21)
         hole(129, 56, 21)
-    elif key == "fluid":
-        s.fill((10, 34, 58))
-        for r in range(150, 10, -18):
-            disc(60, 112, r, tuple(int(c * (1.9 - r / 160)) for c in (18, 62, 88)), 5)
-        pygame.draw.polygon(s, INK, [(60, 88), (74, 128), (60, 120), (46, 128)])
     elif key == "fort":
         disc(88, 300, 180, (140, 105, 95))
         pygame.draw.rect(s, (150, 160, 175), (68, 104, 40, 18))
@@ -175,11 +155,6 @@ def picture(key):
         pygame.draw.line(s, (120, 150, 195), (146, 134), (160, 108), 7)
         pygame.draw.line(s, (235, 80, 70), (160, 106), (118, 20), 2)
         pygame.draw.polygon(s, INK, [(110, 8), (122, 26), (104, 26)])
-    elif key == "hyperbolic":
-        for tile, dark in zip(hyperbolic.OUTLINES, hyperbolic.DARK):
-            shape = [(88 + 80 * w.real, 88 + 80 * w.imag) for w in tile]
-            pygame.draw.polygon(s, (14, 18, 38) if dark else (52, 72, 140), shape)
-        disc(88, 88, 81, (120, 145, 210), 2)
     return pygame.transform.smoothscale(s, (PICTURE, PICTURE))
 
 
@@ -277,7 +252,8 @@ class LevelMenu:
             if item.key in done:
                 text(surf, "done", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DONE, 20, "midtop")
             if progress:
-                note = "New: " + (career.named(career.STEPS[item.key][0]) or "The droplet, a secret ship name")
+                gains = (career.LEFT_OUT,) if item is missions.MISSIONS[-1] else career.STEPS[item.key][0]
+                note = "New: " + career.named(gains) if gains else ""
             else:
                 note = "Good ships: " + ", ".join(item.ships)
             text(surf, note, (x, rect.bottom - 9), WARN, 16, "bottomleft")

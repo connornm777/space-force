@@ -22,10 +22,12 @@ STEPS = {
     "siege": (("field",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
               "and landing refills it."),
     "mothership": (("tractor", "wheel"), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
+    "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with."),
     "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
                 "their rocks back."),
+    "carrier": (("ion",), "Rail gun slugs and missiles get through its hull best, from outside the reach of its beams. A force field takes the edge off plasma."),
     "whale": (("plasma",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
-    "bug": (("ion",), "Plasma and rail guns hurt it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
+    "bug": ((), "Plasma and rail guns hurt it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
     "flyby": (("separator",), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
     "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
     "kraken": ((), "The end. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),

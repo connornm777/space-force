@@ -25,7 +25,6 @@ RELOAD = 0.6
 class Hook:
     def __init__(self, part, pos, vel):
         self.part, self.pos, self.vel = part, pos, vel
-        self.size = 16.0             # for the drag of a fluid
         self.catch, self.spot = None, None       # an asteroid, or a part of a ship as `spot`
         self.ground = None           # or a planet, with where it sticks as seen from the middle
         self.length = LENGTH
@@ -61,10 +60,6 @@ def update(world, dt):
 
 
 def shoot(world, craft, i):
-    if world.curved:
-        world.events.append("The harpoon does not work in curved space")
-        world.noise("deny", craft.pos)
-        return
     here = craft.world_parts()[i]
     aim = craft.aim - here
     aim = aim / max(math.hypot(*aim), 1e-6)

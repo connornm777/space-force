@@ -101,7 +101,7 @@ class Computer:
         if self.controls.steady and craft.wheels.any():
             body = world.nearest_body(craft.pos)
             tilted = float(craft.rotation()[:, 1] @ (craft.pos - body.pos)) < 0.8 * math.hypot(*(craft.pos - body.pos))
-            if (tilted or not craft.rolling) and world.altitude(craft.pos, body) < WHEELS_DOWN and not body.deadly and not world.curved:
+            if (tilted or not craft.rolling) and world.altitude(craft.pos, body) < WHEELS_DOWN and not body.deadly:
                 self.heading = None
                 return self.point(craft, craft.pos - body.pos, (0, 1))      # a car lands on its wheels, and rolls back onto them
         if not self.controls.steady or craft.landed:
@@ -158,9 +158,6 @@ class Computer:
         axis = np.array(SIDES[side], float)
         most = 0.95 * able[side] / craft.mass
         lift = -world.gravity(craft.pos[None])[0]
-        if world.fluid:                       # hold up against its push as well, but only straight up or down
-            up = lift / max(math.hypot(*lift), 1e-6)
-            lift = lift + up * max(-float(craft.drag @ up), -0.8 * math.hypot(*lift))
         change = wanted - craft.vel
         share = 1.0                           # holding the ship up comes first, the rest goes to the change
         while share > 0.02 and math.hypot(*(lift + change * share)) > most:

@@ -104,8 +104,7 @@ class Craft:
         self.joints = adjacent_joints(parts) if joints is None else joints
         self.pos, self.vel = np.array(pos, float), np.array(vel, float)
         self.angle, self.spin = angle, spin
-        self.drag = np.zeros(2)       # how much a fluid is speeding it up or slowing it down, see fluid.py
-        self.scale = 1.0       # size as drawn compared with real; only changes in hyperbolic space
+        self.scale = 1.0       # size as drawn compared with real; always 1 on the levels there are now
         # pilot input: +1 left, -1 right, 0 stop spinning, None leave the spin alone
         self.turn = None
         self.push = None       # force wanted from the automatic engines, in ship directions; None leaves them off
@@ -537,10 +536,6 @@ class Craft:
             T += wheel * self.wheel_share
             for p, share in zip(self.parts, self.wheel_share):       # they take on the opposite spin, so the total never changes
                 p.wheel -= wheel * share * dt
-        if world.fluid:
-            drag = world.drag_on(self, self.world_parts(), F @ R.T, dt)
-            self.drag = drag.sum(0) / self.mass
-            F = F + drag @ R
         body = world.nearest_body(self.pos)
         self.wind = 0.0
         if body.air and self.anchor is None and not (self.command and self.command.saucer):      # saucers do not care about air either
