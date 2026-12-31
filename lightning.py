@@ -1,4 +1,4 @@
-"""Lightning: what the archangel smites things with. Hold the right mouse button while flying it.
+"""Lightning: what the archangel smites things with. Hold the mouse button while flying it.
 
 A bolt leaps from its burning eye to the mouse, strikes everything around that point, and jumps on to what is near."""
 import math

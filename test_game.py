@@ -40,7 +40,6 @@ import saucers
 import sound
 import tractor
 import voyage
-import dimension
 import droplet
 import ending
 import warp
@@ -1827,9 +1826,11 @@ def test_archangel_is_huge_and_flies_and_wrecks_like_the_droplet(monkeypatch):
     assert w.player.angel and w.player.radius == archangel.RADIUS
     foe = hostiles.spawn(w, "gunboat", w.player.pos + (45.0, 150.0), np.zeros(2))       # only its rim gets there
     w.hurt(w.player, 0, 99)
-    droplet.seek(w, w.player.pos + (0, 400.0))
-    run(w, 2.5)
-    assert w.player and w.kills == 1 and foe not in w.crafts and w.course.resting
+    run(w, 2.5, push=(0.0, w.player.mass * droplet.ANGEL.acceleration))
+    assert w.player and w.kills == 1 and foe not in w.crafts
+    up = w.player.vel[1]
+    run(w, 1)
+    assert w.player.vel[1] > 0.8 * up > 0                              # it drifts on
     w.course, w.player.pos, w.player.vel = None, w.home.pos + (0, w.home.radius + 200.0), np.zeros(2)
     run(w, 15)
     assert w.player.landed and w.altitude(w.player.pos, w.home) == pytest.approx(archangel.RADIUS, abs=1)      # it stands on its rim
@@ -3202,11 +3203,11 @@ def test_lightning_smites_ships_rocks_and_big_beasts(monkeypatch):
     far = Asteroid(w.player.pos - (300.0, 0), (0, 0), 6.0)
     w.asteroids = [rock, far]
     monkeypatch.setattr(f, "pointer", lambda: foe.pos.copy())
-    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(900, 300)))
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 300)))
     f.update(DT)
     f.draw(screen)
-    f.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=3, pos=(900, 300)))
-    assert w.kills == 1 and rock not in w.asteroids and far in w.asteroids and len(w.bolts) >= 2
+    f.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(900, 300)))
+    assert w.course is None and w.kills == 1 and rock not in w.asteroids and far in w.asteroids and len(w.bolts) >= 2
     for _ in range(60):
         f.update(DT)
     assert not w.bolts
@@ -3216,47 +3217,6 @@ def test_lightning_smites_ships_rocks_and_big_beasts(monkeypatch):
     lair.player.pos = arm.joints[-1].pos + (0, 100.0)
     lightning.smite(lair, lair.player, arm.joints[-1].pos)
     assert arm.health == before - lightning.POWER
-
-
-def test_archangel_leaves_this_dimension_and_comes_back(monkeypatch):
-    f, screen = flying("archangel", monkeypatch, (700, 430))
-    w = f.world
-    w.asteroids = []
-    key = lambda: f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t))
-    f.update(DT)
-    key()
-    f.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_t))
-    a, far = w.player, w.home.radius + 250.0
-    foe = hostiles.spawn(w, "gunboat", a.pos + (0.0, 90.0), np.zeros(2))
-    rock = Asteroid(w.home.pos - (0, far), (0, 0), 6.0)
-    w.course = droplet.Course(w.home.pos - (0, far))                   # right through the planet
-    f.draw(screen)
-    lowest = math.inf
-    for n in range(60 * 4):
-        f.update(DT)
-        lowest = min(lowest, math.hypot(*(a.pos - w.home.pos)))
-        if n == 5:
-            f.draw(screen)
-    assert w.player is a and a.away and a in w.crafts and lowest < 0.5 * w.home.radius
-    assert foe in w.crafts and w.kills == 0 and f.beyond == 1
-    f.draw(screen)
-    f.smiting = True
-    f.update(DT)
-    assert not w.bolts                                                 # it cannot touch anything either
-    f.smiting = False
-    a.pos = w.home.pos + (0.0, 20.0)                                   # come back inside the planet
-    key()
-    f.update(DT)
-    assert not a.away and w.altitude(a.pos, w.home) >= archangel.RADIUS - 1
-
-
-def test_every_level_goes_on_while_the_archangel_is_away():
-    for place in (*levels.LEVELS, *missions.MISSIONS):
-        w = levels.make_world(Design("Archangel").flight_parts(), getattr(place, "key", place) if place not in missions.MISSIONS else place)
-        dimension.slip(w)
-        for _ in range(90):
-            dimension.step(w)
-        assert w.player in w.crafts and w.player.away != w.curved
 
 
 def test_lightning_stops_at_the_ground():

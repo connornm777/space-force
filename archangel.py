@@ -1,8 +1,8 @@
 """The archangel: another hidden ship. Name a ship "archangel" in the hangar to fly it.
 
 It looks the way old books describe angels: wheels within wheels, their rims full of eyes, around one burning eye.
-It flies like the droplet and cannot be harmed either (see droplet.py), but it is enormous, and slower to turn and stop.
-It smites things with lightning, see lightning.py, and can slip into another dimension, see dimension.py. It also has a part in how the game ends, see ending.py."""
+Nothing can harm it, like the droplet (see droplet.py), but it is enormous, and it is flown with the keys and drifts
+like any other ship. It smites things with lightning, see lightning.py. It also has a part in how the game ends, see ending.py."""
 import math
 
 import numpy as np
