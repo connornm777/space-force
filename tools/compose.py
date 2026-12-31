@@ -1,4 +1,4 @@
-"""Makes the level music in music/: python tools/compose.py [track ...]
+"""Makes the music of the levels and of the comet in music/: python tools/compose.py [track ...]
 
 The game does not need this, only whoever wants to change the tunes. Every track is written out below as notes, played
 by FluidSynth with the free FluidR3 sound bank plus a few sounds worked out here, and mixed so that its end runs into
@@ -21,7 +21,7 @@ from scipy import fft
 OUT = Path(__file__).resolve().parent.parent / "music"
 BANK = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 RATE = 44100
-LOUDNESS = -19.0                   # LUFS. The boss music is at -16
+LOUDNESS, BOSS = -19.0, -15.6      # LUFS, for the levels and for the bosses
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 KICK, STICK, SNARE, HAT, OPEN, TOM, LOWTOM, RIDE, TAMB, SHAKER = 36, 37, 38, 42, 46, 45, 41, 51, 54, 70
 
@@ -72,10 +72,11 @@ def room(seconds, dark, seed):
 
 
 class Track:
-    def __init__(self, name, bpm, bars, swing=0.0, echo=3.0, dark=4500, seed=1):
+    def __init__(self, name, bpm, bars, swing=0.0, echo=3.0, dark=4500, seed=1, loud=LOUDNESS):
         self.name, self.beats = name, bars * 4
         self.n = fft.next_fast_len(round(self.beats * 60 / bpm * RATE), True)      # a hair longer, and much faster to work with
         self.beat = self.n / RATE / self.beats
+        self.loud = loud
         self.swing, self.room = swing, (echo, dark)
         self.rng = np.random.default_rng(seed)
         self.voices, self.waves = {}, []
@@ -254,7 +255,7 @@ class Track:
         tail[:, :space.shape[1]] = space
         wet = fft.irfft(fft.rfft(send) * fft.rfft(tail), self.n)
         mix = shape(dry + repeats + wet, lambda f: band(28, 17000)(f))
-        mix *= 10 ** ((LOUDNESS - loudness(mix)) / 20)
+        mix *= 10 ** ((self.loud - loudness(mix)) / 20)
         mix = np.tanh(mix * 1.1) / 1.1                          # rounds off the odd peak
         path = OUT / f"{self.name}.ogg"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-c:a", "libvorbis",
@@ -550,7 +551,97 @@ def holes():
     return t
 
 
-TRACKS = {"home": home, "rust": rust, "roswell": roswell, "hive": hive, "holes": holes}
+def comet():
+    """The boss of level 1. Home's key turned to D minor and half as fast again: racing strings, brass and war drums. In the middle
+    Home's own tune comes through, which is what there is to lose."""
+    t = Track("15-boss-comet", 126, 72, echo=2.6, dark=4200, seed=6, loud=BOSS)
+    t.voice("racing", 45, -25, 0.3, 0.25, 0.1, high=7000)
+    t.voice("chug", 48, -25, -0.3, 0.2, high=5000)
+    t.voice("bass", 38, -22, 0, 0.05, high=1400)
+    t.voice("brass", 61, -21, -0.1, 0.35, swell=10, high=5000)
+    t.voice("horns", 60, -22.5, 0.2, 0.45, swell=10, high=3500)
+    t.voice("low brass", 57, -25, -0.2, 0.35, high=2500)
+    t.voice("strings", 48, -24, 0.15, 0.45, swell=15, high=7000)
+    t.voice("choir", 52, -26, 0, 0.55, high=4500)
+    t.voice("flute", 73, -23, 0.1, 0.5, 0.2, swell=50, high=7000)
+    t.voice("bells", 14, -31, 0.35, 0.6, 0.2, high=6000)
+    t.voice("timpani", 47, -24, 0.1, 0.3, high=3000)
+    t.voice("taiko", 116, -23, -0.1, 0.3, high=2500)
+    t.voice("kit", 16, -23.5, 0, 0.18, drums=True, high=9000)
+    A = [("D2", "D4 F4 A4"), ("Bb1", "D4 F4 Bb4"), ("F2", "C4 F4 A4"), ("C2", "C4 E4 G4"),
+         ("D2", "D4 F4 A4"), ("Bb1", "D4 F4 Bb4"), ("G1", "D4 G4 Bb4"), ("A1", "C#4 E4 A4")]
+    B = [("Bb1", "D4 F4 Bb4"), ("C2", "E4 G4 C5"), ("D2", "F4 A4 D5"), ("F2", "F4 A4 C5"),
+         ("G1", "D4 G4 Bb4"), ("Bb1", "D4 F4 Bb4"), ("A1", "D4 E4 A4"), ("A1", "C#4 E4 A4")]
+    calm = [("D2", "D4 F#4 A4"), ("D2", "E4 G#4 B4"), ("G1", "D4 G4 B4"), ("D2", "D4 F#4 A4"),
+            ("Bb1", "D4 F4 Bb4"), ("Bb1", "D4 F4 Bb4"), ("A1", "D4 E4 A4"), ("A1", "C#4 E4 A4")]
+    still = [("D2", "D4 F4 A4")] * 4 + [("Bb1", "D4 F4 Bb4")] * 2 + [("A1", "D4 E4 A4"), ("A1", "C#4 E4 A4")]
+    #        sighting it, engines on, tune, tune again, reaching out, what there is to lose, gathering, tune with choir, last push
+    plan = [still, A, A, A, B, calm, still, A, B]
+    pads = []
+    for part, row in enumerate(plan):
+        bars = range(part * 8, part * 8 + 8)
+        for i, (low, keys) in enumerate(row):
+            bar, root, notes = bars[i], pitch(low), keys.split()
+            pads.append((bar * 4, 4, keys))
+            if part == 5:
+                t.note("bass", bar * 4, root + 12, 3.6, 60)
+            else:
+                for k in range(8):                                                              # a gallop underneath
+                    if part or i >= 4:
+                        t.note("bass", bar * 4 + k / 2, root + (12 if k in (3, 6) else 0), 0.4, 88 if k in (0, 3, 6) else 66)
+                for k in range(16):
+                    t.note("racing", bar * 4 + k / 4, pitch(notes[(0, 1, 2, 1)[k % 4]]) + (12 if k % 8 > 3 else 0), 0.3, 84 if k in (0, 3, 6, 8, 11, 14) else 54)
+                for k in (0, 0.75, 1.5, 2, 2.75, 3.5) if part else ():
+                    for key in notes[:2]:
+                        t.note("chug", bar * 4 + k - 0.12, pitch(key) - 12, 0.45, 78)       # early, as bows are slow to speak
+            if part in (3, 4, 7, 8):
+                for key in (root, root + 12):
+                    t.note("low brass", bar * 4, key + (12 if root < 33 else 0), 3.5, 76)
+            if part in (4, 7, 8):
+                for key in notes:
+                    t.note("choir", bar * 4, pitch(key) + (12 if part > 4 else 0), 3.8, 80)
+        if part in (1, 2, 3, 4, 7, 8):
+            t.beatbox("kit", bars, {KICK: "x     o x     o ", SNARE: "    x       x  .", HAT: "o . o . o . o . "})
+            t.beatbox("kit", bars[-1:], {LOWTOM: "        x x x x ", TOM: "         o o o o"})
+            for bar in bars:
+                for at, force in ((0, 92), (1.5, 70), (2.5, 78), (3.5, 60)):
+                    t.note("taiko", bar * 4 + at, 45, 0.5, force)
+            t.note("kit", part * 32, 49, 2, 84)                                                 # a crash to begin with
+        for i in range(8) if part in (0, 6) else ():                                            # drums that come closer
+            for k in range(4 if i < 4 else 8):
+                t.note("timpani", bars[i] * 4 + k * (1 if i < 4 else 0.5), "D2" if i < 6 else "A2", 0.6, 46 + 5 * i + (12 if k % 4 == 0 else 0))
+        if part == 6:
+            for k in range(32):
+                t.note("kit", bars[6] * 4 + k / 4, SNARE, 0.2, 34 + 1.7 * k)
+    for part in (5,):
+        for bar in range(part * 8, part * 8 + 8):                                               # only a heartbeat is left
+            t.note("taiko", bar * 4, 40, 0.8, 66)
+            t.note("taiko", bar * 4 + 0.5, 38, 0.8, 48)
+    t.pad(pads, -28, bright=5, attack=0.5, wet=0.4, high=3500)
+    t.falling(36, -32, wet=0.4, high=5000)
+    t.wind(-37, 900, 5000, wet=0.3)
+    tune = ("D4:1 A4:1 E5:2 | F5:1.5 E5:.5 D5:2 | C5:1 A4:1 F5:2 | E5:3 r:1 | D4:1 A4:1 F5:2 | G5:1 F5:1 D5:2 | "
+            "Bb4:1 D5:1 G5:1.5 F5:.5 | E5:2 C#5:2")
+    reach = "D5:2 F5:2 | E5:2 G5:2 | F5:2 A5:2 | C6:3 A5:1 | Bb5:2 G5:2 | F5:2 D5:2 | E5:3 D5:1 | C#5:3 r:1"
+    t.line("horns", 8, "D4:1 A4:1 E5:2 | r:4 | r:4 | r:2 C4:1 E4:1 | D4:1 A4:1 F5:2 | r:4 | r:4 | A3:1 E4:1 A4:2", 84)
+    for part in (2, 3, 7):
+        t.line("brass", part * 8, tune, 96)
+        t.line("horns", part * 8, tune, 84, up=-12)
+    t.line("strings", 24, "A5:4 | Bb5:4 | A5:2 C6:2 | G5:4 | F5:2 A5:2 | Bb5:4 | D6:2 Bb5:2 | A5:3 r:1", 78)
+    t.line("strings", 56, "A5:4 | D5:2 F5:2 | A5:4 | G5:2 C6:2 | A5:2 D6:2 | D6:4 | Bb5:2 G5:2 | A5:3 r:1", 80)
+    for part in (4, 8):
+        t.line("horns", part * 8, reach, 90, up=-12)
+        t.line("strings", part * 8, reach, 84)
+    t.line("brass", 64, "F4:4 | G4:4 | A4:4 | A4:4 | G4:4 | F4:4 | E4:4 | E4:3 r:1", 84)
+    t.line("flute", 40, "D4:1 A4:1 E5:2 | E5:1 D5:1 B4:2 | B4:1 D5:1 F#5:2 | E5:1 D5:1 A4:2 | D5:2 F5:2 | r:4 | r:4 | r:4", 82)      # Home's tune, and then the comet's shadow
+    t.line("horns", 44, "r:4 | Bb3:2 D4:2 | E4:4 | C#4:4", 70)
+    for bar in (0, 2, 4, 6, 48, 50, 52, 54):                                                    # the alarm
+        for at, key in ((0, "D5"), (0.75, "A5")):
+            t.note("bells", bar * 4 + at, key, 2, 74)
+    return t
+
+
+TRACKS = {"comet": comet, "home": home, "rust": rust, "roswell": roswell, "hive": hive, "holes": holes}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or TRACKS:

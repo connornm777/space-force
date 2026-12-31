@@ -3662,9 +3662,14 @@ def test_levels_one_and_two_share_a_solar_system_and_the_others_have_a_star():
 
 def test_each_boss_has_its_theme_only_while_the_fight_lasts():
     for key, name, calm in (("mothership", "mothership", "rust"), ("carrier", "saucers", "roswell"), ("queen", "queen", "hive"), ("kraken", "dark", "holes"),
-                            ("rust", "rust", "rust"), ("flyby", "holes", "holes"), ("comet", "home", "home")):
+                            ("rust", "rust", "rust"), ("flyby", "holes", "holes"), ("comet", "comet", "home")):
         w = lair() if key == "kraken" else mission(key, "corsair")
         assert music.theme(w) == name
+        if key == "comet":
+            w.peril.struck = True
+            assert music.theme(w) == calm
+            w.peril.struck, w.mission.stage = False, 1             # turned away
+            assert music.theme(w) == calm
         if key == "kraken":
             w.kraken.phase = "man"
             assert music.theme(w) is None                          # the end is quiet
