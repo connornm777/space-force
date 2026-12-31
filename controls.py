@@ -23,6 +23,7 @@ class Controls:
     def __init__(self):
         self.keys = {name: key for name, (_, key) in ACTIONS.items()}
         self.steady = True               # auto-balance; stays as the pilot left it, from one flight to the next
+        self.ship_up = False             # whether the view turns with the ship, so that forward is always up
         known, layout = {}, "1"
         try:
             for line in (parts.SAVE_DIR / FILE).read_text().splitlines():
@@ -31,6 +32,8 @@ class Controls:
                     known[name] = key
                 elif name == "auto-balance":
                     self.steady = key == "on"
+                elif name == "view turns":
+                    self.ship_up = key == "on"
                 elif name == "layout":
                     layout = key
         except OSError:
@@ -59,4 +62,5 @@ class Controls:
     def save(self):
         parts.SAVE_DIR.mkdir(exist_ok=True)
         (parts.SAVE_DIR / FILE).write_text("".join(f"{name} = {key}\n" for name, key in
-                                                      [*self.keys.items(), ("auto-balance", "on" if self.steady else "off"), ("layout", LAYOUT)]))
+                                                      [*self.keys.items(), ("auto-balance", "on" if self.steady else "off"),
+                                                       ("view turns", "on" if self.ship_up else "off"), ("layout", LAYOUT)]))

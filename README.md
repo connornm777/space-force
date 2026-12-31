@@ -96,6 +96,7 @@ keys only choose which ones: parts that share a key form a group, pressing the k
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
 The mouse wheel zooms, out to about 1,000 from your ship.  
+The compass at the bottom right shows which way each push key moves the ship. The button under it turns the view with the ship, so that forward is always up; the compass then shows north, south, east and west. The map keeps north up.  
 `Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
