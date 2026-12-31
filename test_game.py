@@ -30,6 +30,7 @@ import missions
 import parts
 import radar
 import rail
+import ui
 import saucers
 import sound
 import tractor
@@ -632,46 +633,6 @@ def test_weapon_keys_select_and_the_mouse_fires(monkeypatch):
     send(pygame.MOUSEWHEEL, x=0, y=1)
     f.update(DT)
     assert f.shown_zoom > before and f.chosen_weapons() == "3"       # the wheel zooms and leaves the weapons alone
-
-
-def test_clicking_the_radar_fires_at_that_place(monkeypatch):
-    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
-    monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    pygame.init()
-    pygame.display.set_mode((1400, 860))
-    silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
-    f = Flight(lambda: Design.load("corsair").flight_parts(), "orbit", None, silent)
-    w = f.world
-    w.populate, w.asteroids, w.hostile_wait = (lambda: None), [], math.inf
-    foe = Craft([Part("command", 0, 0), Part("tank", 0, -1)], w.player.pos + (300.0, 200.0), 0, w.player.vel.copy())
-    w.crafts.append(foe)
-    (cx, cy), size, scale = f.dial()
-    spot = [int(cx + 300 * scale), int(cy - 200 * scale)]
-    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: tuple(spot))
-    button = lambda kind: f.handle(pygame.event.Event(kind, button=1, pos=tuple(spot)))
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
-    f.update(DT)
-    button(pygame.MOUSEBUTTONDOWN)
-    f.update(DT)
-    start, end = w.beams[0][0][0], w.beams[0][0][-1]
-    way = (end - start) / np.hypot(*(end - start))
-    assert way @ (np.array([300, 200]) / math.hypot(300, 200)) > 0.999
-    button(pygame.MOUSEBUTTONUP)
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_3))       # and missiles lock on there
-    button(pygame.MOUSEBUTTONDOWN)
-    for _ in range(40):
-        f.update(DT)
-    assert w.targeting.locked and w.targeting.track.thing is foe
-    button(pygame.MOUSEBUTTONUP)
-    f.update(DT)
-    assert len(w.missiles) == 1
-
-
-
-
-
-
-
 
 
 # ---------------------------------------------------------------- radar tracks
@@ -1399,6 +1360,39 @@ def test_radar_follows_everything_and_warns_of_rocks_that_will_hit():
     assert tracks[id(coming)].impact is None
 
 
+def test_radar_is_only_a_warning_screen(monkeypatch):
+    """It draws what will hit, and clicks on it go to the main view behind it."""
+    f, screen = flying("corsair", monkeypatch, (0, 0))
+    w = f.world
+    w.asteroids = []
+    (cx, cy), size, scale = f.dial()
+    assert size < 0.12 * 860
+    def shown():
+        f.update(DT)
+        f.draw(screen)
+        return pygame.surfarray.array3d(screen)[int(cx - size):int(cx + size), int(cy - size):int(cy + size)].astype(int)
+    def coloured(picture, color):
+        return int((np.abs(picture - color).sum(-1) < 40).sum())
+    shown()
+    calm = shown()
+    w.asteroids = [Asteroid(w.player.pos + (0, 200.0), w.player.vel + (20.0, 0), 8)]             # going to pass
+    w.radar.check = 0
+    assert coloured(shown(), ui.WARN) <= coloured(calm, ui.WARN) + 3
+    w.asteroids[0].vel = w.player.vel - (0, 50.0)
+    w.radar.check = 0
+    assert coloured(shown(), ui.WARN) > coloured(calm, ui.WARN) + 20
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(cx), int(cy)))
+    assert np.allclose(f.pointer() - w.player.pos, (cx - 700, 430 - cy) / np.float64(f.shown_zoom), atol=0.1)
+
+
+def test_radar_warns_of_slugs():
+    w = armed()
+    w.slugs = [rail.Slug(w.player.pos + (400.0, 0), np.array([-200.0, 0])), rail.Slug(w.player.pos + (400.0, 0), np.array([200.0, 0]))]
+    w.step()
+    (slug, seconds, way), = w.radar.slugs
+    assert slug is w.slugs[0] and 1 < seconds < 2.1 and way
+
+
 def test_radar_shows_enemies_at_once(monkeypatch):
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
     w = armed()
@@ -1808,10 +1802,6 @@ def test_clicking_flies_the_droplet_and_keys_take_over(monkeypatch):
     f.update(DT)
     assert f.world.course is None
     f.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_w))
-    (cx, cy), _, scale = f.dial()
-    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (int(cx) + 50, int(cy)))
-    click(pygame.MOUSEBUTTONDOWN)
-    assert math.hypot(*(f.world.course.pos - f.world.player.pos)) == pytest.approx(50 / scale, rel=0.05)      # also on the radar
 
 
 def test_droplet_is_found_by_name(monkeypatch):
@@ -2070,7 +2060,7 @@ def test_shock_absorber_spares_the_ship_from_a_rock_but_not_from_the_push():
     assert soft < 0.5 * hard and same == pytest.approx(push, rel=0.3) and whole == 3
 
 
-def test_wheel_zooms_the_main_view_as_far_as_the_radar_sees(monkeypatch):
+def test_wheel_zooms_the_main_view_as_far_as_radar_follows(monkeypatch):
     f, screen = flying("corsair", monkeypatch, (900, 300))
     def wheel(y):
         for _ in range(60):

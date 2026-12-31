@@ -237,7 +237,7 @@ MISSIONS = [
             [Goal(lambda w: "Lift off and climb 200 above Home",
                   lambda w: distance(w, w.home) > w.home.radius + 200),
              land("Pebble", "Land on Pebble")], ships=["two-stage", "heavy-lifter"]),
-    Mission("ambush", "Ambush", "Hostile ships know you are here. Find them with radar and destroy all three.", "orbit",
+    Mission("ambush", "Ambush", "Hostile ships know you are here. Zoom out to find them and destroy all three.", "orbit",
             [Goal(lambda w: f"Destroy hostile ships: {min(w.kills, 3)} of 3", lambda w: w.kills >= 3)],
             orbit("Home", 1450), send_ambush, ships=["corsair"]),
     Mission("hole", "Event horizon", "Dive close to a black hole and come back out. It grows with everything "

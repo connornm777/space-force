@@ -83,7 +83,7 @@ that; *Automatic* gives it a number again.
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
 
-The mouse wheel zooms, out to as far as the radar sees.  
+The mouse wheel zooms, out to about 1,000 from your ship.  
 `Tab` map (drag to look around, wheel to zoom),
 `F5` restart, `Esc` hangar, `F1` help, `F2` mute, `F3`/`F4` volume.
 Land gently on a planet or moon to refuel, recharge, restock and repair.
@@ -98,13 +98,12 @@ a shot softens it, and flying into one makes it worse.
 **Plasma.** Hold the click to fire a bolt every 1.2 seconds, for 15 battery charge each. Bolts fly half as fast as bullets, so lead your target. Nothing but the ground
 stops one: it burns every part, asteroid and missile it touches once, and cools a little with each part.
 
-**Radar.** The dial at bottom right is always on and sees far more than the main view. It draws
-rocks, planets, black holes and wreckage as white outlines and enemy ships as red flying saucers. Rocks that will hit you if you
-both keep going as you are turn yellow, and in the main view they show the seconds left. The dashed blue line is your own path.
-Click on the radar to fire the chosen weapons at that spot, also at things you cannot see in the main view.
-Point near something, there or in the main view, and guns aim where the shot will meet it. A yellow cross shows that place.
+**Radar.** The small dial at bottom right is a warning system, and nothing on it can be clicked. It shows your own path as a dashed blue
+line, the planets it leads past, and only those things that will hit you if you both keep going as you are, each with the way it comes in
+and the seconds left. A planet in your path turns red. To see everything else, zoom out in the main view with the mouse wheel.
+Point near something there and guns aim where the shot will meet it. A yellow cross shows that place.
 
-**Missiles.** With missiles selected, hold the mouse button on a target, in the main view or on the radar. When the brackets turn red it is locked: let go to launch. Letting go
+**Missiles.** With missiles selected, hold the mouse button on a target. When the brackets turn red it is locked: let go to launch. Letting go
 without a lock launches nothing. If the target leaves radar range, the missile heads for
 where the target should be and has to spot it from close by. Missiles start slowly and
 turn wide, so a ship that keeps swerving can dodge them, and one gun shot or a moment of laser blows them up. Hostile ships shoot at
@@ -115,10 +114,10 @@ longer you hold, the faster the slug. A pale line shows the path it would take. 
 and speed, and whatever it meets has to take up its momentum. At full speed it smashes through several parts in a row, and
 the shock snaps welds all over a ship. Your own ship gets the same push backwards, so mount the gun near the middle line.
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
-hits something, which may be you. The radar shows them as pale blue dots.
+hits something, which may be you. The radar warns of any that will.
 
 **Warp drive (beta).** `T` starts it. It warms up for 2.5 seconds while you still fly as usual, then wraps the ship in a bubble for 12 seconds.
-Click a place, in the main view or on the radar, also while it warms up, and the ship races there at up to 700. Close places are approached
+Click a place, also while it warms up, and the ship races there at up to 700. Close places are approached
 more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 20 times faster.
 Clicking a planet on the map takes you to a place beside it, but nothing steers you around what lies between. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
 place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click

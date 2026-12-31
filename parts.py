@@ -137,7 +137,7 @@ PART_TYPES = {
                       (200, 170, 70), 0.6, strength=2.5, crush=2000, cushion=1500.0),
     "gun": PartType("Gun", "Its key selects it, then click to fire at the mouse. Fast, with a small kick from every shot.",
                     (170, 110, 150), 0.9, ammo=150, key="1"),
-    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target, on the radar too, until it "
+    "missile": PartType("Missile launcher", "Its key selects it. Hold the click on a target until it "
                         "locks, then let go to launch one. Holds 2.",
                         (165, 160, 110), 1.0, missiles=2, key="3"),
     "rack": PartType("Missile store", "Holds 10 more missiles for the launchers on this ship. Land to restock.",
