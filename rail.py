@@ -26,6 +26,7 @@ CHIP_PER_ENERGY = 7.5 / 220
 
 class Slug:
     mass, size, hostile = SLUG_MASS, SLUG_SIZE, False
+    windage = 0.00012
 
     def __init__(self, pos, vel, shooter=None):
         self.pos, self.vel, self.radius = pos, vel, SLUG_SIZE
@@ -152,7 +153,7 @@ def through_rock(world, slug, rock, near):
     lost = 0.5 * slug.mass * float(rel @ rel - after @ after)
     slug.vel = slug.vel - (rel - after) * scale
     rock.vel = rock.vel + (rel - after) * slug.mass / rock.mass * scale
-    pulverise(world, rock, lost * CHIP_PER_ENERGY, rel)
+    pulverise(world, rock, lost * CHIP_PER_ENERGY * rock.porous, rel)
 
 
 def pulverise(world, rock, amount, push):

@@ -6,11 +6,14 @@ from dataclasses import dataclass
 import numpy as np
 
 import missions
+from arena import Arena
+from comet import Approach
 from craft import WHEEL, cross, perp
 from fluid import Fluid
 from fort import Fort
 from herd import Herd
 from hyperbolic import Hyperbolic
+from kraken import Lair
 from twins import Twins
 from whale import Whale
 from world import ASTEROID_RANGE, Asteroid, Body, World
@@ -99,7 +102,7 @@ class Invasion(World):
 
     def arrange(self, craft, start):
         self.home = None
-        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400))
+        planet = Body("Roswell", np.zeros(2), 420, 5, math.inf, (110, 135, 95), belt=(700, 2400), air=0.4)
         self.bodies = [planet]
         self.hostile_wait = 5.0
         self.sent = 0
@@ -181,6 +184,7 @@ LEVELS = [
     Level("pocket", "Pocket planets", "Eight tiny planets around a small star. Hop from one to the next.", Pocket, gravity=4.0, grounded=True),
     Level("giant", "Colossus", "A huge, heavy planet with three times Home's gravity. Orbit takes seven times the speed.", Giant,
           gravity=18.0, grounded=True),
+    Level("arena", "Round and round", "A small round space without a way out. What leaves on one side comes back on the other.", Arena, gravity=4.0),
     Level("ring", "The ring", "Start in the middle of a planet's crowded ring. Bring guns, or steer well.", Ring),
     Level("hole", "Black hole", "It grows with every rock that falls in, and slows your clock when you get close."),
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
@@ -189,6 +193,8 @@ LEVELS = [
     Level("saucers", "Saucer invasion", "Flying saucers with tractor beams. They throw rocks, pull you in, and steal cows.", Invasion),
     Level("farm", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Farm, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
+    Level("kraken", "The hungry dark", "Something lives in this black hole, and its arms are longer than you think.", Lair),
+    Level("comet", "The comet", "Deep space, next to a comet that is falling towards Home.", Approach, free=False),
     Level("fort", "Anvil", "A planet with an enemy base, guarded by rail guns.", Stronghold, free=False),
 ]
 

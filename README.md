@@ -150,9 +150,25 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are twelve, from landing on
+**Missions.** They are in the level menu. There are sixteen, from landing on
 Pebble to destroying the mothership, in any order. The goal is at top right, and an
 arrow points to it. Finished missions are kept in `saves/`.
+
+**Atmosphere.** Home and, more thinly, Roswell have air up to 150 above the ground, thickest at the bottom. It slows ships, shots, rocks
+and wreckage. Parts behind other parts are sheltered, so a narrow ship flies better. Nothing falls faster than about 45 near the ground for long.
+Small rocks that come in fast burn up. The dashed path takes the air into account.
+
+**Round and round.** A small round space that wraps around: whatever leaves on one side comes back in on the opposite side,
+and just beyond the edge you can see what is waiting there. The mission is to clear every asteroid. The hub in the middle refills ammo.
+In free flight a bigger wave follows each time.
+
+**Deep impact.** A comet will hit Home in four minutes. The orange line shows where it is heading, and turns green once
+it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
+air, but each big piece is a new danger.
+
+**The hungry dark.** Something lives in this black hole. Its six arms go up to 520 from the hole for rocks and ships, hold on and pull
+them in, and now and then one lunges further. An arm that is hurt comes after you, and one that holds you lets go when it is hurt
+enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
 
 **Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the
 mission *Heavy world*. Orbit takes a speed of about 420 instead of 60. The hangar shows whether a
@@ -218,6 +234,9 @@ impossible to find again, and flying round a loop leaves you facing another way.
 | `world.py` | The solar system, planets, black holes, gravity, asteroids, collisions, staging |
 | `levels.py`, `menu.py` | The list of levels, the ring, pocket and giant planet levels, and the level menu |
 | `warp.py` | The warp drive |
+| `air.py` | Atmospheres: drag and shooting stars |
+| `arena.py`, `comet.py` | The round level that wraps around, and the comet |
+| `kraken.py` | What lives in the black hole |
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |
 | `hyperbolic.py` | The level in hyperbolic space |

@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+import air
 import droplet
 from parts import EXHAUST_SPEED, ION_POWER
 
@@ -517,6 +518,9 @@ class Craft:
         """How hard part i can be hit in this direction (world) before it is crushed."""
         return self.crush[i] + sum(p.type.cushion for p in self.cushioned_by(i, way @ self.rotation()))
 
+    wind = 0.0                 # how hard the air rushes past
+    exposed = None             # share of it that each part gets
+
     def step(self, world, dt):
         """Advance by dt. Returns (indices of crushed parts, indices of broken welds)."""
         if self.droplet:
@@ -536,10 +540,17 @@ class Craft:
             drag = world.drag_on(self, self.world_parts(), F @ R.T, dt)
             self.drag = drag.sum(0) / self.mass
             F = F + drag @ R
+        body = world.nearest_body(self.pos)
+        self.wind = 0.0
+        if body.air and self.anchor is None and not (self.command and self.command.saucer):      # saucers do not care about air either
+            thick = air.density(body, math.hypot(*(self.pos - body.pos)) - body.radius)
+            if self.rolling:                       # near the ground the air hardly moves past a car
+                thick *= 0.25
+            if thick:
+                F = F + air.drag(self, self.world_parts(), thick) @ R
         F = F + self.mass_i[:, None] * gravity @ R / self.scale
         contact, ground = self.impact @ R, None        # what other things do to each part
         self.landed = self.rolling = False
-        body = world.nearest_body(self.pos)
         if self.anchor is None and not body.deadly and np.hypot(*(self.pos - body.pos)) < body.radius + self.radius:
             ground, twist = self.ground_forces(body, R)
             ground = ground @ R
