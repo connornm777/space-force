@@ -40,6 +40,8 @@ class Gray(Asteroid):
         self.gun = 0.0                              # the way its gun points
         self.settle()
 
+    STOOP = 0.05           # how far down it can shoot, as a slope
+
     def settle(self):
         self.up = np.array([math.cos(self.angle_on), math.sin(self.angle_on)])
         self.pos = self.planet.pos + (self.planet.radius + 0.9) * self.up
@@ -61,15 +63,18 @@ class Gray(Asteroid):
         way = target.pos - hand
         far = max(math.hypot(*way), 1e-6)
         self.gun = math.atan2(way[1], way[0])
-        if self.wait <= 0 and far < self.SIGHT and way @ self.up > -0.05 * far:
+        if self.wait <= 0 and far < self.SIGHT and way @ self.up > -self.STOOP * far:
             self.wait = random.uniform(2.2, 3.8)
-            aim = way + target.vel * far / self.BOLT
-            turn = math.atan2(aim[1], aim[0]) + random.gauss(0, 0.06)
-            bolt = weapons.Plasma(hand, self.BOLT * np.array([math.cos(turn), math.sin(turn)]), True)
-            bolt.heat, bolt.life, bolt.size = self.HEAT, self.LIFE, 0.5
-            bolt.touched.update(world.boss.crew)
-            world.bullets.append(bolt)
-            world.noise("plasma", hand, 0.5)
+            self.shoot(world, hand, way + target.vel * far / self.BOLT, far)
+
+    def shoot(self, world, hand, way, far):
+        """Fire in this direction, at something this far away."""
+        turn = math.atan2(way[1], way[0]) + random.gauss(0, 0.06)
+        bolt = weapons.Plasma(hand, self.BOLT * np.array([math.cos(turn), math.sin(turn)]), True)
+        bolt.heat, bolt.life, bolt.size = self.HEAT, self.LIFE, 0.5
+        bolt.touched.update(self.whale.crew)
+        world.bullets.append(bolt)
+        world.noise("plasma", hand, 0.5)
 
 
 class Carrier(Mothership):

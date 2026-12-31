@@ -22,10 +22,13 @@ STEPS = {
     "siege": (("field",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
               "and landing refills it."),
     "mothership": (("tractor", "wheel"), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
+    "shotgun": ((), "You leave your ship at the hangar for this one. Build your car for the next mission afterwards, at the hangar on Roswell."),
     "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with."),
     "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
                 "their rocks back."),
     "carrier": (("ion",), "Rail gun slugs and missiles get through its hull best, from outside the reach of its beams. A force field takes the edge off plasma."),
+    "gold": ((), "Tractor beams hold a rock beside the ship while you fly, and two are better than one. A harpoon can tow it too. Gold is heavy, so bring "
+             "strong engines."),
     "spiders": (("plasma",), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),
     "whale": ((), "Bring a harpoon to hook it, strong side thrusters to get out of its way, and a laser or gun with a free view for the spiders."),
     "queen": ((), "Shock absorbers and side thrusters help you land next to her. A force field turns eggs away. Plasma burns right through her."),

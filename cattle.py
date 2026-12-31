@@ -44,6 +44,26 @@ def draw_person(surf, at, legs, way, shirt, panic, patch=False):
         pygame.draw.circle(surf, (120, 40, 40), p(0.09, 0.78), max(1, 0.04 * scale))
 
 
+def draw_farmer(surf, at, legs, way, gun, kick):
+    """In dungarees and a straw hat. `gun` is the way the shotgun points, seen from the feet, and `kick` jerks it back after a shot."""
+    scale = max(1.0, math.dist(at(0, 0), at(1, 0)))
+    line, straw = max(1, int(0.2 * scale)), (226, 190, 110)
+    p = lambda x, y: at(x * way, y)
+    for k in (-1, 1):
+        pygame.draw.line(surf, (52, 74, 130), p(0, 0), p(0.36 * math.sin(legs) * k, -0.85), line)
+    pygame.draw.line(surf, (200, 66, 58), at(0, 0), at(0, 0.62), max(2, int(0.42 * scale)))
+    pygame.draw.line(surf, (52, 74, 130), at(0, -0.05), at(0, 0.36), max(2, int(0.42 * scale)))
+    c, s = math.cos(gun), math.sin(gun)
+    along = lambda d, h=0.0: at((d - kick) * c - h * s, 0.38 + (d - kick) * s + h * c)
+    pygame.draw.line(surf, (110, 70, 40), along(-0.25, -0.06), along(0.35), max(2, int(0.17 * scale)))
+    pygame.draw.line(surf, (150, 156, 168), along(0.3, 0.03), along(1.45, 0.03), max(2, int(0.12 * scale)))
+    pygame.draw.line(surf, SKIN, at(0, 0.5), along(0.55), line)
+    pygame.draw.circle(surf, SKIN, p(0.04, 0.9), max(1, 0.24 * scale))
+    pygame.draw.circle(surf, (20, 16, 14), p(0.16, 0.92), max(1, 0.045 * scale))
+    pygame.draw.polygon(surf, straw, [p(-0.55, 1.02), p(0.62, 1.02), p(0.5, 1.12), p(0.24, 1.12), p(0.2, 1.36), p(-0.18, 1.36), p(-0.22, 1.12), p(-0.45, 1.12)])
+    pygame.draw.line(surf, (150, 60, 50), p(-0.21, 1.14), p(0.23, 1.14), max(1, int(0.07 * scale)))
+
+
 def draw_gray(surf, at, legs, way, gun):
     """Small, thin, with a large head. `gun` is the way its gun points, seen from its own feet."""
     scale = max(1.0, math.dist(at(0, 0), at(1, 0)))

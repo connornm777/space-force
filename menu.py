@@ -6,7 +6,7 @@ import pygame
 import career
 import levels
 import missions
-from cattle import draw_cow, draw_gray
+from cattle import draw_cow, draw_farmer, draw_gray
 from ui import ACCENT, DIM, INK, LINE, PANEL, WARN, Buttons, text, wrapped
 
 CARD, GAP, EDGE, PICTURE = (320, 142), 14, 24, 88
@@ -14,7 +14,7 @@ TOP, BOTTOM = 66, 70                  # height of the bars above and below the c
 DONE = (110, 225, 140)
 # Missions that show something else than the place they start from.
 PICTURES = {"rocks": "orbit", "lap": "lap", "trip": "trip", "comet": "comet", "rust": "rust", "mothership": "mothership",
-            "saucers": "saucers", "farm": "farm", "carrier": "carrier", "whale": "whale", "spiders": "spiders", "queen": "queen"}
+            "saucers": "saucers", "farm": "farm", "shotgun": "shotgun", "gold": "gold", "carrier": "carrier", "whale": "whale", "spiders": "spiders", "queen": "queen"}
 
 
 def picture(key):
@@ -64,6 +64,24 @@ def picture(key):
         pygame.draw.polygon(s, (165, 60, 50), [(16, 132), (16, 104), (31, 90), (46, 104), (46, 132)])
         for x, y in ((96, 92), (134, 120)):
             draw_cow(s, lambda u, v: (x + 13 * u, y - 13 * v), 0.0)
+    elif key == "shotgun":
+        disc(88, 330, 210, (70, 130, 190))
+        pygame.draw.polygon(s, (30, 90, 58), [(124, 0), (148, 0), (166, 128), (106, 128)])
+        for x, size in ((136, 26),):
+            draw_gray(s, lambda u, v: (x + size * u, 100 - size * v), 0.5, -1, math.pi)
+        draw_farmer(s, lambda u, v: (44 + 38 * u, 92 - 38 * v), 0.6, 1, 0.05, 0.0)
+        disc(100, 84, 6, (110, 255, 215))
+    elif key == "gold":
+        disc(140, 220, 110, (214, 170, 105))
+        disc(20, 190, 62, (105, 150, 110))
+        pygame.draw.polygon(s, (196, 146, 50), [(14, 100), (66, 106), (62, 136), (16, 132)], 4)
+        pygame.draw.polygon(s, (246, 200, 70), [(20, 116), (34, 108), (50, 114), (60, 112), (58, 132), (20, 130)])
+        rock = [(88 + 34 * math.cos(a) * (0.86 + 0.14 * math.sin(3 * a)), 52 + 34 * math.sin(a) * (0.9 + 0.1 * math.cos(5 * a))) for a in (k * math.pi / 6 for k in range(12))]
+        pygame.draw.polygon(s, (138, 104, 46), rock)
+        for x, y, r in ((78, 42, 7), (100, 50, 9), (84, 66, 8), (104, 70, 4), (66, 56, 4)):
+            disc(x, y, r, (246, 200, 70))
+        pygame.draw.line(s, (255, 250, 215), (88, 50), (112, 50), 2)
+        pygame.draw.line(s, (255, 250, 215), (100, 38), (100, 62), 2)
     elif key == "lap":
         disc(88, 88, 42, (70, 130, 190))
         pygame.draw.arc(s, ACCENT, (20, 20, 136, 136), math.radians(100), math.radians(430), 3)

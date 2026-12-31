@@ -98,6 +98,8 @@ ION_RESERVE = 0.25     # share of the battery the flight computer leaves for wea
 
 
 class Craft:
+    walker = False         # a person on foot, see onfoot.py
+
     def __init__(self, parts, pos, angle=0.0, vel=(0, 0), spin=0.0, joints=None):
         """`pos` and `vel` are those of the centre of mass."""
         self.parts = parts

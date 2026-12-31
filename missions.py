@@ -12,6 +12,7 @@ import parts
 from craft import perp
 from mothership import Mothership
 
+NEED = 300.0                         # tons of gold to bring home, three whole rocks
 DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
 SAFE_HEIGHT = 150.0                  # an orbit counts if it never gets lower than this
 STAND_TIME = 1.5                     # seconds a ship has to rest on the ground to have landed
@@ -177,6 +178,12 @@ def scatter_rocks(world):
             world.asteroids.append(world_module().Asteroid(home.pos + r * out, -perp(out) * home.orbit_speed(r) + drift, random.uniform(1.5, 4)))
 
 
+def sweep_rocks(world):
+    """Once enough are broken, the others over Home go too, so that the way up is free. The ones in sight stay."""
+    home = world.home
+    world.asteroids = [a for a in world.asteroids if world.away(a.pos) < 250 or math.hypot(*(a.pos - home.pos)) > home.radius + 600]
+
+
 def world_module():
     import world                     # it imports this module, so not at the top
     return world
@@ -238,6 +245,42 @@ def whale_state(world):
 
 LANDING = math.pi / 2 - 1.05    # where on Roswell the mother ship comes down
 SPIDERS, PREY = 8, 4           # spiders to kill in the first insect mission, and to feed to the whale
+
+
+def raid_state(world):
+    raid = world.raid
+    if raid.crew and all(g.height > 0 for g in raid.crew):
+        return "They are coming down. Get ready"
+    return f"Shoot the grays: {raid.shot} of {raid.total}"
+
+
+def nearest_gray(world):
+    return min((g.pos for g in world.raid.crew), key=lambda p: math.hypot(*(p - world.player.pos)), default=None) if world.player else None
+
+
+def open_mine(world):
+    """The spiders come later, the ant lions are always there."""
+    world.swarm.most = 0
+    world.mine.begin(world)
+
+
+def gold_state(world):
+    mine = world.mine
+    held = "Drop it in a bin on Oasis" if mine.carried(world) else "Bring gold asteroids from Sahra to the bins on Oasis"
+    return f"{held}: {min(mine.tons, NEED):.0f} of {NEED:.0f} tons"
+
+
+def gold_place(world):
+    """The nearest bin while the ship has gold, otherwise the nearest gold."""
+    mine, craft = world.mine, world.player
+    if craft is None:
+        return None
+    places = [mine.place(k)[0] for k in range(len(mine.bins))] if mine.carried(world) else [a.pos for a in mine.rocks(world)]
+    return min(places, key=lambda p: math.hypot(*(p - craft.pos)), default=None)
+
+
+def let_spiders_out(world):
+    world.swarm.most = 4
 
 
 def spider_state(world):
@@ -371,7 +414,7 @@ CHAPTERS = [
                 "you up.", "pad",
                 [land("Home", "Land on Home", to_base),
                  Goal(lap_state, lambda w: abs(w.mission.turned) >= 2 * math.pi),
-                 land("Home", "Land on Home again", to_base)], None, count_lap, ships=["scout"]),
+                 land("Home", "Land on Home again", to_base)], sweep_rocks, count_lap, ships=["scout"]),
         Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back home. The dashed line shows where "
                 "you are heading, and the map helps.", "pad",
                 [land("Pebble", "Land on Pebble"), land("Home", "Land back on Home", to_base)], ships=["scout", "two-stage"]),
@@ -392,7 +435,10 @@ CHAPTERS = [
                 [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],
                 meet_mothership, ships=["corsair"]),
     ]),
-    Chapter("Level 3", "Roswell", [
+    Chapter("Level 3", "Flying saucers", [
+        Mission("shotgun", "Get off my lawn", "Strange lights over a farm on Home. You are on foot with a shotgun: A and D walk, W jumps, "
+                "and the mouse aims and shoots. Jump over their phaser bolts.", "homestead",
+                [Goal(raid_state, lambda w: w.raid.shot >= w.raid.total, nearest_gray)], ships=["any, you leave it behind"]),
         Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the farms. Protect them: shoot the saucers down, "
                 "by car or from the air. Whoever is on board floats back to safety.", "roswell",
                 [Goal(farm_state, lambda w: kills(w) >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy", "corsair"]),
@@ -405,10 +451,13 @@ CHAPTERS = [
                 meet_carrier, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 4", "The hive", [
+        Mission("gold", "Gold rush", "This is what the war with the insects is about: rocks full of gold circle Sahra, their planet. Catch "
+                "them with a harpoon or tractor beam and drop them in the bins on the moon Oasis.", "hive",
+                [Goal(gold_state, lambda w: w.mine.tons >= NEED - 0.5, gold_place)], open_mine, ships=["whaler"]),
         Mission("spiders", "Eight legs", "Spiders hop between the rocks around Sahra, latch on to ships and cut them to pieces. Kill eight. "
                 "Ant lions hurl boulders from the ground, so stay high.", "hive",
                 [Goal(spider_state, lambda w: kills(w) >= SPIDERS, lambda w: w.bodies[1].pos if w.player and w.bugs[0].far(w.player) else loose_spider(w))],
-                ships=["corsair", "longbow"]),
+                let_spiders_out, ships=["corsair", "longbow"]),
         Mission("whale", "Whale rider", "Something enormous has come, and it eats ships. Harpoon it and ride it until it gives in. Then feed "
                 "it spiders, and shoot those that crawl on its skin.", "hive",
                 [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos),

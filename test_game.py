@@ -30,7 +30,9 @@ import bug
 import queen
 import spiders
 import kraken
+import mining
 import missiles
+import onfoot
 import missions
 import parts
 import radar
@@ -1201,7 +1203,7 @@ def test_every_level_can_be_flown(level):
     pilot(w, 4)
     assert len(w.player.parts) == n
     points, _ = w.predict(w.player)
-    assert w.player.landed or len(points) > 10
+    assert w.player.landed or w.player.walker or len(points) > 10
 
 
 def twin_world():
@@ -3250,7 +3252,7 @@ def test_career_unlocks_every_part_exactly_once():
 @pytest.mark.parametrize("key, ship, spare", [
     ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("rust", "scout", ()),
     ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")), ("carrier", "corsair", ("ion", "plasma")),
-    ("whale", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("queen", "corsair", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
+    ("whale", "whaler", ()), ("gold", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("queen", "corsair", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
     c = career.Career()
@@ -3427,3 +3429,105 @@ def test_compass_points_to_planets(monkeypatch):
     f.world = levels.make_world(Design.load("scout").flight_parts(), "whale")
     assert f.landmarks() == []                                               # there is nothing but a stand-in there
     f.draw(surf)
+
+
+# ---------------------------------------------------------------- on foot, and gold
+
+def test_farmer_walks_jumps_and_reloads():
+    w = mission("shotgun", "scout")
+    f = w.player
+    assert f.walker and not w.asteroids
+    before = f.place
+    run(w, 1.0, push=(1, 0))
+    assert f.place < before and f.height == 0
+    run(w, 0.3, push=(0, 1))
+    assert f.height > 1
+    f.push, f.trigger, f.aim = (0, 0), True, f.pos + 20 * f.up
+    shells = set()
+    for _ in range(60 * 8):
+        w.step()
+        shells.add(f.shells)
+    assert shells == set(range(onfoot.SHELLS))         # the last shot is followed by a full gun and the next shot
+
+
+def test_grays_come_in_groups_and_the_shotgun_wins():
+    w = mission("shotgun", "scout")
+    seen = 0
+    for _ in range(60 * 60):
+        f = w.player
+        f.parts[0].damage = 0.0
+        down = [g for g in w.raid.crew if g.height <= 0]
+        seen = max(seen, len(w.raid.crew))
+        f.trigger = bool(down)
+        if down:
+            g = min(down, key=lambda g: math.hypot(*(g.pos - f.pos)))
+            f.aim = g.pos.copy()
+            f.push = (0 if math.hypot(*(g.pos - f.pos)) < 12 else -1 if (g.pos - f.pos) @ perp(f.up) > 0 else 1, 0)
+        w.step()
+        if w.mission.done:
+            break
+    assert w.mission.done and w.raid.shot == 5 and seen == 3
+
+
+def test_phasers_can_kill_the_farmer():
+    w = mission("shotgun", "scout")
+    for _ in range(60 * 60):
+        w.step()
+        if w.player is None:
+            break
+    assert w.player is None and not w.mission.done
+
+
+def test_next_mission_after_the_farmer_uses_the_ship(monkeypatch):
+    f, screen = flying("scout", monkeypatch, (700, 300))
+    f.start = next(m for m in missions.MISSIONS if m.key == "shotgun")
+    f.restart()
+    f.draw(screen)
+    assert f.world.player.walker
+    f.start = missions.after(f.start)
+    f.go_on()
+    assert not f.world.player.walker and len(f.world.player.parts) > 1
+
+
+def test_gold_in_the_bins_wins(monkeypatch):
+    w = mission("gold", "whaler")
+    rocks = w.mine.rocks(w)
+    assert len(rocks) == mining.ROCKS and w.swarm.most == 0
+    assert rocks[0].mass > Asteroid(rocks[0].pos, rocks[0].vel, 3).mass and all(p.gold for p in [rocks[0].piece(rocks[0].pos, rocks[0].vel, 1)])
+    for k, a in enumerate(rocks[:3]):
+        floor, up = w.mine.place(k % 2)
+        a.pos, a.vel = floor + 6 * up, np.zeros(2)
+        run(w, 1.0)
+    assert w.mine.tons == pytest.approx(300) and w.mission.done
+
+
+def test_lost_gold_is_replaced():
+    w = mission("gold", "whaler")
+    w.asteroids = [a for a in w.asteroids if not a.gold]
+    run(w, 0.2)
+    assert sum(a.tons for a in w.mine.rocks(w)) >= missions.NEED
+
+
+def test_rocks_stay_in_belts_and_the_way_to_pebble_is_clear():
+    w = World(Design.load("scout").flight_parts(), "pad")
+    w.hostile_wait = math.inf
+    home, pebble = w.home, next(b for b in w.bodies if b.name == "Pebble")
+    way = pebble.pos - home.pos
+    inside, outside = 0, 0
+    for far in (0.3, 0.48, 0.6, 0.75, 0.9):
+        w.player.pos, w.player.vel, w.time = home.pos + far * way, np.zeros(2), 0.0
+        for _ in range(90):
+            w.populate()
+        spots = np.array([a.pos for a in w.asteroids]).reshape(-1, 2)
+        belt = w.in_belt(spots)
+        inside, outside = max(inside, belt.sum()), outside + (~belt).sum()
+    assert inside > 10 and outside == 0
+
+
+def test_clearing_the_sky_leaves_it_clear():
+    w = mission("rocks", "scout")
+    run(w, 5)
+    assert len(w.asteroids) >= missions.ROCKS
+    w.mission = missions.Run(next(m for m in missions.MISSIONS if m.key == "lap"), w)
+    low = [a for a in w.asteroids if math.hypot(*(a.pos - w.home.pos)) < w.home.radius + 600]
+    assert all(w.away(a.pos) < 250 for a in low)

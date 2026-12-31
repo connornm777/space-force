@@ -15,6 +15,8 @@ from kraken import Lair
 from queen import Queen
 from spiders import Swarm
 from twins import Twins
+from mining import Mine
+from onfoot import Homestead
 from whale import Whale
 from world import DT, Asteroid, Body, World
 
@@ -96,8 +98,8 @@ class Deep(World):
         """Drifting rocks. The whale pushes itself off them, and spiders hop between them."""
         if self.player is None:
             return
-        self.asteroids = [a for a in self.asteroids if a.whale or self.away(a.pos) < 1.3 * self.NEAR]
-        loose = [a for a in self.asteroids if not a.whale]
+        self.asteroids = [a for a in self.asteroids if a.whale or a.gold or self.away(a.pos) < 1.3 * self.NEAR]
+        loose = [a for a in self.asteroids if not a.whale and not a.gold]
         if len(loose) < self.ROCKS:
             a, r = random.uniform(0, 2 * math.pi), self.NEAR * (random.uniform(0.15, 1.2) if self.time < 1 else 1.2)
             spot = self.player.pos + r * np.array([math.cos(a), math.sin(a)])
@@ -117,6 +119,7 @@ class Hive(Deep):
     """The fourth level of the campaign: Sahra, a desert planet full of insects, and a small moon with the hangar on it."""
     map_zoom, ROCKS = 0.17, 45
     NEST = math.pi / 2               # where on Sahra the queen sits
+    BINS = (math.pi / 2 + 0.55, math.pi / 2 - 0.55)     # on the moon, on both sides of the hangar
     PITS = (1.3, 1.9, 2.5)           # how far from there the holes of the ant lions are, on both sides
 
     def arrange(self, craft, start):
@@ -130,6 +133,7 @@ class Hive(Deep):
         self.base = Pad(moon)
         self.base.place(craft)
         self.swarm.most = 4
+        self.mine = Mine(sahra, moon, self.BINS)
 
     def free(self, spot):
         return all(math.hypot(*(spot - b.pos)) > b.radius + 200 for b in self.bodies) and super().free(spot)
@@ -145,6 +149,7 @@ class Hive(Deep):
         super().step()
         for b in self.bugs:
             b.update(self, DT)
+        self.mine.update(self, DT)
         if self.queen:
             self.queen.update(self, DT)
 
@@ -204,6 +209,7 @@ LEVELS = [
     Level("roswell", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Roswell, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
     Level("kraken", "The hungry dark", "Something lives in this black hole, and its arms are longer than you think.", Lair),
+    Level("homestead", "Home on foot", "A farm on Home, a shotgun, and visitors.", Homestead, grounded=True, free=False),
     Level("fort", "Rust and Anvil", "Two planets side by side, and an enemy base on one of them.", Frontier, gravity=4.0, grounded=True, free=False),
     Level("hive", "The hive", "Sahra, a desert planet full of insects, and its small moon Oasis.", Hive, gravity=2.5, grounded=True),
 ]
