@@ -1,21 +1,23 @@
 """The sound options: a panel over whatever is on the screen. A flight waits while it is open."""
 import pygame
 
+from music import CALM
 from ui import ACCENT, DIM, INK, LINE, PANEL, Buttons, text
 
-ROWS = [("volume", "Everything"), ("music", "Boss music"), ("effects", "Effects"), ("ambience", "Ambience")]
-SAMPLE = "dark"                    # theme to listen to while the music is being set, if none is playing
-WIDE, HIGH, BAR = 460, 330, 220
+ROWS = [("volume", "Everything"), ("levels", "Level music"), ("music", "Boss music"),
+        ("effects", "Effects"), ("ambience", "Ambience")]
+SAMPLES = {"levels": "home", "music": "dark"}      # to listen to while a kind of music is being set, if none of it is playing
+WIDE, HIGH, BAR = 460, 374, 220
 
 
 class SoundMenu:
     def __init__(self, speaker):
         self.speaker, self.buttons = speaker, Buttons()
-        self.bars, self.drag, self.sample = {}, None, False      # bars: where each slider is on the screen
+        self.bars, self.drag, self.sample = {}, None, None       # bars: where each slider is on the screen
 
     def show(self, on):
         self.speaker.set_options(on)
-        self.drag, self.sample = None, False
+        self.drag, self.sample = None, None
         self.speaker.play("click")
 
     def handle(self, e):
@@ -39,10 +41,12 @@ class SoundMenu:
     def move(self, x):
         bar = self.bars[self.drag]
         self.speaker.set(self.drag, (x - bar.left) / bar.width)
-        self.sample = self.sample or self.drag == "music"
+        self.sample = self.drag if self.drag in SAMPLES else self.sample
 
     def update(self, dt, theme):
-        self.speaker.update(dt, {"space": 0.6}, theme or (SAMPLE if self.sample else None))
+        if self.sample and (theme is None or (theme in CALM) != (self.sample == "levels")):
+            theme = SAMPLES[self.sample]
+        self.speaker.update(dt, {"space": 0.6}, theme)
 
     def draw(self, surf):
         w, h = surf.get_size()
