@@ -16,7 +16,7 @@ from queen import Queen
 from spiders import Swarm
 from twins import Twins
 from mining import Mine
-from onfoot import Homestead
+from onfoot import Farmer, Raid
 from whale import Whale
 from world import DT, Asteroid, Body, World
 
@@ -48,6 +48,39 @@ class Roswell(World):
         if self.player and self.altitude(self.player.pos, self.bodies[0]) > self.SKY:
             super().populate()
         self.asteroids += crew
+
+
+class Homestead(Roswell):
+    """Roswell on foot. The farmer starts at the farm next to the hangar."""
+    zoom, most_hostiles = 22.0, 0
+
+    def arrange(self, craft, start):
+        super().arrange(craft, start)
+        planet = self.bodies[0]
+        self.hostile_wait = math.inf
+        self.raid = Raid(planet)
+        self.player = Farmer(planet, self.FARMS[0] - 14 / planet.radius)
+        self.crafts = [self.player]
+
+    def populate(self):
+        pass                         # no rocks: they would only rain on the farm
+
+    def step(self):
+        super().step()
+        self.raid.update(self, DT)
+
+    def hurt(self, craft, i, amount):
+        if craft is not self.player:
+            super().hurt(craft, i, amount)
+            return
+        part = craft.parts[i]
+        part.damage += amount * 1500 / part.type.crush / part.tough
+        craft.unhurt = 0.0
+        if part.damage >= 1:
+            self.burst(craft.pos, craft.vel, 14)
+            self.noise("help", craft.pos)
+            self.crafts.remove(craft)
+            self.player = None
 
 
 class Range(World):
@@ -173,18 +206,25 @@ class Hive(Deep):
 
 
 class Frontier(World):
-    """The second level of the campaign: Rust with the hangar, and next to it Anvil with an enemy base."""
+    """The second level of the campaign: Rust with a hangar, next to it Anvil with an enemy base, and Home on the other side."""
     map_zoom, radar_range = 0.07, 2500.0
 
     def arrange(self, craft, start):
         self.home = None
         rust = Body("Rust", np.array([-5200.0, 0.0]), 450, 4, 2200, (190, 95, 60))
         anvil = Body("Anvil", np.zeros(2), 500, 4, math.inf, (140, 105, 95))
-        self.bodies = [rust, anvil]
+        home = Body("Home", np.array([-10600.0, 1200.0]), 600, 6, 2600, (70, 130, 190), air=1.0)
+        self.bodies = [rust, home, anvil]
         self.hostile_wait = math.inf
         self.fort = Fort(self, anvil, math.pi / 2)
-        self.base = Pad(rust)
+        self.pads = [Pad(rust), Pad(home)]
+        self.base = self.pads[0]
         self.base.place(craft)
+
+    def step(self):
+        super().step()
+        if self.player:                  # the hangar that counts is the one nearby
+            self.base = min(self.pads, key=lambda pad: self.away(pad.pos))
 
 
 @dataclass(eq=False)
@@ -209,7 +249,7 @@ LEVELS = [
     Level("roswell", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Roswell, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
     Level("kraken", "The hungry dark", "Something lives in this black hole, and its arms are longer than you think.", Lair),
-    Level("homestead", "Home on foot", "A farm on Home, a shotgun, and visitors.", Homestead, grounded=True, free=False),
+    Level("homestead", "Roswell on foot", "A farm on Roswell, a shotgun, and visitors.", Homestead, grounded=True, free=False),
     Level("fort", "Rust and Anvil", "Two planets side by side, and an enemy base on one of them.", Frontier, gravity=4.0, grounded=True, free=False),
     Level("hive", "The hive", "Sahra, a desert planet full of insects, and its small moon Oasis.", Hive, gravity=2.5, grounded=True),
 ]

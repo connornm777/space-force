@@ -18,11 +18,12 @@ STEPS = {
     "trip": (("laser", "battery", "solar", "ram"), "Shock absorbers underneath save a rough landing. Short, wide ships do not tip over."),
     "comet": (("missile", "rack", "armor"), "A battering ram on the nose lets you push the comet without breaking your ship. A laser melts ice well; it needs a "
               "battery, and a solar panel to refill it."),
+    "crossing": (("separator",), "It is a long way, so bring tanks, and shock absorbers for the landing. You need half of your push to stop again."),
     "rust": (("rail", "slugs"), "Missiles chase ships that dodge your guns. Mount a launcher, and armor where you get hit."),
     "siege": (("field",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
               "and landing refills it."),
     "mothership": (("tractor", "wheel"), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
-    "shotgun": ((), "You leave your ship at the hangar for this one. Build your car for the next mission afterwards, at the hangar on Roswell."),
+    "shotgun": ((), "You are on foot for this one, and your ship stays in the hangar. Walk in afterwards and build a car for the next mission."),
     "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with."),
     "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
                 "their rocks back."),
@@ -32,8 +33,9 @@ STEPS = {
     "spiders": (("plasma",), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),
     "whale": ((), "Bring a harpoon to hook it, strong side thrusters to get out of its way, and a laser or gun with a free view for the spiders."),
     "queen": ((), "Shock absorbers and side thrusters help you land next to her. A force field turns eggs away. Plasma burns right through her."),
-    "flyby": (("separator",), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
     "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
+    "feed": ((), "Two or more tractor beams throw rocks hardest, and a harpoon can swing them. Bring batteries and solar panels, and strong engines."),
+    "flyby": ((), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
     "kraken": ((), "The end. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),
 }
 

@@ -844,19 +844,29 @@ def test_every_level_can_be_flown_through(monkeypatch):
                 f.update(DT)
             f.draw(screen)
             assert f.world.player and not f.world.mission.done
+            walks, f.leave = f.world.player.walker, lambda: None
             win(f)
+            if walks:                                       # the ship builder starts the next one
+                f.start = missions.follows(m)
             if missions.follows(m):
                 f.go_on()
         assert missions.follows(m) is None
 
 
 def test_the_last_boss_takes_the_place_of_the_two_holes(monkeypatch):
-    f, screen = campaign_flight(monkeypatch, "needle")
+    f, screen = campaign_flight(monkeypatch, "feed")
     f.world.player.parts[0].damage = 0.3
     parts, w = list(f.world.player.parts), f.world
     win(f)
     f.go_on()
-    assert f.world is not w and f.world.kraken and f.world.player.parts == parts and f.flash == 1
+    assert f.world is not w and f.world.kraken is None and f.world.player.parts == parts and f.flash == 1
+    f.draw(screen)
+    quiet = f.world
+    f.update(DT)
+    win(f)
+    f.go_on()                                                   # the same hole, and now it wakes up
+    assert f.world is quiet and f.world.kraken and not f.world.kraken.regrows
+    f.update(DT)
     f.draw(screen)
 
 
@@ -3250,9 +3260,9 @@ def test_career_unlocks_every_part_exactly_once():
 
 
 @pytest.mark.parametrize("key, ship, spare", [
-    ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("rust", "scout", ()),
+    ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("crossing", "two-stage", ("separator",)), ("rust", "scout", ()),
     ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")), ("carrier", "corsair", ("ion", "plasma")),
-    ("whale", "whaler", ()), ("gold", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("queen", "corsair", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
+    ("whale", "whaler", ()), ("gold", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("queen", "corsair", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("feed", "whaler", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
     c = career.Career()
@@ -3464,9 +3474,9 @@ def test_grays_come_in_groups_and_the_shotgun_wins():
             f.aim = g.pos.copy()
             f.push = (0 if math.hypot(*(g.pos - f.pos)) < 12 else -1 if (g.pos - f.pos) @ perp(f.up) > 0 else 1, 0)
         w.step()
-        if w.mission.done:
+        if w.mission.stage:
             break
-    assert w.mission.done and w.raid.shot == 5 and seen == 3
+    assert w.mission.stage == 1 and w.raid.shot == 5 and seen == 3
 
 
 def test_phasers_can_kill_the_farmer():
@@ -3531,3 +3541,54 @@ def test_clearing_the_sky_leaves_it_clear():
     w.mission = missions.Run(next(m for m in missions.MISSIONS if m.key == "lap"), w)
     low = [a for a in w.asteroids if math.hypot(*(a.pos - w.home.pos)) < w.home.radius + 600]
     assert all(w.away(a.pos) < 250 for a in low)
+
+
+def test_every_level_has_four_missions():
+    assert [len(c.missions) for c in missions.CHAPTERS] == [4] * 5
+
+
+def test_crossing_starts_on_home_and_ends_on_rust():
+    w = mission("crossing", "two-stage")
+    run(w, 3)
+    assert w.at_base() and w.nearest_body(w.player.pos).name == "Home" and w.mission.stage == 0
+    w.pads[0].place(w.player)
+    run(w, 4)
+    assert w.mission.done and w.at_base() and w.nearest_body(w.player.pos).name == "Rust"
+
+
+def test_farmer_goes_through_the_hangar_to_the_ship_builder(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "shotgun")
+    left = []
+    f.leave = lambda: left.append(True)
+    w = f.world
+    assert w.nearest_body(w.player.pos).name == "Roswell"
+    w.raid.shot, w.raid.wave = w.raid.total, 9
+    f.update(DT)
+    assert w.mission.stage == 1 and not left
+    f.held = {f.controls.keys["right"]}
+    for _ in range(60 * 20):
+        f.update(DT)
+        if left:
+            break
+    assert left and w.mission.done
+
+
+def test_feeding_the_two_holes_makes_them_one():
+    w = mission("feed", "whaler")
+    before, mass = w.apart, w.player.mass
+    a = Asteroid(w.bodies[0].pos, (0, 0), 6)
+    w.asteroids = [a]
+    run(w, 3)
+    assert w.fed == pytest.approx(a.mass) and w.apart < before
+    w.bodies[1].feed(w.MEAL)
+    run(w, 12)
+    assert w.merged and len(w.bodies) == 1 and w.mission.done
+    hole = w.bodies[0]
+    assert hole.radius == pytest.approx(64 + (a.mass + w.MEAL) * HOLE_GROWTH)
+    w.predict(w.player)
+
+
+def test_the_hole_sleeps_during_the_close_pass():
+    w = mission("flyby")
+    run(w, 2)
+    assert w.kraken is None and not any(a.whale for a in w.asteroids)

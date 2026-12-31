@@ -499,25 +499,37 @@ class Lair(World):
         hole = Dark("It", np.zeros(2), HORIZON, SURFACE_GRAVITY, math.inf, (0, 0, 0), deadly=True, hole=True)
         self.bodies = [hole]
         craft.pos, craft.vel = np.array([0.0, START]), np.array([hole.orbit_speed(START), 0.0])
-        self.kraken = Kraken(self, hole)
+        self.kraken = None
+        self.wake()
         self.base = Station(START, hole.orbit_speed(START))
         self.hostile_wait = 15.0
         for _ in range(ROCKS // 2):
             self.add_rock(random.uniform(350, 1000))
 
     def add_rock(self, r):
-        hole, out = self.kraken.hole, direction(random.uniform(0, 2 * math.pi))
+        hole, out = self.bodies[0], direction(random.uniform(0, 2 * math.pi))
         if math.hypot(*(out * r - self.player.pos)) > 150:
             self.asteroids.append(Asteroid(out * r, -perp(out) * hole.orbit_speed(r) * random.uniform(0.75, 1.05), random.uniform(1.5, 5.5)))
 
+    def wake(self):
+        if self.kraken is None:
+            self.kraken = Kraken(self, self.bodies[0])
+
+    def sleep(self):
+        """An ordinary black hole, as far as anyone can tell."""
+        self.kraken, self.hostile_wait = None, math.inf
+        self.asteroids = [a for a in self.asteroids if not a.whale]
+
     def step(self):
         super().step()
+        if self.kraken is None:
+            return
         self.kraken.update(self, DT)
         if self.kraken.phase != "arms":
             self.hostile_wait = math.inf             # nobody else dares to come near
 
     def populate(self):
-        if self.player is None or self.kraken.phase in ("man", "judged", "dead"):
+        if self.player is None or self.kraken and self.kraken.phase in ("man", "judged", "dead"):
             return
         self.asteroids = [a for a in self.asteroids if a.whale or math.hypot(*a.pos) < 2500]
         self.spawn_wait -= DT
