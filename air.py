@@ -63,8 +63,11 @@ def slow(world, thing, dt):
 def burn(world, rock, dt):
     """Small rocks that come in fast are shooting stars. Returns whether this one is gone."""
     speed = math.hypot(*rock.vel)
+    if rock.crumb and around(world, rock.pos) > 0.05:
+        world.burst(rock.pos, rock.vel * 0.4, 14)
+        return True
     thick = around(world, rock.pos) if speed > BURN_SPEED else 0.0
-    if thick * speed < 6:
+    if thick * speed < 6 or rock.ice:             # a comet is too big to burn up
         return False
     rock.glow = min(1.0, rock.glow + 5 * dt)
     rock.damage += BURN * thick * speed ** 3 / rock.size * dt

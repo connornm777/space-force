@@ -181,7 +181,7 @@ Small rocks that come in fast burn up. The dashed path takes the air into accoun
 
 **Deep impact.** The boss of the first level. A comet hits Home in under three minutes, so fly out to meet it. The orange line shows where it is heading, and turns green once
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
-air, but each big piece is a new danger.
+air, but each big piece is a new danger. If one hits, a tidal wave of rock and wreckage runs around Home, the planet burns, and the mission is lost.
 
 **The hungry dark.** After the close pass a ship of black magic flies into the hole, and the hole opens an eye. Its six arms go up to 520
 from the hole for rocks and ships, hold on and pull them in, and now and then one lunges further. They are only darkness, and shots go right
@@ -277,7 +277,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `levels.py`, `menu.py` | The list of levels, some of the levels themselves, and the level menu |
 | `warp.py` | The warp drive |
 | `air.py` | Atmospheres: drag and shooting stars |
-| `base.py`, `comet.py` | The hangar out in the world, and the comet |
+| `base.py`, `comet.py`, `doom.py` | The hangar out in the world, the comet, and what it does to Home |
 | `arrival.py` | The scene in which the pirate's ship flies into the black hole |
 | `kraken.py` | What lives in the black hole |
 | `bug.py`, `spiders.py`, `queen.py` | Ant lions, spiders and their eggs, and the insect queen |

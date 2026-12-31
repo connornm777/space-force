@@ -27,6 +27,7 @@ import air
 import archangel
 import career
 import comet
+import doom
 import bug
 import queen
 import spiders
@@ -2958,6 +2959,71 @@ def test_comet_breaks_into_comets_and_then_into_harmless_rocks():
     assert w.asteroids and all(a.size < comet.DANGEROUS for a in w.asteroids)
     run(w, comet.SAFE + 1)
     assert w.mission.beaten
+
+
+def falling_comet(name="corsair", at=1000):
+    """The comet mission just before the comet comes down."""
+    w = mission("comet", name)
+    c = w.peril.comet
+    far = c.pos - w.home.pos
+    c.pos, c.vel, w.asteroids = w.home.pos + far / np.hypot(*far) * at, -far / np.hypot(*far) * 60, [c]
+    return w
+
+
+def test_a_comet_that_hits_burns_the_planet_and_the_mission_is_lost(monkeypatch):
+    f, screen = flying("corsair", monkeypatch, (900, 300))
+    f.world = w = falling_comet()
+    while not w.doom:
+        f.update(DT)
+    assert f.scene is w.doom and not w.doom.reached(w.base.pos) and w.player
+    lost_at = None
+    for n in range(60 * 16):
+        f.update(DT)
+        if n % 60 == 0:
+            f.draw(screen)
+        if w.player is None and lost_at is None:
+            lost_at = n / 60
+            assert w.doom.reached(w.base.pos)                       # the ship stood at the hangar when the wave came
+    assert 2 < lost_at < doom.MEETS and w.doom.front == pytest.approx(math.pi)
+    assert w.doom.over and f.scene is None and not w.mission.beaten and not f.recorded
+    f.draw(screen)
+
+
+def test_nothing_wins_the_comet_mission_after_a_hit():
+    w = falling_comet()
+    w.player.pos, w.player.vel = w.home.pos + (0.0, 2500.0), np.zeros(2)           # high enough to be spared
+    w.mission.stage = 1                                                            # it looked as if it would miss
+    w.peril.calm = 99.0
+    run(w, 20)
+    assert w.peril.struck and w.player is not None
+    w.base.place(w.player)
+    w.step()
+    assert not w.at_base() and not w.mission.done
+
+
+def test_a_comet_that_comes_back_has_to_be_stopped_again():
+    w = falling_comet(at=2500)
+    w.mission.stage = 1
+    w.step()
+    run(w, 1)
+    assert not w.mission.beaten and any("coming back" in e for e in w.events)
+
+
+def test_comet_on_another_planet_does_no_harm_and_small_pieces_burn_up():
+    w = falling_comet(at=1000)
+    p = w.peril
+    pebble = next(b for b in w.bodies if b.name == "Pebble")
+    w.peril.comet.pos, w.peril.comet.vel = pebble.pos + (0.0, 260.0), np.array([0.0, -30.0])
+    run(w, 5)
+    assert not p.pieces and not w.doom and not p.struck
+    w = falling_comet(at=900)
+    crumb = w.peril.comet.piece(w.peril.comet.pos, w.peril.comet.vel, 9.0)
+    w.asteroids = [crumb]
+    lowest = math.inf
+    while crumb in w.asteroids:
+        w.step()
+        lowest = min(lowest, w.altitude(crumb.pos, w.home))
+    assert lowest > 30 and not w.doom
 
 
 def lair(name="corsair", pos=(0.0, 400.0)):

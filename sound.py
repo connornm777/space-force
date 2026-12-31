@@ -310,6 +310,8 @@ def flight_loops(world, ear):
         total["laser"] += nearness(ear, points[0])
     loops = {name: x / (1 + x) for name, x in total.items()}      # many at once never get deafening
     loops["space"] = 0.6
+    if world.doom and not world.doom.over:
+        return {"dread": 0.9, "wind": 0.7}
     if world.player and len(world.player.stress):
         loops["strain"] = max(0.0, min(1.0, 2 * float(world.player.stress.max()) - 1))
     if world.player:
