@@ -4,6 +4,7 @@ import math
 
 import pygame
 
+import archangel
 import career
 import levels
 import missions
@@ -110,7 +111,7 @@ class Editor:
     # ------------------------------------------------------------ design changes
 
     def open(self, name):
-        self.show(Design(name) if name == career.LEFT_OUT else Design.load(name))
+        self.show(Design(name) if name in (career.LEFT_OUT, archangel.NAME) else Design.load(name))
 
     def show(self, design):
         self.design = design
@@ -122,14 +123,14 @@ class Editor:
         self.typing = False
         self.design.name = self.design.name.strip() or "ship"
         if self.design.droplet and self.in_career and not self.career.finished:
-            self.design.name = "drop"
+            self.design.name = "angel" if self.design.angel else "drop"
         if self.design.droplet:
             self.design = Design(self.design.name)
             self.selected, self.undo = [], []
-            self.speaker.play("goal")
+            self.speaker.play("choir" if self.design.angel else "goal")
         self.changed()
         if self.design.droplet:
-            self.note = "The droplet. Nothing can stop it"
+            self.note = "Be not afraid" if self.design.angel else "The droplet. Nothing can stop it"
 
     def new(self):
         names, n = Design.names(), 1
@@ -589,7 +590,7 @@ class Editor:
             (idle, f"{idle} part(s) have no key", WARN),
             (dry, f"{dry} engine(s) have no fuel tank joined on", WARN),
             (blocked, f"{blocked} engine(s) blocked by the part behind", WARN),
-            (ratio <= 1 and level.grounded and not c.wheels.any(), f"Too weak to lift off {level.name}, add thrusters", WARN),
+            (ratio <= 1 and level.grounded and not c.droplet and not c.wheels.any(), f"Too weak to lift off {level.name}, add thrusters", WARN),
             (peak > 1, "Red welds will snap at full thrust", BAD),
         ]
         for wrong, message, color in problems:

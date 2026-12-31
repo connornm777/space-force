@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 import hostiles
-import kraken
 import parts
 from craft import perp
 from mothership import Mothership
@@ -235,7 +234,7 @@ def thrown(world):
     k = world.kraken
     if k.phase != "throw" or not k.left:
         return "It is falling apart"
-    if world.player and k.gap(world.player) > kraken.THROW_AT:
+    if world.player and k.gap(world.player) > k.THROW_AT:
         return "It waits for you. Go back towards it"
     return f"Dodge the black holes it throws: {k.left} to come"
 

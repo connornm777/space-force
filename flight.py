@@ -9,6 +9,7 @@ import pygame
 
 import air
 import comet
+import archangel
 import career
 import controls
 import fort
@@ -16,6 +17,7 @@ import kraken
 import cattle
 import droplet
 import harpoon
+import hostiles
 import tractor
 import missiles
 import missions
@@ -40,6 +42,7 @@ CLOSEST = 16.0      # pixels per unit when zoomed in all the way
 PLASMA = (225, 120, 255)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
 SAUCER_PARTS = 9    # in a flying saucer that is still whole
+ANGEL_ZOOM = 2.4    # the archangel does not fit on the screen otherwise
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse"),
@@ -108,6 +111,8 @@ class Flight:
         self.computer = Computer(self.controls)
         self.held, self.trigger = set(), False
         self.shown_zoom = self.zoom = self.world.zoom
+        if self.world.player.angel:
+            self.shown_zoom = self.zoom = min(self.zoom, ANGEL_ZOOM)
         self.pressed = 0.0                         # how long the button has been held, when flying the droplet or in warp
         self.warping, self.lid = False, 0.0
         self.dark = None           # see draw_dread
@@ -611,7 +616,7 @@ class Flight:
     def draw_warnings(self, surf):
         """Marks whatever is going to hit the ship with the seconds left. Things off the screen get an arrow at its edge."""
         world, craft, (w, h) = self.world, self.world.player, self.size
-        if craft is None:
+        if craft is None or craft.angel:                   # it does not mind
             return
         coming = [(t.thing, t.impact, t.way) for t in world.radar.tracks.values() if t.impact is not None] + world.radar.slugs
         if not world.warp or world.warp.warming:           # these steer, so they always count as coming
@@ -1279,6 +1284,12 @@ class Flight:
             pygame.draw.circle(surf, (255, 240, 140) if lit else (150, 120, 60), at(-2.4 + 0.8 * k, -0.1), max(1, 0.17 * z))
 
     def draw_craft(self, surf, craft):
+        if craft.angel and archangel.RADIUS * self.shown_zoom * craft.scale > 12:
+            others = [c.pos for c in hostiles.enemies(self.world)] + [a.pos for a in self.world.asteroids if a.size > 3]      # what its eyes follow
+            seen = min(others, key=lambda p: math.hypot(*(p - craft.pos)), default=None)
+            archangel.draw(surf, *self.px(craft.pos), archangel.RADIUS * self.shown_zoom * craft.scale, craft.angle, self.world.time,
+                           pygame.mouse.get_pos() if seen is None else self.px(seen), craft.command.firing)
+            return
         if self.shown_zoom * craft.scale < ICON_ZOOM:
             x, y = self.px(craft.pos)
             if craft is self.world.player:
@@ -1391,7 +1402,7 @@ class Flight:
                 speed += f"   Climb {craft.vel @ rel / dist:+.0f}"
             text(surf, speed, (16, 36), INK, 20)
             if craft.droplet:
-                text(surf, "The droplet. Click where it should fly", (16, 60), INK, 20)
+                text(surf, "The archangel. Click where it should fly" if craft.angel else "The droplet. Click where it should fly", (16, 60), INK, 20)
             else:
                 tanks = [p for p in craft.parts if p.kind == "tank"]
                 fuel = sum(p.fuel for p in tanks) / max(1e-9, sum(p.type.fuel for p in tanks))
