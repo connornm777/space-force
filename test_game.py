@@ -926,6 +926,7 @@ def test_station_holds_a_ship_and_fills_it_up():
 def test_black_hole_dive_can_be_done():
     """Slow down to dive, then burn forwards on the way out, with no more speed than the scout's fuel gives."""
     w = World(Design.load("scout").flight_parts(), find_mission("hole"))
+    w.asteroids, w.populate = [], lambda: None           # a random rock in the way would say nothing about the dive
     w.player.vel = w.player.vel * 0.8
     burnt = 0.0
     for _ in range(int(90 / DT)):
