@@ -46,7 +46,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
         ("Tractor beam", "hold the click to pull something in, click elsewhere to throw it, right click to let go"),
-        ("T", "warp drive (default key, beta): warms up, then click where to go. Touch nothing, and turn gently"),
+        ("T", "warp drive (default key): warms up, then click where to go. Touch nothing, and turn gently"),
         ("Mouse wheel", "zoom"),
         ("Radar", "white: rocks and planets, red: enemies, yellow: rocks that will hit you"),
         ("Tab", "map on or off; drag to look around, wheel to zoom"),

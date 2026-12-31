@@ -116,13 +116,13 @@ the shock snaps welds all over a ship. Your own ship gets the same push backward
 Slugs never expire. They follow gravity like you do, so a fast one leaves the planet for good, and a slow one can stay in orbit until it
 hits something, which may be you. The radar warns of any that will.
 
-**Warp drive (beta).** `T` starts it. It warms up for 2.5 seconds while you still fly as usual, then wraps the ship in a bubble for 12 seconds.
+**Warp drive.** `T` starts it. It warms up for 1.2 seconds while you still fly as usual, then wraps the ship in a bubble for 20 seconds.
 Click a place, also while it warms up, and the ship races there at up to 700. Close places are approached
 more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 20 times faster.
 Clicking a planet on the map takes you to a place beside it, but nothing steers you around what lies between. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
 place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click
 close by to slow down first. Compact, well braced ships with the drive in the middle turn hardest, and the hangar shows the limit.
-Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Engines and weapons rest in the bubble. `T` again calls it off.
+Whatever the bubble touches destroys the ship: planets, asteroids, other ships. Engines and weapons rest in the bubble. `T` again calls it off, which is wise once you have arrived.
 Afterwards you have the speed you had before. It costs 150 battery charge once the bubble forms, and a full battery holds 200. Solar panels do not work in there. It does not work in
 hyperbolic space. The starter ship `voyager` has one.
 
@@ -171,7 +171,7 @@ them in, and now and then one lunges further. An arm that is hurt comes after yo
 enough. You can also pull away with strong engines. Lasers burn arms better than bullets. In free flight they grow back.
 
 **Two suns.** Two solar systems 600,000 apart, as a free flight and as the mission *Another sun*. On engines alone the
-trip takes ages, so bring a warp drive. `voyager` needs about five jumps, with waits in between for its solar panels. Orphan, a dark
+trip takes ages, so bring a warp drive. `voyager` needs three or four jumps, with waits in between for its solar panels. Orphan, a dark
 planet halfway, is a place to land and recharge.
 
 **Colossus.** A planet 17 times as wide as Home with three times its gravity, as a free flight and as the

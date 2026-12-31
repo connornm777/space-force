@@ -1,4 +1,4 @@
-"""The warp drive (beta): a bubble of bent space that carries the ship wherever the pilot clicks, for a few seconds.
+"""The warp drive: a bubble of bent space that carries the ship wherever the pilot clicks, for a few seconds.
 
 It has to warm up first. In the bubble the ship flies towards the point that was clicked, and engines, weapons and gravity do
 nothing, and no sunlight gets in to charge the batteries. The bubble carries the ship along straight lines, but the drive has to drag it round every turn, and the welds
@@ -13,7 +13,7 @@ import harpoon
 import rail
 
 COST = 150.0                       # battery charge to blow the bubble
-WARM_UP, LASTS = 2.5, 12.0         # seconds
+WARM_UP, LASTS = 1.2, 20.0         # seconds
 ACCELERATION, BRAKES, TOP_SPEED = 450.0, 900.0, 700.0          # close to planets, stars and black holes
 DEEP_SPEED = 15000.0               # and far from all of them
 GAIN = 1.2                         # each second it can also gain this share of the speed it already has
