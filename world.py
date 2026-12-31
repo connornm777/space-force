@@ -22,7 +22,8 @@ from radar import Radar
 from weapons import PART_RADIUS
 
 DT = 1 / 60
-ASTEROID_RANGE, ASTEROID_MAX = 1000.0, 90
+ASTEROID_RANGE, ASTEROID_MAX = 1000.0, 90       # how far from the ship they are, and how many if there is a belt all around it
+SPREAD = np.array([math.sqrt((k + 0.5) / 200) * np.array([math.cos(2.4 * k), math.sin(2.4 * k)]) for k in range(200)])      # evenly over a disc
 RAM_WEAR = 0.04            # damage a battering ram does to an asteroid, for each unit of impulse
 REFUEL_RATE = 0.8          # per tank per second while landed
 DOCK_CHARGE, REPAIR_RATE = 40.0, 0.2   # extra charge and part repair while landed
@@ -85,11 +86,11 @@ def make_bodies(start):
         return [Body("Black hole", np.zeros(2), 60, 750, math.inf, (0, 0, 0), deadly=True, hole=True)]
     b = lambda name, x, y, *rest, **kw: Body(name, np.array([x, y], float), *rest, **kw)
     bodies = [
-        b("Sun", 0, 0, 2500, 15, math.inf, (255, 215, 120), deadly=True, belt=(17000, 21000)),
-        b("Home", 26000, 0, 600, 6, 6000, (70, 130, 190), belt=(1100, 1800), air=1.0),
+        b("Sun", 0, 0, 2500, 15, math.inf, (255, 215, 120), deadly=True, belt=(18600, 20000)),
+        b("Home", 26000, 0, 600, 6, 6000, (70, 130, 190), belt=(1300, 1600), air=1.0),
         b("Pebble", 28600, 1500, 180, 2, 700, (150, 150, 155)),
         b("Rust", -9000, 14000, 450, 4, 4000, (190, 95, 60)),
-        b("Goliath", -22000, -24000, 1600, 10, 12000, (200, 165, 120), belt=(2500, 4500)),
+        b("Goliath", -22000, -24000, 1600, 10, 12000, (200, 165, 120), belt=(3000, 3700)),
         b("Maw", 38000, 30000, 120, 2100, 10000, (0, 0, 0), deadly=True, hole=True),
     ]
     return sorted(bodies, key=lambda body: body.reach)
@@ -99,6 +100,7 @@ class Asteroid:
     whale = None               # whose body it is part of, see whale.py and kraken.py
     limb = False               # part of an arm, which gravity does not move
     ice = False
+    gold = False               # see mining.py
     tender = 1.0               # how much more easily than rock it burns
     porous = 1.0               # share of a slug's energy that goes into breaking it
 
@@ -169,6 +171,8 @@ class World:
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.peril = None          # a comet that is going to hit a planet, see comet.py
         self.base = None           # the hangar, see base.py
+        self.raid = None           # grays that come on foot, see onfoot.py
+        self.mine = None           # gold asteroids and where to bring them, see mining.py
         self.herd = None           # cows and people, see herd.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
@@ -677,7 +681,7 @@ class World:
         self.asteroids.append(Asteroid(hole.pos + out * r, -perp(out) * speed, random.uniform(1.5, 7)))
 
     def populate(self):
-        """Keep asteroids around the player: thick in belts, thin in open space."""
+        """Keep the belts near the player full of asteroids. The rest of space is clear."""
         main = self.bodies[0]
         if main.hole and self.home is None:      # the black hole level: rocks rain in around the hole
             self.asteroids = [a for a in self.asteroids if math.hypot(*(a.pos - main.pos)) < 60 * main.radius]
@@ -700,12 +704,25 @@ class World:
         fresh = self.time < 1                    # fill everything at once, later they come in from out of sight
         if r < body.radius + 200 and not fresh:
             return
-        belt = body.belt and body.belt[0] < r < body.belt[1]
-        if len(self.asteroids) >= (self.most_asteroids if belt else self.most_asteroids // 4):
+        share = self.in_belt(here + ASTEROID_RANGE * SPREAD).mean()          # of the space around the ship
+        if self.in_belt(np.array([a.pos for a in self.asteroids]).reshape(-1, 2)).sum() >= share * self.most_asteroids:
             return
-        a = random.uniform(0, 2 * math.pi)
-        far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
-        self.add_orbiting(here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)]))
+        for _ in range(12):
+            a = random.uniform(0, 2 * math.pi)
+            far = math.sqrt(random.uniform(0.03, 1.0)) if fresh else random.uniform(1.0, 1.1)
+            pos = here + far * ASTEROID_RANGE * np.array([math.cos(a), math.sin(a)])
+            if self.in_belt(pos[None])[0]:
+                self.add_orbiting(pos)
+                return
+
+    def in_belt(self, spots):
+        """Which of these places are in the asteroid belt of a planet or sun."""
+        inside = np.zeros(len(spots), bool)
+        for b in self.bodies:
+            if b.belt:
+                r = np.hypot(*(spots - b.pos).T)
+                inside |= (b.belt[0] < r) & (r < b.belt[1])
+        return inside
 
     def add_orbiting(self, pos):
         """Add an asteroid in orbit there, unless that is too close to the ground."""

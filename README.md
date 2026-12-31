@@ -160,10 +160,10 @@ the rest of your ship. The starter ship `rhino` has three.
 from a planet, two at most. Hits wear parts down until
 they break off, and a hostile is beaten when its command module goes.
 
-**Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
+**Asteroids.** They keep to belts around some planets and the sun, drawn as two thin rings when you zoom out. The space in between is clear. Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Campaign.** Sixteen missions in five levels: Home, Rust and Anvil, Roswell, the hive, and the black holes. The missions of a level follow
+**Campaign.** Eighteen missions in five levels: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
 each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
 all of them in any order, and one more. Finished missions are kept in `saves/`.
 
@@ -189,6 +189,10 @@ nothing left it evaporates, and what it was becomes clear.
 **Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
 to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.
 
+**Get off my lawn.** The only mission on foot: a farmer on Home with a shotgun against five grays, two and then three. `A` and `D` walk, `W`
+jumps, and the mouse aims and shoots. Their phaser bolts are slow enough to jump over. The gun holds six shells and reloads by itself.
+The farmer can take about five hits and recovers after a few seconds without one.
+
 **Cattle rustlers.** Saucers fly low over the farms on Roswell and lift cows and people on board, three at a time, then leave with them.
 Shoot a saucer down and everybody on it floats back to the ground. Lose all 24 and you have to start again.
 
@@ -205,6 +209,10 @@ in and stay on its back for 20 seconds. After that it swims to the mouse. Killin
 everything. Once it is tame, steer it at spiders: it sucks in and swallows whatever is ahead of its mouth, and
 four of them win the mission. Some settle on its skin, and with three or more there it is in too much pain to eat, so shoot them off. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
 armed rail guns. Its eyes go out one by one as it weakens. It can also be flown freely.
+
+**Gold rush.** Golden asteroids circle Sahra, the insects' planet, and they are what the war is about. Catch them with a harpoon or
+tractor beam and drop them in either of the two bins on Oasis, next to the hangar. A whole one holds 100 tons and 300 are needed. They are heavy and hard
+to break, and pieces count for what they hold. The ant lions throw boulders at anyone who comes near.
 
 **Eight legs.** Spiders hop between the rocks around Sahra and leap at ships within 240. One that lands on yours cuts through a part in
 about five seconds, then moves on. Shoot it, turn on a force field, or spin fast to shake it off. Two giant ant lions live in the ground
@@ -261,6 +269,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `base.py`, `comet.py` | The hangar out in the world, and the comet |
 | `kraken.py` | What lives in the black hole |
 | `bug.py`, `spiders.py`, `queen.py` | Ant lions, spiders and their eggs, and the insect queen |
+| `onfoot.py`, `mining.py` | The mission on foot, and the gold |
 | `twins.py` | The level with two black holes |
 | `radar.py` | What the ship keeps track of, and collision forecasts |
 | `weapons.py` | Guns, lasers and force fields |
