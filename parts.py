@@ -310,11 +310,15 @@ class Design:
                 groups.setdefault(k, []).append(p)
         return dict(sorted(groups.items()))
 
-    def save(self):
-        SAVE_DIR.mkdir(exist_ok=True)
-        rows = [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle,
+    def rows(self):
+        """The parts as plain data, for saving."""
+        return [{"kind": p.kind, "x": p.x, "y": p.y, "rot": p.rot, "keys": p.keys, "toggle": p.toggle,
                  "layout": LAYOUT} | ({"manual": bool(p.keys)} if p.kind in ENGINES else {})
                 | ({"chosen": True} if p.chosen else {}) for p in self.parts.values()]
+
+    def save(self):
+        SAVE_DIR.mkdir(exist_ok=True)
+        rows = self.rows()
         text = "[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n"
         (SAVE_DIR / f"{self.name}.json").write_text(text)
 
@@ -323,7 +327,12 @@ class Design:
         path = (folder or SAVE_DIR) / f"{name}.json"
         if not path.exists():
             path = DESIGN_DIR / f"{name}.json"
-        parts, rows = [], json.loads(path.read_text())
+        return cls.read(name, json.loads(path.read_text()))
+
+    @classmethod
+    def read(cls, name, rows):
+        """A design from its saved rows, which may come from an older version of the game."""
+        parts, rows = [], [dict(row) for row in rows]
         moved, before = left_hand_keys(rows), min((row.get("layout", 1) for row in rows), default=LAYOUT)
         for row in rows:
             if row["kind"] in REPLACED:

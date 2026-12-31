@@ -4,6 +4,7 @@ import copy
 import pygame
 
 import missions
+from career import Career
 from editor import Editor
 from flight import Flight
 from menu import LevelMenu
@@ -20,7 +21,7 @@ class Game:
         pygame.display.set_caption("Space Force")
         self.surface = pygame.display.set_mode(SIZE, pygame.RESIZABLE)
         self.speaker, self.volume_shown = Sound(), 0.0
-        self.editor = Editor(self.launch, self.speaker, self.choose_level)
+        self.editor = Editor(self.launch, self.speaker, self.choose_level, Career())
         self.menu = LevelMenu(self.editor, self.back, self.speaker)
         self.screen = self.editor
 
@@ -31,13 +32,13 @@ class Game:
         self.screen = self.editor
 
     def launch(self, parts, start):
-        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker, self.editor.controls)
+        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None)
 
     def land(self):
         """Back to the hangar. A finished mission makes way for the next one."""
         run = self.screen.world.mission
         if run and run.done:
-            self.editor.start = missions.after(run.mission)
+            self.editor.start = self.editor.career.next() if self.editor.career.on else missions.after(run.mission)
         self.screen = self.editor
 
     def frame(self, events, dt):
@@ -60,6 +61,7 @@ class Game:
             dt = clock.tick(FPS) / 1000
             events = pygame.event.get()
             if any(e.type == pygame.QUIT for e in events):
+                self.editor.put_away()
                 break
             self.frame(events, dt)
             pygame.display.flip()
