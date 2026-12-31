@@ -260,9 +260,9 @@ MISSIONS = [
             ships=["scout", "two-stage"]),
     Mission("giant", "Heavy world", "Reach orbit around Colossus, a huge planet with crushing gravity. Weak ships cannot even "
             "lift off, so bring thrust and fuel.", "giant", [Goal(climbing, in_orbit)], ships=["whaler", "longbow"]),
-    Mission("stars", "Another sun", "Cross the gulf to another solar system and land on Haven. Warp there in several jumps: press T, open the map with Tab "
-            "and click where to go. Recharge in between.", "stars",
-            [Goal(lambda w: "Reach the other sun, Cobalt", lambda w: distance(w, body(w, "Cobalt")) < 45000, lambda w: body(w, "Cobalt").pos),
+    Mission("stars", "Another sun", "Cross the gulf to another solar system and land on Haven. Warp there: press T, open the map with Tab "
+            "and click where to go.", "stars",
+            [Goal(lambda w: "Reach the other sun, Cobalt", lambda w: distance(w, body(w, "Cobalt")) < 12000, lambda w: body(w, "Cobalt").pos),
              land("Haven", "Land on Haven")], ships=["voyager"]),
     Mission("siege", "Siege of Anvil", "Destroy the base's three buildings. Rail guns shoot from far away, so keep "
             "changing course, or sneak in low behind the planet.", "fort",
