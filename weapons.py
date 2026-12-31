@@ -86,7 +86,7 @@ def fire(world, dt):
             if p.kind not in ("gun", "plasma") or craft.aim is None or not p.on:
                 continue
             here = craft.world_parts()[i]
-            aim = gun_aim(world, craft, here, PLASMA_SPEED if p.kind == "plasma" else BULLET_SPEED) - here
+            aim = craft.aim - here
             aim = aim / max(math.hypot(*aim), 1e-6)
             if p.kind == "plasma":
                 p.cooldown = PLASMA_DELAY
@@ -139,13 +139,6 @@ def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
             return start + last + (aim - last) * part
         before = gap
     return None
-
-
-def gun_aim(world, craft, here, speed=BULLET_SPEED):
-    """Guns shoot at the mouse, or lead the target if it is on something radar is tracking."""
-    track = world.radar.pick(craft.aim, world.pick_radius) if craft is world.player else None
-    lead = intercept(world, here, craft.velocity_at(here), track.thing, speed) if track else None
-    return craft.aim if lead is None else lead
 
 
 def light_path(world, start, ray):

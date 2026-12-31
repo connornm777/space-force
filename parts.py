@@ -99,7 +99,7 @@ class PartType:
 
 
 PART_TYPES = {
-    "command": PartType("Command module", "The pilot. Lose it and you lose. Its small reaction wheel turns the ship, and it carries the radar.",
+    "command": PartType("Command module", "The pilot. Lose it and you lose. Its small reaction wheel turns the ship, and it warns of collisions.",
                         (225, 228, 235), 2.0, crush=2500, torque=90.0, spin_room=150.0),
     "thruster": PartType("Main thruster", "The strong one: lifts off, lands and makes the big burns. "
                          "Blocked while a part sits right behind its nozzle.",

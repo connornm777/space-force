@@ -1,7 +1,7 @@
-"""Radar: always on, and sees much further than the pilot does.
+"""Radar: what the ship knows about its surroundings. Nothing of it is drawn but its warnings.
 
-It follows every asteroid, ship and piece of wreckage in range, and planets do not get in its way. Guns
-are told where to aim at what it follows, and missiles can lock on to it. It also works out which
+It follows every asteroid, ship and piece of wreckage in range, and planets do not get in its way.
+Missiles can lock on to what it follows. It also works out which
 rocks are going to hit the ship if both keep going as they are, and in how many seconds.
 """
 import math
