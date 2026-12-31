@@ -47,6 +47,8 @@ PAUSE = 2.0                          # seconds between strokes while it is in no
 KICK = 40000.0                       # speed gained per mass pushed away, times this, up to TOP_KICK a rock
 TOP_KICK, TOP_SPEED = 22.0, 110.0
 
+SHY = 300.0                          # room it leaves between itself and a planet
+
 
 class Blubber(Asteroid):
     """A piece of the whale."""
@@ -175,6 +177,13 @@ class Whale:
                 way, speed = self.way, SWIM
                 if self.wait <= 0 or self.mood == "run":
                     self.mood, self.wait, self.side = "circle", CIRCLE_TIME, random.choice((-1, 1))
+        for b in world.bodies:                       # it keeps clear of planets
+            rel = head - b.pos
+            gap = math.hypot(*rel) - b.radius
+            if gap < SHY:
+                out = rel / max(math.hypot(*rel), 1e-6)
+                way = way / max(math.hypot(*way), 1e-6)
+                way = way - out * min(0.0, float(way @ out)) + out * (1 - gap / SHY)
         self.jaw = max(0.0, min(1.0, self.jaw + (0.7 if opening else -1) * dt))
         return math.atan2(way[1], way[0]) + (0 if self.dead else sway), speed
 

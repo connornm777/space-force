@@ -8,6 +8,7 @@ import sound
 from career import Career
 from editor import Editor
 from flight import Flight
+from levels import TEST
 from menu import LevelMenu
 from sound import Sound
 from ui import INK, text
@@ -26,6 +27,7 @@ class Game:
         self.editor = Editor(self.launch, self.speaker, self.choose_level, Career())
         self.menu = LevelMenu(self.editor, self.back, self.speaker)
         self.screen = self.editor
+        self.parked = None           # a flight that goes on when the pilot launches again, see land
 
     def choose_level(self):
         self.screen = self.menu
@@ -34,17 +36,32 @@ class Game:
         self.screen = self.editor
 
     def launch(self, parts, start):
-        self.screen = Flight(lambda: copy.deepcopy(parts), start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None)
+        """Fly. A flight that waits outside the hangar goes on, with the ship as it is now."""
+        factory = lambda: copy.deepcopy(parts)
+        if self.parked and start is self.parked.start:
+            self.screen, self.parked = self.parked, None
+            self.screen.come_out(factory)
+            return
+        if start != TEST:
+            self.parked = None
+        self.screen = Flight(factory, start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None)
 
     def land(self):
         """Back to the hangar. A finished mission makes way for the next one."""
-        run = self.screen.world.mission
-        if run and run.done:
-            if not self.editor.career.on:
-                self.editor.start = missions.after(run.mission)
-            elif not self.editor.career.finished:
-                self.editor.start = self.editor.career.next()
+        flight, career = self.screen, self.editor.career
         self.screen = self.editor
+        if flight.start == TEST:
+            return
+        run = flight.world.mission
+        if run:
+            if not career.on:
+                self.editor.start = missions.after(run.mission) if run.done else flight.start
+            elif not career.finished:
+                self.editor.start = career.next()
+            else:
+                self.editor.start = flight.start
+        if flight.at_hangar and self.editor.start is flight.start:
+            self.parked = flight
 
     def frame(self, events, dt):
         for e in events:

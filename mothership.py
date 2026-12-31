@@ -91,7 +91,7 @@ class Mothership:
             world.events.append("Missile incoming, shoot it down")
             world.noise("incoming", target.pos)
         self.escort_wait -= dt
-        if self.escort_wait <= 0 and len(hostiles.enemies(world)) <= MOST_ESCORTS:
+        if self.escort_wait <= 0 and len(hostiles.ships(world)) <= MOST_ESCORTS:
             self.escort_wait = ESCORT_WAIT
             hostiles.spawn(world, "raider", craft.pos + rel / max(dist, 1e-6) * (craft.radius + 22), craft.vel)
 

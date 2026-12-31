@@ -101,7 +101,7 @@ class Editor:
         """A click on the parts list."""
         if self.locked(kind):
             m = career.unlocked_by(kind)
-            self.note = f"{PART_TYPES[kind].name}: win mission {missions.number(m)}, {m.name}, to unlock it"
+            self.note = f"{PART_TYPES[kind].name}: win {missions.label(m)}, {m.name}, to unlock it"
         else:
             self.tool, self.selected = kind, []
 
@@ -483,7 +483,7 @@ class Editor:
         pygame.draw.rect(surf, PANEL, box, border_radius=8)
         pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
         x, y = box.x + 14, box.y + 10
-        text(surf, f"Mission {missions.number(m)}: {m.name}", (x, y), INK, 24)
+        text(surf, levels.title(m), (x, y), INK, 24)
         if m.key in self.career.done:
             text(surf, "done", (box.right - 14, y + 2), GOOD, 20, "topright")
         y = wrapped(surf, career.STEPS[m.key][1], (x, y + 22), box.width - 28, DIM, 19)
