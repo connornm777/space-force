@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pygame
 
+import archangel
+
 DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
 EXHAUST_SPEED = 3200.0         # thrust = exhaust speed * fuel burned per second
 
@@ -195,7 +197,8 @@ class Part:
     recoil: tuple = None   # (force, seconds left) after a rail gun was fired
     warned: bool = False   # the pilot was told that there are no slugs
     squash: float = 0.0    # how far a shock absorber is pressed in, up to 1
-    droplet: bool = False  # the hidden ship, see droplet.py
+    droplet: bool = False  # a hidden ship, see droplet.py
+    angel: bool = False    # the other one, which flies like it, see archangel.py
     saucer: object = None  # the pilot of a flying saucer, on its command module, see saucers.py
     turned: float = 0.0    # how far a wheel has rolled, in radians
     footing: bool = False  # bolted to the ground, see fort.py
@@ -254,7 +257,7 @@ class Design:
         command = self.parts.get((0, 0))
         if command is None or command.kind != "command":
             command = self.parts[0, 0] = Part("command", 0, 0)
-        command.keys, command.droplet = [], self.droplet
+        command.keys, command.droplet, command.angel = [], self.droplet, self.angel
         self.number()
 
     def number(self):
@@ -296,11 +299,16 @@ class Design:
 
     @property
     def droplet(self):
-        return self.name.strip().lower() == "droplet"
+        """Whether it is a hidden ship, which nothing can harm."""
+        return self.name.strip().lower() == "droplet" or self.angel
+
+    @property
+    def angel(self):
+        return self.name.strip().lower() == archangel.NAME
 
     def flight_parts(self):
         if self.droplet:
-            return [Part("command", 0, 0, droplet=True)]
+            return [Part("command", 0, 0, droplet=True, angel=self.angel)]
         return copy.deepcopy(self.connected())
 
     def key_groups(self):
@@ -408,7 +416,10 @@ def draw_part(surf, part, to_screen, flame=0.0):
         outer, inner = ((70, 120, 255), (190, 225, 255)) if k == "ion" else ((255, 150, 40), (255, 240, 170))
         poly(outer, (-w, -0.48), (w, -0.48), (0, -0.5 - flame))
         poly(inner, (-w / 2, -0.48), (w / 2, -0.48), (0, -0.5 - flame * 0.55))
-    if part.droplet:
+    if part.angel:                 # only in the hangar, where it has to fit on the grid
+        (x, y), (x1, y1) = to_screen(0, 0), to_screen(0, 1)
+        archangel.draw(surf, x, y, 7 * math.hypot(x1 - x, y1 - y), 0.0, pygame.time.get_ticks() / 1000, pygame.mouse.get_pos(), flame)
+    elif part.droplet:
         turns = [n * math.pi / 16 for n in range(17)]      # a pointed tail and a round nose
         points = [(-0.85 * math.sin(a) * math.sin(a / 2) ** 1.6, 0.1 - 1.4 * math.cos(a)) for a in turns]
         def drop(color, size, dx=0.0, dy=0.0):

@@ -92,6 +92,7 @@ class Arm:
 
 
 class Kraken:
+    THROW_AT = THROW_AT                      # missions.py asks for it
     saddle = None                   # nobody rides this one, see whale.py
 
     def __init__(self, world, hole):

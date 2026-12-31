@@ -23,6 +23,7 @@ import fluid
 import hyperbolic
 import levels
 import air
+import archangel
 import arena
 import career
 import comet
@@ -1521,7 +1522,7 @@ def flying(ship, monkeypatch, mouse):
     pygame.init()
     screen = pygame.display.set_mode((1400, 860))
     silent = SimpleNamespace(play=lambda *a: None, play_from=lambda *a: None, update=lambda *a: None)
-    design = Design("droplet") if ship == "droplet" else Design.load(ship)
+    design = Design(ship) if ship in ("droplet", "archangel") else Design.load(ship)
     f = Flight(design.flight_parts, "orbit", None, silent)
     f.world.populate, f.world.hostile_wait = (lambda: None), math.inf
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: mouse)
@@ -1802,16 +1803,37 @@ def test_clicking_flies_the_droplet_and_keys_take_over(monkeypatch):
     f.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_w))
 
 
-def test_droplet_is_found_by_name(monkeypatch):
+@pytest.mark.parametrize("name", ["droplet", "archangel"])
+def test_hidden_ships_are_found_by_name(name, monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     pygame.init()
     screen = pygame.display.set_mode((1400, 860))
     e = Editor(lambda *a: None, SimpleNamespace(play=lambda *a: None, update=lambda *a: None))
-    assert "droplet" not in Design.names() and not e.craft.droplet
-    e.typing, e.design.name = True, "Droplet"
+    assert name not in Design.names() and not e.craft.droplet
+    e.typing, e.design.name = True, name.title()
     e.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
     assert e.craft.droplet and len(e.design.parts) == 1 and not e.typing
+    assert e.craft.angel == (name == "archangel")
     e.draw(screen)
+
+
+def test_archangel_is_huge_and_flies_and_wrecks_like_the_droplet(monkeypatch):
+    w = levels.make_world(Design("Archangel").flight_parts(), "orbit")
+    w.hostile_wait, w.populate, w.asteroids = math.inf, lambda: None, []
+    w.player.pos = w.player.pos + (0, 500.0)
+    assert w.player.angel and w.player.radius == archangel.RADIUS
+    foe = hostiles.spawn(w, "gunboat", w.player.pos + (45.0, 150.0), np.zeros(2))       # only its rim gets there
+    w.hurt(w.player, 0, 99)
+    droplet.seek(w, w.player.pos + (0, 400.0))
+    run(w, 2.5)
+    assert w.player and w.kills == 1 and foe not in w.crafts and w.course.resting
+    w.course, w.player.pos, w.player.vel = None, w.home.pos + (0, w.home.radius + 200.0), np.zeros(2)
+    run(w, 15)
+    assert w.player.landed and w.altitude(w.player.pos, w.home) == pytest.approx(archangel.RADIUS, abs=1)      # it stands on its rim
+    f, screen = flying("archangel", monkeypatch, (900, 300))
+    for f.zoom in (0.1, 1.0, 9.0):
+        f.shown_zoom = f.zoom
+        f.draw(screen)
 
 
 def test_a_missile_can_be_dodged():

@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 import air
+import archangel
 import droplet
 from parts import EXHAUST_SPEED, ION_POWER
 
@@ -123,7 +124,7 @@ class Craft:
         self.crush = np.array([p.type.crush for p in parts])
         self.jolt = np.array([p.type.jolt for p in parts])
         self.springs = {(p.x, p.y): p for p in parts if p.type.cushion}      # its shock absorbers
-        self.droplet = any(p.droplet for p in parts)
+        self.droplet, self.angel = any(p.droplet for p in parts), any(p.angel for p in parts)
         self.impact = np.zeros((len(parts), 2))
         self.com = None
         self.update_mass()
@@ -199,7 +200,7 @@ class Craft:
 
     @property
     def radius(self):
-        return self.size * self.scale
+        return (archangel.RADIUS if self.angel else self.size) * self.scale
 
     def rotation(self):
         c, s = math.cos(self.angle), math.sin(self.angle)
@@ -404,7 +405,7 @@ class Craft:
     def abilities(self):
         """Force the flight computer can get in each direction, and the torque it can turn with."""
         if self.droplet:
-            most = self.mass * droplet.ACCELERATION
+            most = self.mass * droplet.make(self).acceleration
             return {"forward": most, "back": most, "left": most, "right": most, "turn": 100 * self.inertia}
         ways = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}
         able = {name: max(0.0, float(self.engines_for(way)[1])) for name, way in ways.items()}
