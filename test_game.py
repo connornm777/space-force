@@ -1,5 +1,6 @@
 """Physics checks. Run with: python -m pytest"""
 import copy
+import dataclasses
 import json
 import math
 import random
@@ -25,7 +26,6 @@ import levels
 import lightning
 import air
 import archangel
-import arena
 import career
 import comet
 import bug
@@ -718,13 +718,19 @@ def test_volume_is_remembered_and_mute_keeps_it(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- missions
 
-def mission(key, ship="scout"):
-    w = levels.make_world(Design.load(ship).flight_parts(), next(m for m in missions.MISSIONS if m.key == key))
+def find_mission(key):
+    return next(m for m in missions.MISSIONS + missions.EXTRA if m.key == key)
+
+
+def mission(key, ship="scout", place=None):
+    """Start a mission, if asked for in the free flight `place` instead of on its own map."""
+    m = find_mission(key)
+    w = levels.make_world(Design.load(ship).flight_parts(), dataclasses.replace(m, start=place, setup=None) if place else m)
     w.populate = lambda: None
     return w
 
 
-def fly_down(w, seconds):
+def fly_down(w, seconds, stage=99):
     """A simple autopilot: stop the sideways speed, fall, then brake for a soft landing."""
     for _ in range(int(seconds / DT)):
         c = w.player
@@ -741,32 +747,168 @@ def fly_down(w, seconds):
         off = (math.atan2(push[1], push[0]) - math.pi / 2 - c.angle + math.pi) % (2 * math.pi) - math.pi
         w.hold(set(), max(-0.9, min(0.9, 1.5 * off)), push=(0, 1e4) if burn and abs(off) < 0.2 and not c.landed else (0, 0))
         w.step()
-        if w.mission.done:
+        if w.mission.done or w.mission.stage >= stage:
             return
 
 
-def test_first_mission_is_landing_on_pebble():
-    w = mission("pebble")
+def put_in_orbit(w, name, radius):
+    missions.orbit(name, radius)(w)
+    w.player.landed = None if not isinstance(w.player.landed, bool) else False
+
+
+def test_there_and_back_means_landing_on_pebble_and_then_on_home():
+    w = mission("trip")
     parts = len(w.player.parts)
-    assert missions.MISSIONS[0].key == "pebble" and w.nearest_body(w.player.pos).name == "Pebble"
     run(w, 5)
-    assert not w.mission.done
-    fly_down(w, 180)
-    assert w.mission.done and len(w.player.parts) == parts
-
-
-def test_landing_elsewhere_or_crashing_does_not_count():
-    w = mission("jump", "two-stage")
-    run(w, 4)
-    assert w.player.landed and w.mission.stage == 0        # still on the pad at Home
-    w.player.pos = w.player.pos + (0, 300.0)
-    w.step()
+    assert w.at_base() and w.mission.stage == 0              # still on the pad at Home
+    put_in_orbit(w, "Pebble", 400)
+    fly_down(w, 180, 1)
     assert w.mission.stage == 1 and not w.mission.done
+    put_in_orbit(w, "Home", 1000)
+    fly_down(w, 240)
+    assert w.mission.done and w.player
+
+
+def test_a_lap_counts_only_in_one_go_and_ends_on_the_ground():
+    w = mission("lap")
+    run(w, 3)
+    assert w.mission.stage == 1
+    put_in_orbit(w, "Home", 800)
+    lap = 2 * math.pi * 800 / w.home.orbit_speed(800)
+    run(w, 0.4 * lap)
+    assert 0.35 < abs(w.mission.turned) / (2 * math.pi) < 0.45 and "40%" in w.mission.goal.text(w)
+    w.base.place(w.player)
+    run(w, 1)
+    assert w.mission.turned == 0
+    put_in_orbit(w, "Home", 800)
+    run(w, 1.02 * lap)
+    assert w.mission.stage == 2
+    w.base.place(w.player)
+    run(w, 3)
+    assert w.mission.done
+
+
+def test_twenty_rocks_circle_low_over_home():
+    w = levels.make_world(Design.load("scout").flight_parts(), find_mission("rocks"))
+    run(w, 3)
+    low = [a for a in w.asteroids if np.hypot(*(a.pos - w.home.pos)) < w.home.radius + 500]
+    assert len(low) >= missions.ROCKS and not hostiles.enemies(w)
+    w.broken += 20
+    w.step()
+    assert w.mission.done
+
+
+# ---------------------------------------------------------------- the hangar, and missions that follow each other
+
+def campaign_flight(monkeypatch, key, ship="corsair"):
+    f, screen = flying(ship, monkeypatch, (900, 300))
+    f.start = find_mission(key)
+    f.restart()
+    f.world.populate = lambda: None
+    return f, screen
+
+
+def win(f):
+    f.world.mission.stage = len(f.world.mission.mission.goals)
+    f.update(DT)
+
+
+def test_the_next_mission_of_a_level_starts_in_the_same_world(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "rocks")
+    w = f.world
+    w.broken = 20
+    f.update(DT)
+    f.draw(screen)
+    assert w.mission.done and f.start.key == "lap"
+    for _ in range(int((flight.NEXT_WAIT + 0.5) * 60)):
+        f.update(DT)
+    assert f.world is w and w.mission.mission.key == "lap" and not w.mission.done and not f.recorded
+    for key in ("trip", "comet"):
+        win(f)
+        f.go_on()
+        assert f.world is w and w.mission.mission.key == key
+    assert w.peril and "Fly out" in w.mission.goal.text(w)
+    f.draw(screen)
+    win(f)
+    f.draw(screen)
+    assert f.start.key == "comet" and f.next_wait == 0           # the level is over
+
+
+def test_every_level_can_be_flown_through(monkeypatch):
+    for chapter in missions.CHAPTERS[1:]:
+        f, screen = campaign_flight(monkeypatch, chapter.missions[0].key)
+        for m in chapter.missions:
+            assert f.world.mission.mission is m
+            for _ in range(20):
+                f.update(DT)
+            f.draw(screen)
+            assert f.world.player and not f.world.mission.done
+            win(f)
+            if missions.follows(m):
+                f.go_on()
+        assert missions.follows(m) is None
+
+
+def test_the_last_boss_takes_the_place_of_the_two_holes(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "needle")
+    f.world.player.parts[0].damage = 0.3
+    parts, w = list(f.world.player.parts), f.world
+    win(f)
+    f.go_on()
+    assert f.world is not w and f.world.kraken and f.world.player.parts == parts and f.flash == 1
+    f.draw(screen)
+
+
+def test_a_ship_changed_in_the_hangar_comes_out_into_the_same_world(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    game.editor.switch(False)
+    press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    game.editor.choose(find_mission("rocks"))
+    press(pygame.K_RETURN)
+    f = game.screen
+    f.world.broken = 7
+    for _ in range(20):
+        game.frame([], DT)
+    press(pygame.K_ESCAPE)
+    assert game.screen is game.editor and game.parked is f
+    game.editor.go(levels.TEST)                                 # a test flight does not disturb it
+    assert game.screen is not f
+    press(pygame.K_ESCAPE)
+    game.editor.open("corsair")
+    game.editor.choose(find_mission("rocks"))
+    press(pygame.K_RETURN)
+    w = f.world
+    assert game.screen is f and missions.broken(w) == 7 and len(w.player.parts) == len(Design.load("corsair").parts)
+    assert w.crafts == [w.player]
+    for _ in range(30):
+        game.frame([], DT)
+    assert w.at_base()
+    w.player.pos = w.player.pos + (0, 500.0)
+    game.frame([], DT)
+    press(pygame.K_ESCAPE)                                      # in mid flight: the mission starts again
+    press(pygame.K_RETURN)
+    assert game.screen is not f and missions.broken(game.screen.world) == 0
+
+
+def test_station_holds_a_ship_and_fills_it_up():
+    w = levels.make_world(Design.load("scout").flight_parts(), "twins")
+    w.populate, w.asteroids = lambda: None, []
+    tank = next(p for p in w.player.parts if p.kind == "tank")
+    tank.fuel = 1.0
+    w.player.vel = w.player.vel + (3.0, 0)
+    run(w, 20)
+    assert w.at_base() and tank.fuel > 3
+    w.player.vel = w.player.vel + (0, 20.0)
+    run(w, 5)
+    assert not w.at_base()
 
 
 def test_black_hole_dive_can_be_done():
     """Slow down to dive, then burn forwards on the way out, with no more speed than the scout's fuel gives."""
-    w = World(Design.load("scout").flight_parts(), next(m for m in missions.MISSIONS if m.key == "hole"))
+    w = World(Design.load("scout").flight_parts(), find_mission("hole"))
     w.player.vel = w.player.vel * 0.8
     burnt = 0.0
     for _ in range(int(90 / DT)):
@@ -779,23 +921,31 @@ def test_black_hole_dive_can_be_done():
     assert w.mission.done and burnt < 200
 
 
-def test_ambush_sends_three_ships_in_all(monkeypatch):
+def test_battle_of_rust_sends_five_ships_once_the_player_is_up(monkeypatch):
     monkeypatch.setattr(hostiles, "steer", lambda *args: None)
-    w = mission("ambush")
-    seen = set()
-    for _ in range(int(40 / DT)):
+    w = mission("rust")
+    run(w, 8)
+    assert not hostiles.ships(w) and "Take off" in w.mission.goal.text(w)
+    put_in_orbit(w, "Rust", 900)
+    seen, most = set(), 0
+    for _ in range(int(60 / DT)):
         w.step()
-        for foe in hostiles.enemies(w):
+        foes = hostiles.ships(w)
+        most = max(most, len(foes))
+        for foe in foes:
             if w.time % 6 < DT:
                 w.hurt(foe, foe.parts.index(foe.command), 9)
             seen.add(id(foe.command))
-    assert w.mission.done and w.kills == 3 == len(seen)
+    assert w.mission.done and missions.kills(w) == 5 == len(seen) and most == 2
 
 
 def test_mothership_fights_holds_its_orbit_and_dies_with_its_core():
     random.seed(1)
     w = mission("mothership", "corsair")
     boss = w.boss.craft(w)
+    assert not w.fort.buildings
+    out = (boss.pos - w.boss.body.pos) / np.hypot(*(boss.pos - w.boss.body.pos))
+    w.player.pos, w.player.vel = boss.pos + out * 450, boss.vel.copy()
     height = np.hypot(*(boss.pos - w.boss.body.pos))
     launched = False
     for _ in range(int(20 / DT)):
@@ -837,7 +987,7 @@ def test_completed_missions_are_remembered_and_lead_to_the_next(tmp_path, monkey
     first = missions.MISSIONS[0]
     missions.complete(first)
     missions.complete(first)
-    assert missions.completed() == {"pebble"}
+    assert missions.completed() == {"rocks"}
     assert missions.after(first) is missions.MISSIONS[1] and missions.after(missions.MISSIONS[-1]) is missions.MISSIONS[-1]
     assert "missions" not in Design.names()
 
@@ -974,14 +1124,15 @@ def test_flight_keys_can_be_changed_and_swap():
 
 @pytest.mark.parametrize("name", SHIPS)
 def test_hover_can_land_every_starter_ship_on_pebble_from_orbit(name):
-    w = mission("pebble", name)
+    w = mission("trip", name)
+    put_in_orbit(w, "Pebble", 400)
     n, c = len(w.player.parts), Computer()
     c.choose(w, "hover")
     for _ in range(150):
         pilot(w, 1, "back", c)
-        if w.mission.done:
+        if w.mission.stage:
             break
-    assert w.mission.done and len(w.player.parts) == n
+    assert w.mission.stage == 1 and len(w.player.parts) == n
 
 
 def test_new_ion_thrusters_are_flown_by_the_computer_and_spare_the_battery():
@@ -1265,18 +1416,17 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     press(pygame.K_TAB)
     assert game.screen is game.menu
     game.frame([], DT)
-    names = [level.key for level in levels.LEVELS if level.free] + missions.MISSIONS
-    free = len(names) - len(missions.MISSIONS)
-    for (rect, _), start in zip(game.menu.buttons.items[:free], names):
-        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
-        assert game.editor.start == start
-    game.menu.scroll = game.menu.hidden          # the missions are further down
-    game.frame([], DT)
-    game.frame([], DT)
-    cards = game.menu.buttons.items[-len(missions.MISSIONS) - 2:-2]
-    for (rect, _), start in zip(cards, missions.MISSIONS):
-        game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
-        assert game.editor.start == start
+    seen = set()
+    while True:                                  # all the way down, a screen at a time
+        for rect, _ in game.menu.buttons.items[:-2]:
+            game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
+            seen.add(getattr(game.editor.start, "key", game.editor.start))
+        if game.menu.scroll >= game.menu.hidden:
+            break
+        game.menu.scroll = min(game.menu.hidden, game.menu.scroll + 300)
+        game.frame([], DT)
+    names = [level.key for level in levels.LEVELS if level.free] + [m.key for m in missions.MISSIONS + missions.EXTRA]
+    assert seen == set(names)
     press(pygame.K_ESCAPE)
     assert game.screen is game.editor
     game.editor.choose("twins")
@@ -2490,7 +2640,7 @@ def test_ships_can_stand_on_the_giant_planet(name):
 
 def climb(name, seconds=90):
     """Fly the mission with the flight controls: straight up first, then leaning over."""
-    w = levels.make_world(Design.load(name).flight_parts(), next(m for m in missions.MISSIONS if m.key == "giant"))
+    w = levels.make_world(Design.load(name).flight_parts(), find_mission("giant"))
     computer, planet, tank = Computer(), w.bodies[0], sum(p.fuel for p in w.player.parts if p.kind == "tank")
     for _ in range(int(seconds / DT)):
         c = w.player
@@ -2680,6 +2830,8 @@ def test_saucer_pulls_the_player_in_and_stops_without_its_beam():
 def test_saucer_mission_sends_six(monkeypatch):
     monkeypatch.setattr(saucers, "steer", lambda *args: None)
     w = mission("saucers", "corsair")
+    w.player.pos = w.player.pos + (0, 400.0)
+    w.player.vel = np.zeros(2)
     most = 0
     for _ in range(int(40 / DT)):
         w.step()
@@ -2689,7 +2841,7 @@ def test_saucer_mission_sends_six(monkeypatch):
         if w.time % 6 < DT:
             for f in foes:
                 w.hurt(f, f.parts.index(f.command), 9)
-    assert w.mission.done and w.kills == 6 and most == 3
+    assert w.mission.done and w.kills == 6 and most == 2
 
 
 # ---------------------------------------------------------------- wheels, and cows
@@ -2783,7 +2935,7 @@ def test_full_saucer_leaves_with_its_catch():
 
 
 def test_every_second_saucer_of_the_invasion_is_after_the_cows():
-    w = mission("saucers", "corsair")
+    w = mission("saucers", "corsair", "saucers")
     c = [hostiles.spawn(w, "saucer", np.array([0.0, 1000.0 + 50 * k]), np.zeros(2)) for k in range(4)]
     assert [x.command.saucer.rustler for x in c] == [False, True, False, True]
 
@@ -2793,7 +2945,7 @@ def test_every_second_saucer_of_the_invasion_is_after_the_cows():
 def test_whale_swallows_a_ship_that_stays_put_and_rocks_on_the_way():
     random.seed(2)
     np.random.seed(2)
-    w = mission("whale", "scout")
+    w = mission("whale", "scout", "whale")
     run(w, 60)
     assert w.player is None and any("swallowed" in e for e in w.events)
     run(w, 5)                                    # and swims on
@@ -2803,7 +2955,7 @@ def whale_ride(seconds, seed=1):
     """Harpoon the whale as it comes past, wind in, and sit on its back."""
     random.seed(seed)
     np.random.seed(seed)
-    w = mission("whale", "whaler")
+    w = mission("whale", "whaler", "whale")
     w.asteroids = list(w.whale.body)
     computer, side = Computer(), 0
     for k in range(int(seconds / DT)):
@@ -2858,7 +3010,7 @@ def test_tame_whale_eats_the_ships_that_come():
 
 @pytest.mark.parametrize("side", [0, 1])
 def test_whale_pushes_rocks_back_with_its_fins_to_speed_up(side):
-    w = mission("whale", "scout")
+    w = mission("whale", "scout", "whale")
     w.player.pos = w.player.pos + (0, 5000.0)    # far away, and it is told to swim straight on
     q = w.whale
     q.decide = lambda *_: (q.heading, 30.0)
@@ -2875,7 +3027,7 @@ def test_whale_pushes_rocks_back_with_its_fins_to_speed_up(side):
 
 
 def test_whale_leaves_hooked_rocks_alone_and_shoves_others_aside():
-    w = mission("whale", "scout")
+    w = mission("whale", "scout", "whale")
     q = w.whale
     root, _, _ = q.blade(q.fins[0])
     hooked = Asteroid(root + perp(q.way) * 60, (0, 0), 3)
@@ -2893,7 +3045,7 @@ def test_whale_leaves_hooked_rocks_alone_and_shoves_others_aside():
 
 @pytest.mark.parametrize("piece, gap, least, most", [(1, 60, 6, 15), (1, 400, 100, 999), (5, 60, 100, 999)])
 def test_only_close_rail_shots_to_the_head_can_kill_the_whale(piece, gap, least, most):
-    w = mission("whale", "longbow")
+    w = mission("whale", "longbow", "whale")
     q = w.whale
     q.decide, q.eat, q.speed = lambda *_: (q.heading, 0.0), lambda *_: None, 0.0
     b = q.body[piece]
@@ -2906,7 +3058,7 @@ def test_only_close_rail_shots_to_the_head_can_kill_the_whale(piece, gap, least,
 
 
 def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
-    w = mission("whale", "corsair")
+    w = mission("whale", "corsair", "whale")
     w.player.pos = w.player.pos + (0, 900.0)
     run(w, 3)
     body = w.whale.body
@@ -2973,60 +3125,44 @@ def test_small_rocks_burn_up_and_slow_ones_do_not():
     assert fast not in w.asteroids and slow in w.asteroids and w.broken == 0
 
 
-def test_what_leaves_the_round_world_comes_back_on_the_other_side():
-    w = mission("arena", "corsair")
-    rock = Asteroid((arena.RIM - 1, 0.0), (30, 6), 4)
-    w.asteroids = [rock]
-    w.player.pos, w.player.vel = np.array([0.0, -arena.RIM + 1]), np.array([0.0, -40.0])
-    w.slugs.append(rail.Slug(np.array([200.0, 200.0]), np.array([300.0, 300.0]), None))
-    run(w, 0.5)
-    assert rock.pos[0] < -arena.RIM + 20 and rock.vel[0] == pytest.approx(30, abs=1)
-    assert w.player.pos[1] > arena.RIM - 25 and w.player.vel[1] == pytest.approx(-40, abs=1)
-    assert np.hypot(*w.slugs[0].pos) <= arena.RIM + 1
-    assert w.ghosts([rock], 60)[0][1][0] > arena.RIM
-
-
-def test_arena_mission_ends_with_the_last_asteroid_and_free_flight_goes_on():
-    w = mission("arena", "corsair")
-    assert len(w.asteroids) == arena.ROCKS and not w.mission.done
-    w.asteroids = []
-    w.step()
-    assert w.mission.done
-    w = levels.make_world(Design.load("corsair").flight_parts(), "arena")
-    w.asteroids = []
-    run(w, arena.NEXT_WAVE + 0.5)
-    assert len(w.asteroids) == arena.ROCKS + 2
-
-
 def test_comet_hits_home_unless_something_is_done():
     w = mission("comet", "corsair")
-    assert w.threats[0].hits == pytest.approx(comet.COMING, abs=3)
-    w.comet.pos, w.comet.vel = w.threats[0].path[-25], w.comet.vel / np.hypot(*w.comet.vel) * 95
-    w.comet.vel = -w.comet.pos / np.hypot(*w.comet.pos) * 95
-    w.asteroids = [w.comet]
-    run(w, 40)
-    assert w.struck and not w.mission.done and "again" in w.mission.goal.text(w)
+    p, w.asteroids = w.peril, [w.peril.comet]
+    far = p.comet.pos - w.home.pos
+    assert p.threats[0].hits == pytest.approx(comet.COMING, abs=3)
+    assert np.hypot(*far) < 3300 and np.hypot(*p.comet.vel) < 20         # near enough to meet, and slow at first
+    p.comet.pos, p.comet.vel = w.home.pos + far / np.hypot(*far) * 1400, -far / np.hypot(*far) * 60
+    run(w, 14)
+    assert p.struck and not w.mission.done and "again" in w.mission.goal.text(w)
+
+
+def test_forecast_of_the_comet_comes_true():
+    w = mission("comet", "corsair")
+    p, w.asteroids, w.player = w.peril, [w.peril.comet], None
+    run(w, comet.COMING - 4)
+    assert not p.struck
+    run(w, 8)
+    assert p.struck
 
 
 def test_pushing_the_comet_aside_wins():
     w = mission("comet", "corsair")
-    w.asteroids = [w.comet]
+    p, w.asteroids = w.peril, [w.peril.comet]
     run(w, 1)
     assert not w.mission.done
-    way = w.comet.vel / np.hypot(*w.comet.vel)
-    w.comet.vel = w.comet.vel + np.array([-way[1], way[0]]) * 12
+    p.comet.vel = p.comet.vel + perp(p.comet.pos - w.home.pos) / np.hypot(*(p.comet.pos - w.home.pos)) * 27
     run(w, comet.SAFE + 1)
-    assert w.mission.done and not w.threats
+    assert w.mission.done and not p.threats
 
 
 def test_comet_breaks_into_comets_and_then_into_harmless_rocks():
     w = mission("comet", "corsair")
-    w.asteroids = [w.comet]
+    w.asteroids = [w.peril.comet]
     way = np.array([1.0, 0])
-    w.shatter(w.comet, way)
-    assert len(w.pieces) == 2
-    while w.pieces:
-        w.shatter(w.pieces[0], way)
+    w.shatter(w.peril.comet, way)
+    assert len(w.peril.pieces) == 2
+    while w.peril.pieces:
+        w.shatter(w.peril.pieces[0], way)
     assert w.asteroids and all(a.size < comet.DANGEROUS for a in w.asteroids)
     run(w, comet.SAFE + 1)
     assert w.mission.done
@@ -3242,7 +3378,7 @@ def test_a_small_hole_kills_a_ship_that_does_not_dodge():
 # ---------------------------------------------------------------- the ant lion
 
 def dunes(gap, name="corsair"):
-    w = mission("bug", name)
+    w = mission("bug", name, "bug")
     w.player.pos, w.player.vel = np.array([0.0, bug.RADIUS + gap]), np.zeros(2)
     return w
 
@@ -3303,11 +3439,9 @@ def test_career_unlocks_every_part_exactly_once():
 
 
 @pytest.mark.parametrize("key, ship, spare", [
-    ("pebble", "sparrow", ()), ("arena", "scout", ()), ("belt", "scout", ()), ("jump", "scout", ()), ("ambush", "scout", ()),
-    ("hole", "scout", ()), ("hopper", "scout", ()), ("comet", "scout", ()), ("needle", "scout", ()), ("giant", "whaler", ("harpoon", "tractor")),
-    ("stars", "voyager", ()), ("siege", "longbow", ("slugs",)), ("saucers", "corsair", ("field", "plasma")), ("farm", "buggy", ("harpoon",)),
-    ("whale", "whaler", ("tractor",)), ("bug", "longbow", ()),
-    ("mothership", "corsair", ("plasma",)), ("kraken", "corsair", ())])
+    ("rocks", "sparrow", ()), ("lap", "scout", ()), ("trip", "scout", ()), ("comet", "scout", ()), ("rust", "scout", ()),
+    ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma")), ("saucers", "corsair", ("ion", "plasma")),
+    ("whale", "whaler", ()), ("bug", "longbow", ()), ("flyby", "scout", ()), ("needle", "scout", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     """`spare` are parts of that ship that the mission does not need."""
     c = career.Career()
@@ -3318,17 +3452,25 @@ def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
     assert c.next().key == key and set(c.missing(Design.load(ship))) == set(spare)
 
 
-def test_first_ship_lands_on_pebble():
-    w = mission("pebble", career.FIRST_SHIP)
-    fly_down(w, 180)
-    assert w.mission.done and len(w.player.parts) == 4
+def test_old_careers_start_the_new_campaign_and_keep_their_ship():
+    parts.SAVE_DIR.mkdir(exist_ok=True)
+    old = {"on": True, "done": ["arena", "pebble", "comet"], "ship": ["mine", Design.load("scout").rows()]}
+    (parts.SAVE_DIR / career.FILE).write_text(json.dumps(old))
+    c = career.Career()
+    assert not c.done and c.ship is None and "mine" in Design.saved() and c.next() is missions.MISSIONS[0]
+    c.win(missions.MISSIONS[0])
+    assert career.Career().done == {"rocks"}
+    old["done"] = [str(n) for n in range(career.OLD_MISSIONS)]
+    (parts.SAVE_DIR / career.FILE).write_text(json.dumps(old))
+    c = career.Career()
+    assert c.finished and c.current().name == "mine" and "mine 2" not in Design.saved()
 
 
 def test_career_starts_small_and_remembers_progress_and_the_ship():
     e = career_editor()
     assert e.start is missions.MISSIONS[0] and e.names == ["sparrow"] and e.locked("laser") and not e.locked("gun")
     e.pick("laser")
-    assert e.tool is None and "Round and round" in e.note
+    assert e.tool is None and "There and back" in e.note
     e.pick("gun")
     e.paint(1, 0)
     assert e.career.win(missions.MISSIONS[2]) == () and e.career.win(missions.MISSIONS[0]) == ("side", "ammo")

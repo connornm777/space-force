@@ -163,19 +163,19 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Missions.** They are in the level menu. There are eighteen, from landing on
-Pebble to the thing in the black hole, in any order. The goal is at top right, and an
-arrow points to it. Finished missions are kept in `saves/`.
+**Campaign.** Thirteen missions in four levels: Home, Rust and Anvil, the desert, and the black holes. The missions of a level follow
+each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
+all of them in any order, and five more. Finished missions are kept in `saves/`.
+
+**The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
+slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Esc` there to change the ship; **Launch** brings it
+back out and the flight goes on where it was. Pressing `Esc` anywhere else ends the flight, and `F5` starts the current mission again.
 
 **Atmosphere.** Home and, more thinly, Roswell have air up to 150 above the ground, thickest at the bottom. It slows ships, shots, rocks
 and wreckage. Parts behind other parts are sheltered, so a narrow ship flies better. Nothing falls faster than about 45 near the ground for long.
 Small rocks that come in fast burn up. The dashed path takes the air into account.
 
-**Round and round.** A small round space that wraps around: whatever leaves on one side comes back in on the opposite side,
-and just beyond the edge you can see what is waiting there. The mission is to clear every asteroid. The hub in the middle refills ammo.
-In free flight a bigger wave follows each time.
-
-**Deep impact.** A comet will hit Home in four minutes. The orange line shows where it is heading, and turns green once
+**Deep impact.** The boss of the first level. A comet hits Home in under three minutes, so fly out to meet it. The orange line shows where it is heading, and turns green once
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
 air, but each big piece is a new danger.
 
@@ -199,13 +199,13 @@ to jump. While auto-balance is on it keeps its wheels down in the air, and rolls
 **Cattle rustlers.** Saucers fly low over the farm on Roswell and lift cows and people on board, three at a time, then leave with them.
 Shoot a saucer down and everybody on it floats back to the ground. In the other saucer level, every second saucer goes for the farms too.
 
-**They came from space.** Flying saucers come in three waves. They ignore inertia, fire short bursts, and use tractor
+**They came from space.** Six flying saucers come, one or two at a time. They ignore inertia, fire short bursts, and use tractor
 beams to throw rocks at you or drag you in. Shooting off the beam part stops that.
 
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
 in and stay on its back for 20 seconds. After that it swims to the mouse. Killing it wins too, but its blubber soaks up nearly
-everything. Once it is tame, enemy ships come for you. Steer it at them: it sucks in and swallows whatever is ahead of its mouth, and
+everything. Once it is tame, flying saucers come for you. Steer it at them: it sucks in and swallows whatever is ahead of its mouth, and
 four of them win the mission. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
 armed rail guns. Its eyes go out one by one as it weakens. Both levels can also be flown freely.
 
@@ -273,7 +273,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `warp.py` | The warp drive |
 | `voyage.py` | The two solar systems |
 | `air.py` | Atmospheres: drag and shooting stars |
-| `arena.py`, `comet.py` | The round level that wraps around, and the comet |
+| `base.py`, `comet.py` | The hangar out in the world, and the comet |
 | `kraken.py`, `bug.py` | What lives in the black hole, and in the desert |
 | `twins.py` | The level with two black holes |
 | `fluid.py` | The level filled with fluid |

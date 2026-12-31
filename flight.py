@@ -98,6 +98,9 @@ def make_clouds(n=256):
     return np.clip(glow + (4, 5, 12), 0, 90).astype(np.uint8)
 
 
+NEXT_WAIT = 6.0                        # seconds between a win and the next mission of the same level
+
+
 class Flight:
     def __init__(self, parts_factory, start, leave, speaker, keys=None, won=None):
         self.controls = keys or controls.Controls()
@@ -129,6 +132,39 @@ class Flight:
         self.messages, self.path, self.path_age = [], ([], None), 99
         self.gains = ()
         self.help = self.recorded = False          # recorded: this flight's mission is saved as done
+        self.next_wait, self.flash = 0.0, 0.0      # seconds until the next mission starts, and of white light after a change of place
+
+    def go_on(self):
+        """Start the next mission of the level, usually right where the last one ended."""
+        if self.start.start == self.world.mission.mission.start:
+            self.world.mission = missions.Run(self.start, self.world)
+        else:
+            parts = self.world.player.parts        # the same ship, with whatever is left of it
+            score, self.flash = self.world.score, 1.0
+            self.world = make_world(parts, self.start)
+            self.world.score = score
+            self.computer, self.map, self.map_zoom = Computer(self.controls), False, self.world.map_zoom
+            self.trigger = self.smiting = False
+            self.path_age = 99
+        self.recorded, self.gains, self.next_wait = False, (), 0.0
+        self.world.events.append(f"{missions.label(self.start)}: {self.start.name}")
+
+    @property
+    def at_hangar(self):
+        """Whether the ship can go into the hangar and come out again without losing this flight."""
+        return self.world.at_base() and not (self.world.peril and self.world.peril.struck)
+
+    def come_out(self, parts_factory):
+        """Fly on with a ship that was changed in the hangar."""
+        self.parts_factory = parts_factory
+        self.world.refit(parts_factory())
+        if self.next_wait > 0:
+            self.next_wait = 0.0
+            self.go_on()
+        self.computer = Computer(self.controls)
+        self.held.clear()
+        self.trigger = self.smiting = self.map = False
+        self.pan, self.path_age = np.zeros(2), 99
 
     # ------------------------------------------------------------ input
 
@@ -287,6 +323,13 @@ class Flight:
             missions.complete(run.mission)
             if self.won:
                 self.gains = self.won(run.mission)
+            if missions.follows(run.mission):
+                self.start, self.next_wait = missions.follows(run.mission), NEXT_WAIT
+        self.flash = max(0.0, self.flash - dt)
+        if self.next_wait > 0 and self.world.player:
+            self.next_wait -= dt
+            if self.next_wait <= 0:
+                self.go_on()
         for event in self.world.events:
             self.messages.append((event, 3.0))
         self.world.events.clear()
@@ -369,6 +412,8 @@ class Flight:
             if b.air:
                 self.draw_air(surf, b)
             self.draw_body(surf, b)
+        if self.world.base:
+            self.draw_base(surf, self.world.base)
         self.draw_path(surf)
         self.draw_fates(surf)
         world = self.world
@@ -385,8 +430,6 @@ class Flight:
                 self.draw_tail(surf, a)
             if not a.whale and self.visible(a.pos, a.radius * 1.2):
                 self.draw_asteroid(surf, a)
-        if world.rim:
-            self.draw_rim(surf)
         for craft in self.world.crafts:
             if craft.field_hits is not None and self.visible(craft.pos, craft.radius + weapons.FIELD_DEPTH):
                 self.draw_field(surf, craft)
@@ -450,6 +493,11 @@ class Flight:
         self.draw_hud(surf)
         self.draw_arming(surf)
         self.draw_targeting(surf)
+        if self.flash > 0:
+            veil = pygame.Surface(self.size)
+            veil.fill((255, 255, 255))
+            veil.set_alpha(int(255 * self.flash))
+            surf.blit(veil, (0, 0))
 
     def draw_fluid(self, surf):
         """Squeezed fluid is lighter, thinned out fluid darker, and what moves fast turns green. Specks drift along with it."""
@@ -1044,24 +1092,6 @@ class Flight:
                 end = start - way * random.uniform(2, 4 + 9 * hot) + perp(way) * side * random.uniform(0.2, 1.2)
                 pygame.draw.line(surf, color, self.px(start), self.px(end), max(1, int(0.25 * self.shown_zoom)))
 
-    def draw_rim(self, surf):
-        """The edge of a world that wraps around, and beyond it what is waiting on the other side."""
-        world, x_y = self.world, self.px((0, 0))
-        depth = 90.0
-        for a, place in world.ghosts(world.asteroids, depth):
-            if self.visible(place, a.radius * 1.2):
-                twin = copy.copy(a)
-                twin.pos = place
-                self.draw_asteroid(surf, twin)
-        for c, place in world.ghosts(world.crafts, depth):
-            if self.visible(place, c.radius + 3):
-                twin = copy.copy(c)
-                twin.pos = place
-                self.draw_craft(surf, twin)
-        z = self.shown_zoom
-        for k, color in ((3, (22, 60, 80)), (1.5, (45, 120, 150)), (0, (130, 220, 240))):
-            pygame.draw.circle(surf, color, x_y, (world.rim + k) * z, max(1, int(0.5 * z)) if k else 1)
-
     def draw_tail(self, surf, a):
         """Gas and dust streaming away from the sunlight, and a glow around the ice."""
         z, r = self.shown_zoom, a.size
@@ -1087,7 +1117,7 @@ class Flight:
 
     def draw_fates(self, surf):
         """Where the pieces of the comet are heading."""
-        for fate in self.world.fates:
+        for fate in self.world.peril.fates if self.world.peril else ():
             bad = fate.lowest < air.TOP
             color = (225, 110, 60) if bad else (70, 150, 90)
             dots = [self.px(p) for p in fate.path]
@@ -1229,6 +1259,46 @@ class Flight:
         crowded = any(o.reach > b.reach and math.hypot(*(o.pos - b.pos)) * self.shown_zoom < 45 for o in self.world.bodies)
         if (self.shown_zoom < 0.6 and not crowded) or self.world.curved and self.shown_zoom < 8:
             text(surf, b.name, (x, y + max(r, 4) + 6), DIM, 18, "midtop")
+
+    def draw_base(self, surf, base):
+        """The hangar: a pad with a building beside it, or a station in orbit. From far away only a mark is left."""
+        x, y = self.px(base.pos)
+        z = self.shown_zoom
+        if not (-300 * z < x < self.size[0] + 300 * z and -300 * z < y < self.size[1] + 300 * z):
+            return
+        if z < 0.8:
+            mark = [(x, y - 7), (x + 6, y - 1), (x + 6, y + 5), (x - 6, y + 5), (x - 6, y - 1)]
+            pygame.draw.polygon(surf, (150, 215, 255), mark)
+            if self.map:
+                text(surf, "Hangar", (x, y - 10), DIM, 16, "midbottom")
+            return
+        up, dark, light, glow = base.up, (62, 72, 92), (120, 134, 158), (150, 215, 255)
+        side, blink = perp(up), self.world.time % 1.6 < 0.8
+        if base.body is None:
+            at = lambda a, r: self.px(base.pos + r * np.array([math.cos(a), math.sin(a)]))
+            for k in range(8):                                  # a ring with an open middle, where the ship is held
+                a, b = 2 * math.pi * k / 8, 2 * math.pi * (k + 0.8) / 8
+                pygame.draw.polygon(surf, dark, [at(a, 22), at(b, 22), at(b, 27), at(a, 27)])
+                pygame.draw.lines(surf, light, True, [at(a, 22), at(b, 22), at(b, 27), at(a, 27)])
+                if blink != k % 2:
+                    pygame.draw.circle(surf, glow, at((a + b) / 2, 21), max(1, int(0.4 * z)))
+            for k in range(2):
+                a = math.pi * k
+                pygame.draw.polygon(surf, (48, 78, 130), [at(a - 0.12, 28), at(a + 0.12, 28), at(a + 0.08, 46), at(a - 0.08, 46)])
+            return
+        bend = lambda s: math.sqrt(max(0.0, base.body.radius ** 2 - s * s)) - base.body.radius      # the ground falls away to the sides
+        at = lambda s, height: self.px(base.pos + side * s + up * (height + bend(s)))
+        pygame.draw.polygon(surf, light, [at(-9, -0.1), at(9, -0.1), at(9, -1.2), at(-9, -1.2)])
+        for s in (-9, 9):
+            pygame.draw.circle(surf, WARN if blink else dark, at(s, 0.3), max(1, int(0.35 * z)))
+        hall = [at(16, -1), at(16, 7), at(19, 10), at(25, 11.5), at(31, 10), at(34, 7), at(34, -1)]
+        pygame.draw.polygon(surf, dark, hall)
+        pygame.draw.lines(surf, light, True, hall)
+        pygame.draw.polygon(surf, (26, 32, 46), [at(18, -0.5), at(18, 7), at(32, 7), at(32, -0.5)])
+        for s in (20, 25, 30):
+            pygame.draw.line(surf, glow, at(s - 1.2, 6.4), at(s + 1.2, 6.4), max(1, int(0.3 * z)))
+        pygame.draw.line(surf, light, at(37, -1), at(37, 15), max(1, int(0.3 * z)))
+        pygame.draw.circle(surf, BAD if blink else dark, at(37, 15), max(1, int(0.5 * z)))
 
     def draw_ground(self, surf, b):
         """Close to a big body, only draw the slice of its edge that is on screen."""
@@ -1400,8 +1470,15 @@ class Flight:
         text(surf, run.mission.name, (w - 16, 88), WARN, 22, "topright")
         craft = self.world.player
         if run.done:
-            text(surf, "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
-            text(surf, "Esc for the hangar" + ("" if career.LEFT_OUT in self.gains else " and the next mission") + ", or fly on", (w / 2, h * 0.27 + 38), INK, 24, "center")
+            level, goes_on = missions.chapter(run.mission), missions.follows(run.mission) is not None
+            text(surf, f"{level.name} complete" if level and not goes_on else "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
+            if goes_on and craft:
+                line = f"Next: {self.start.name}" + ("" if self.world.at_base() else ". Land at the hangar to change your ship")
+            elif career.LEFT_OUT in self.gains or run.mission in missions.EXTRA:
+                line = "Esc for the hangar, or fly on"
+            else:
+                line = "Esc for the hangar and the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")
+            text(surf, line, (w / 2, h * 0.27 + 38), INK, 24, "center")
             if self.gains:
                 text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
             return
@@ -1504,6 +1581,12 @@ class Flight:
             y += 20 if weapon_keys else 0
             if craft.landed and np.hypot(*craft.vel) < 1:
                 text(surf, "Landed: refuelling, charging, restocking, repairing", (16, y), WARN)
+                y += 20
+            elif self.world.at_base():
+                text(surf, "Docked: refuelling, charging, restocking, repairing", (16, y), WARN)
+                y += 20
+            if self.at_hangar:
+                text(surf, "At the hangar: press Esc to change your ship", (w / 2, h - 96), WARN, 24, "midbottom")
             if b.hole:
                 text(surf, f"Horizon radius {b.radius:.1f}", (16, y + 2), INK)
                 rate = self.world.clock_at(craft.pos)

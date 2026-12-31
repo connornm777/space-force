@@ -25,6 +25,11 @@ def enemies(world):
     return [c for c in world.crafts if c is not world.player and c.command]
 
 
+def ships(world):
+    """The enemies that fly, not those bolted to a planet."""
+    return [c for c in enemies(world) if c.anchor is None]
+
+
 def spawn(world, name=None, pos=None, vel=None):
     """Bring in a hostile ship, matching the player's speed unless told otherwise.
     Returns it, or None if there is no room."""
@@ -55,7 +60,7 @@ def update(world, dt):
     world.hostile_wait -= dt
     body = world.nearest_body(target.pos)
     high = world.altitude(target.pos, body) > world.clear_height
-    if world.hostile_wait <= 0 and high and len(enemies(world)) < world.most_hostiles:
+    if world.hostile_wait <= 0 and high and len(ships(world)) < world.most_hostiles:
         if spawn(world):
             world.hostile_wait = world.hostile_every
     for c in enemies(world):

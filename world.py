@@ -9,6 +9,7 @@ import air
 import droplet
 import harpoon
 import tractor
+from base import Pad
 import hostiles
 import lightning
 import missiles
@@ -167,8 +168,8 @@ class World:
         self.bug = None            # see bug.py
         self.ending = None         # see ending.py
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
-        self.fates = []            # where the pieces of a comet are going, see comet.py
-        self.rim = None            # radius of a world that wraps around, see arena.py
+        self.peril = None          # a comet that is going to hit a planet, see comet.py
+        self.base = None           # the hangar, see base.py
         self.herd = None           # cows and people, see herd.py
         self.pick_radius = 5.0     # how near the pointer has to be to a target to count
         self.hostile_wait = hostiles.FIRST_WAIT
@@ -187,9 +188,9 @@ class World:
         """Set up the planets and put the player's ship in place."""
         self.bodies = make_bodies(start)
         self.home = next((b for b in self.bodies if b.name == "Home"), None)
+        self.base = Pad(self.home) if self.home else None
         if start == "pad":
-            low = (craft.r[:, 1] - np.where(craft.wheels, WHEEL, 0.5)).min()
-            craft.pos = self.home.pos + (0, self.home.radius - low)
+            self.base.place(craft)
         else:
             body = self.home or self.bodies[0]
             r = 700 if body.hole else body.radius + 250
@@ -198,6 +199,26 @@ class World:
         if start == "hole":
             for _ in range(HOLE_ASTEROIDS // 2):
                 self.spawn_around_hole(self.bodies[0])
+
+    def at_base(self):
+        return bool(self.base and self.player and self.base.holds(self.player))
+
+    def sends_rustler(self):
+        """Whether the next flying saucer goes for the cows."""
+        return False
+
+    def refit(self, parts):
+        """Bring the player's ship out of the hangar again, after the pilot has changed it. The world stays as it was."""
+        old = self.player
+        if old:
+            self.crafts.remove(old)
+            self.hooks = [h for h in self.hooks if h.part not in old.parts]
+        if self.whale:
+            self.whale.saddle = None
+        self.tractor = self.targeting = self.course = self.warp = None
+        craft = Craft(parts, (0, 0))
+        self.base.place(craft)
+        self.player, self.crafts = craft, [craft, *self.crafts]
 
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
@@ -404,6 +425,10 @@ class World:
             self.mission.update(self, dt)
         harpoon.update(self, dt)
         tractor.update(self, dt)
+        if self.peril:
+            self.peril.update(dt)
+        if self.base:
+            self.base.update(self, dt)
         if self.player is None:
             self.warp = None
         for craft in list(self.crafts):
@@ -418,7 +443,7 @@ class World:
             if airborne and craft.landed and speed > 1:
                 self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
-            docked = craft.landed and craft is self.player and np.hypot(*craft.vel) < 1
+            docked = craft is self.player and (craft.landed and np.hypot(*craft.vel) < 1 or self.at_base())
             if craft.command:
                 craft.recharge((sum(p.type.solar for p in craft.parts) + DOCK_CHARGE * docked) * dt)
             if docked:
@@ -612,6 +637,9 @@ class World:
             a.glow = max(0.0, a.glow - dt)
 
     def land_asteroid(self, a, body):
+        if a.ice and self.peril and math.hypot(*(a.pos - body.pos)) < body.radius + a.radius:
+            self.peril.strike(a, body)
+            return
         hit = self.bounce(a, body)
         if hit is None:
             return
@@ -665,7 +693,7 @@ class World:
         if self.player is None:
             return
         here = self.player.pos
-        self.asteroids = [a for a in self.asteroids if self.away(a.pos) < ASTEROID_RANGE * 1.15]
+        self.asteroids = [a for a in self.asteroids if a.ice or self.away(a.pos) < ASTEROID_RANGE * 1.15]
         if self.warp and math.hypot(*self.player.vel) > 1.05 * warp.TOP_SPEED:      # too fast to see new ones coming
             return
         body = self.nearest_body(here)

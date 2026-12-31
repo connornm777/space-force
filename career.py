@@ -6,31 +6,29 @@ import parts
 from parts import PART_TYPES, Design
 
 FILE = "career.txt"                  # in the saves folder
+VERSION, OLD_MISSIONS = 2, 18        # of the saved career, and how many missions the first version had
 FIRST_SHIP = "sparrow"
 START = {"command", "gun", "thruster", "tank", "strut"}
 LEFT_OUT = "droplet"                 # the ship that is only for those who beat everything
 
 # For every mission: what the win unlocks, and building advice for the mission itself.
 STEPS = {
-    "pebble": (("side", "ammo"), "One thruster under a tank is enough here. To land, press the hover key (F) and then hold back (S). Short ships do not tip over."),
-    "arena": (("laser", "battery", "solar"), "Put side thrusters on both flanks, so you can dodge without turning. An ammo store keeps the guns firing."),
-    "belt": (("shock",), "A laser breaks rocks without using ammo. It needs a battery, and a solar panel to refill it."),
-    "jump": (("missile", "rack"), "You have to lift off this time: add thrusters or tanks until lift is well above 1x weight. Shock absorbers "
-             "underneath save a rough landing."),
-    "ambush": (("armor",), "Missiles chase ships that dodge your guns. Mount a launcher, and a missile store if you want more than two."),
-    "hole": (("ion",), "Rocks fall in along with you, so put armor where they may hit. Keep enough thrust to climb out again."),
-    "hopper": (("ram",), "These planets pull so weakly that ion thrusters help you hover and land, without any fuel."),
-    "comet": (("gyro",), "A battering ram on the nose lets you push the comet without breaking your ship. Bring several main thrusters."),
-    "needle": (("separator",), "A gyroscope turns the ship fast and keeps it steady between the two holes."),
-    "giant": (("warpdrive",), "Bring three or more main thrusters and plenty of tanks. A separator lets you drop the empty ones on the way up."),
-    "stars": (("rail",), "You need a warp drive, and two batteries give you two jumps. Keep the ship small and well braced, or turns will snap it."),
-    "siege": (("slugs",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, and landing refills it."),
-    "saucers": (("wheel",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first."),
-    "farm": (("harpoon",), "Build a car: two or more wheels in a row underneath, guns on top, and a thruster pointing down to jump."),
-    "whale": (("tractor",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
-    "bug": (("field",), "A rail gun hurts it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
-    "mothership": (("plasma",), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
-    "kraken": ((), "The end. Plasma goes right through an arm. Besides that, bring strong engines and enough fuel to outrun the dark."),
+    "rocks": (("side", "ammo"), "One thruster under a tank is enough to lift off. A second gun breaks rocks twice as fast. Land at the hangar when you run low."),
+    "lap": (("shock", "gyro"), "Put side thrusters on both flanks, so you can steer without turning. To land, press the hover key (F) and then hold back (S)."),
+    "trip": (("laser", "battery", "solar", "ram"), "Shock absorbers underneath save a rough landing. Short, wide ships do not tip over."),
+    "comet": (("missile", "rack", "armor"), "A battering ram on the nose lets you push the comet without breaking your ship. A laser melts ice well; it needs a "
+              "battery, and a solar panel to refill it."),
+    "rust": (("rail", "slugs"), "Missiles chase ships that dodge your guns. Mount a launcher, and armor where you get hit."),
+    "siege": (("field",), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
+              "and landing refills it."),
+    "mothership": (("tractor", "wheel"), "Force field, armor, missiles for its missiles, a laser for its generators: use everything you have."),
+    "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
+                "their rocks back."),
+    "whale": (("plasma",), "Bring a harpoon to hook it, and strong side thrusters to get out of its way."),
+    "bug": (("ion",), "Plasma and rail guns hurt it most. A tractor beam can catch its boulders and throw them back. Bring thrust to stay high."),
+    "flyby": (("separator",), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),
+    "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
+    "kraken": ((), "The end. Plasma goes right through an arm. Bring strong engines and enough fuel to outrun the dark, or a warp drive."),
 }
 
 
@@ -41,14 +39,28 @@ class Career:
         self.on, self.done, self.ship = True, set(), None    # the ship is (name, rows) as in a saved design
         try:
             data = json.loads((parts.SAVE_DIR / FILE).read_text())
+            if data.get("version", 1) < VERSION:
+                data = self.move_on(data)
             self.on, self.done, self.ship = data["on"], set(data["done"]) & set(STEPS), data["ship"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
         self.fresh = ()              # parts unlocked by the last win
 
+    @staticmethod
+    def move_on(data):
+        """A career from before the campaign had levels. It starts again, unless everything was won, and the ship is kept."""
+        if data["ship"]:
+            design = Design.read(*data["ship"])
+            if design.name not in Design.names() or design.rows() != Design.load(design.name).rows():
+                while design.name in Design.names():
+                    design.name += " 2"
+                design.save()
+        everything = len(data["done"]) >= OLD_MISSIONS
+        return {"on": data["on"], "done": list(STEPS) if everything else [], "ship": data["ship"] if everything else None}
+
     def save(self):
         parts.SAVE_DIR.mkdir(exist_ok=True)
-        (parts.SAVE_DIR / FILE).write_text(json.dumps({"on": self.on, "done": sorted(self.done), "ship": self.ship}) + "\n")
+        (parts.SAVE_DIR / FILE).write_text(json.dumps({"version": VERSION, "on": self.on, "done": sorted(self.done), "ship": self.ship}) + "\n")
 
     def restart(self):
         self.done, self.ship, self.fresh = set(), None, ()

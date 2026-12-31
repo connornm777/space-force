@@ -76,6 +76,12 @@ class Fort:
         for e in self.guns:
             self.run_gun(world, e, e.craft(world), dt)
 
+    def raze(self, world):
+        """Take the buildings away, as if they had been destroyed earlier."""
+        cores = [e.core for e in self.buildings]
+        world.crafts = [c for c in world.crafts if c.command not in cores]
+        self.buildings = []
+
     def lose(self, world, e):
         world.kills += 1
         world.score += GUN_SCORE if e.kind == "cannon" else BUILDING_SCORE

@@ -13,6 +13,9 @@ from ui import ACCENT, DIM, INK, LINE, PANEL, WARN, Buttons, text, wrapped
 CARD, GAP, EDGE, PICTURE = (320, 142), 14, 24, 88
 TOP, BOTTOM = 66, 70                  # height of the bars above and below the cards
 DONE = (110, 225, 140)
+# Missions that show something else than the place they start from.
+PICTURES = {"rocks": "orbit", "lap": "lap", "trip": "trip", "comet": "comet", "rust": "rust", "mothership": "mothership",
+            "saucers": "saucers", "whale": "whale", "bug": "bug"}
 
 
 def picture(key):
@@ -64,13 +67,27 @@ def picture(key):
         pygame.draw.polygon(s, (165, 60, 50), [(16, 132), (16, 104), (31, 90), (46, 104), (46, 132)])
         for x, y in ((96, 92), (134, 120)):
             draw_cow(s, lambda u, v: (x + 13 * u, y - 13 * v), 0.0)
-    elif key == "arena":
-        disc(88, 88, 78, (130, 220, 240), 3)
-        disc(88, 88, 9, (150, 160, 175))
-        for x, y, r in ((52, 48, 13), (132, 74, 10), (62, 128, 9), (118, 128, 14)):
-            disc(x, y, r, (130, 125, 115))
-        pygame.draw.polygon(s, INK, [(14, 78), (30, 88), (14, 98), (18, 88)])
-        pygame.draw.polygon(s, INK, [(158, 78), (174, 88), (158, 98), (162, 88)])
+    elif key == "lap":
+        disc(88, 88, 42, (70, 130, 190))
+        pygame.draw.arc(s, ACCENT, (20, 20, 136, 136), math.radians(100), math.radians(430), 3)
+        pygame.draw.polygon(s, ACCENT, [(76, 12), (76, 30), (94, 21)])
+        pygame.draw.polygon(s, INK, [(88, 28), (94, 36), (94, 47), (82, 47), (82, 36)])
+    elif key == "trip":
+        disc(34, 148, 48, (70, 130, 190))
+        disc(140, 38, 20, (150, 150, 155))
+        for k in range(6):
+            disc(68 + 9 * k, 100 - 9 * k, 3, ACCENT)
+            disc(82 + 9 * k, 116 - 9 * k, 3, INK)
+    elif key in ("rust", "mothership"):
+        disc(88, 300, 180, (190, 95, 60))
+        if key == "rust":
+            for x, y in ((48, 44), (122, 34), (100, 82)):
+                pygame.draw.polygon(s, (235, 80, 70), [(x, y + 13), (x + 11, y - 11), (x, y - 4), (x - 11, y - 11)])
+        else:
+            pygame.draw.polygon(s, (150, 60, 62), [(18, 62), (44, 40), (132, 40), (158, 62), (132, 84), (44, 84)])
+            pygame.draw.polygon(s, (90, 36, 42), [(60, 40), (74, 22), (102, 22), (116, 40)])
+            for x in (44, 66, 88, 110, 132):
+                disc(x, 62, 4, (255, 190, 120))
     elif key == "comet":
         disc(20, 172, 58, (70, 130, 190))
         for k in range(14):
@@ -210,10 +227,12 @@ class LevelMenu:
         surf.set_clip(view)
         y = TOP - self.scroll
         free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free])]
-        for title, items in free + [("Missions", missions.MISSIONS)]:
-            text(surf, title, (left, y + 6), INK, 26)
-            if title == "Missions":
-                text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (left + 100, y + 10), DIM)
+        campaign = [(f"{c.name}: {c.place}", c.missions) for c in missions.CHAPTERS]
+        extra = [] if progress else [("More missions", missions.EXTRA)]
+        for title, items in free + campaign + extra:
+            end = text(surf, title, (left, y + 6), INK, 26).right
+            if items[0] in missions.MISSIONS + missions.EXTRA:
+                text(surf, f"{sum(m.key in done for m in items)} of {len(items)} done", (end + 14, y + 10), DIM)
             y += 34
             for i, item in enumerate(items):
                 x, top = left + i % columns * (CARD[0] + GAP), y + i // columns * (CARD[1] + GAP)
@@ -247,7 +266,7 @@ class LevelMenu:
         active, hover = self.editor.start == start, not closed and seen.collidepoint(pygame.mouse.get_pos())
         pygame.draw.rect(surf, (36, 56, 90) if active else (38, 44, 62) if hover else PANEL, rect, border_radius=8)
         pygame.draw.rect(surf, ACCENT if active else LINE, rect, 2 if active else 1, border_radius=8)
-        key = item.start if mission else item.key
+        key = PICTURES.get(item.key, item.start) if mission else item.key
         if key not in self.pictures:
             self.pictures[key] = picture(key)
         surf.blit(self.pictures[key], (rect.x + 10, rect.y + 10))
@@ -257,8 +276,11 @@ class LevelMenu:
         if mission:
             if item.key in done:
                 text(surf, "done", (rect.x + 10 + PICTURE // 2, rect.y + PICTURE + 17), DONE, 20, "midtop")
-            gains = career.named(career.STEPS[item.key][0]) or "The droplet, a secret ship name"
-            text(surf, f"New: {gains}" if progress else "Good ships: " + ", ".join(item.ships), (x, rect.bottom - 9), WARN, 16, "bottomleft")
+            if progress:
+                note = "New: " + (career.named(career.STEPS[item.key][0]) or "The droplet, a secret ship name")
+            else:
+                note = "Good ships: " + ", ".join(item.ships)
+            text(surf, note, (x, rect.bottom - 9), WARN, 16, "bottomleft")
         if closed:
             veil = pygame.Surface(rect.size, pygame.SRCALPHA)
             veil.fill((12, 15, 24, 130))

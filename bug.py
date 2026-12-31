@@ -26,6 +26,7 @@ NEAR, REACH = 130.0, 290.0           # it hunts ships lower than this, and bites
 COIL, BITE = 0.7, 19.0               # it draws back this long before it lunges, and crushes everything this close to the middle of its jaws
 REST = 1.6                           # seconds that it lies there after a lunge
 SCORE = 4000
+FAR = 1500.0                        # it leaves ships alone that are further away than this
 
 
 def unit(v):
@@ -99,6 +100,9 @@ class Bug:
 
     # ------------------------------------------------------------ what it does
 
+    def far(self, craft):
+        return math.hypot(*(craft.pos - self.planet.pos)) > FAR
+
     def nearest_hole(self, pos):
         return min(self.holes, key=lambda h: math.hypot(*(pos - self.gate(h))))
 
@@ -114,7 +118,7 @@ class Bug:
         if self.mood == "dead":
             self.head = self.head + ((base - up * 60) - self.head) * 0.35 * dt
         elif self.mood == "under":
-            if craft and self.time <= 0:
+            if craft and self.time <= 0 and not self.far(craft):
                 near = self.nearest_hole(craft.pos)
                 self.hunting = self.prey(world, near)
                 sides = sorted(self.holes, key=lambda h: math.hypot(*(craft.pos + craft.vel - self.gate(h))))

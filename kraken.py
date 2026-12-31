@@ -8,11 +8,12 @@ import random
 import numpy as np
 
 import ending
+from base import Station
 from craft import perp
 from world import DT, HOLE_SPAWN_DELAY, Asteroid, Body, World
 
 HORIZON, SURFACE_GRAVITY = 40.0, 900.0
-START = 820.0                       # the player's first orbit
+START = 1400.0                      # where the station with the hangar is, and the player starts
 ARMS, JOINTS = 6, 15
 REACH, LONGEST = 520.0, 900.0       # how far from the hole an arm goes, and how far after somebody who hurts it
 THICK, THIN = 17.0, 3.5             # radius of an arm at its root and at its tip
@@ -499,6 +500,7 @@ class Lair(World):
         self.bodies = [hole]
         craft.pos, craft.vel = np.array([0.0, START]), np.array([hole.orbit_speed(START), 0.0])
         self.kraken = Kraken(self, hole)
+        self.base = Station(START, hole.orbit_speed(START))
         self.hostile_wait = 15.0
         for _ in range(ROCKS // 2):
             self.add_rock(random.uniform(350, 1000))

@@ -5,6 +5,7 @@ import random
 import numpy as np
 
 import weapons
+from base import Station
 from craft import perp
 from world import DT, MAX_CLOCK_RATIO, MIN_CLOCK, Asteroid, Body, World
 
@@ -28,8 +29,8 @@ class Twins(World):
         self.threaded, self.side = 0, None       # times the player went between them, and which side they are on
         self.meeting = []                        # where the holes will be when the player gets closest to the middle
         self.place_holes()
-        craft.pos = np.array([0.0, START])
-        craft.vel = np.array([self.orbit_speed(START), 0.0])
+        self.base = Station(START, self.orbit_speed(START))
+        self.base.place(craft)
         for _ in range(ROCKS // 2):
             self.add_rock()
 

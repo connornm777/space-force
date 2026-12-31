@@ -6,13 +6,14 @@ import numpy as np
 
 import air
 from craft import perp
-from world import DT, Asteroid, Body, World
+from world import Asteroid
 
-SIZE, DANGEROUS = 42.0, 12.0        # radius of the comet; pieces smaller than the second burn up in the air
-SOFTNESS = 1.0                      # it is ice, so it breaks far more easily than a rock of this size would
-COMING = 240.0                      # seconds until it hits
-SPEED, TILT = 100.0, 0.25           # speed at the ground, and how far from straight down (radians)
-DEBRIS, LOOK = 16, 0.5              # rocks around it; seconds between forecasts
+SIZE, DANGEROUS = 32.0, 12.0        # radius of the comet; pieces smaller than the second burn up in the air
+SOFTNESS = 1.3                      # it is ice, so it breaks far more easily than a rock of this size would
+COMING = 160.0                      # seconds until it hits
+SPEED, TILT = 73.5, 0.25            # speed at the ground, and how far from straight down (radians)
+FROM = (1.9, 2.6)                   # directions it may come from, away from Pebble
+DEBRIS, LOOK = 8, 0.5              # rocks around it; seconds between forecasts
 SAFE = 3.0                          # seconds the forecast has to stay good
 SUN = np.array([0.94, 0.34])        # direction the sunlight comes from; the tail points away from it
 
@@ -47,14 +48,17 @@ def foresee(body, piece):
     x, y = (piece.pos - body.pos).tolist()
     vx, vy = piece.vel.tolist()
     reach, time, lowest, path = body.radius + piece.radius, 0.0, math.inf, [piece.pos]
+    falling = False
     for k in range(900):
         r = math.hypot(x, y)
         lowest = min(lowest, r - reach)
         if r < reach:
             return Fate(piece, path, time, lowest)
-        if x * vx + y * vy > 0:                     # on its way out again
-            if r > 3 * body.radius or lowest > 5 * body.radius:
-                break
+        if x * vx + y * vy <= 0:
+            falling = True
+        elif (falling and (r > 3 * body.radius or lowest > 5 * body.radius)          # it has passed and is on its way out again
+              or (vx * vx + vy * vy) / 2 > body.mu / r):                          # or it never comes back
+            break
         dt = min(2.0, max(0.03, 0.01 * r / math.hypot(vx, vy)))
         g = -body.mu / r ** 3
         vx, vy = vx + g * x * dt / 2, vy + g * y * dt / 2
@@ -67,79 +71,66 @@ def foresee(body, piece):
     return Fate(piece, path, None, lowest)
 
 
-class Approach(World):
-    """Deep space next to the comet, on the same course towards Home."""
-    most_hostiles, map_zoom = 0, 0.03
+class Peril:
+    """A comet that falls towards a planet, and the watch on where its pieces are going."""
 
-    def arrange(self, craft, start):
-        planet = Body("Home", np.zeros(2), 600, 6, math.inf, (70, 130, 190), air=1.0)
-        self.bodies, self.home, self.hostile_wait = [planet], planet, math.inf
-        side = random.choice((-1, 1))
-        pos, vel = self.back_from_impact(planet, side)
+    def __init__(self, world, planet):
+        self.world, self.planet = world, planet
+        pos, vel = self.back_from_impact()
         self.comet = Comet(pos, vel, SIZE)
-        self.asteroids = [self.comet]
+        world.asteroids.append(self.comet)
         self.struck, self.look, self.fates, self.calm = False, 0.0, [], 0.0
-        way = vel / math.hypot(*vel)
-        craft.pos, craft.vel = pos - way * 40 + perp(way) * 105, vel.copy()
-        craft.angle = math.atan2(way[1], way[0]) - math.pi / 2
-        while len(self.asteroids) < DEBRIS + 1:
+        for _ in range(DEBRIS):
             a, r = random.uniform(0, 2 * math.pi), random.uniform(90, 420)
             spot = pos + r * np.array([math.cos(a), math.sin(a)])
-            if math.hypot(*(spot - craft.pos)) > 40:
-                self.asteroids.append(Asteroid(spot, vel + np.random.uniform(-1.5, 1.5, 2), random.uniform(1.5, 5)))
+            world.asteroids.append(Asteroid(spot, vel + np.random.uniform(-1.5, 1.5, 2), random.uniform(1.5, 5)))
         self.watch()
 
-    @staticmethod
-    def back_from_impact(planet, side):
+    def back_from_impact(self):
         """Where it has to be now to hit in COMING seconds: the fall, run backwards from the ground."""
-        a = random.uniform(1.0, 2.1)
+        a = random.uniform(*FROM)
         out = np.array([math.cos(a), math.sin(a)])
-        pos = planet.pos + out * (planet.radius + SIZE)
-        vel = SPEED * (out * math.cos(TILT) + side * perp(out) * math.sin(TILT))
+        rel = out * (self.planet.radius + SIZE)
+        vel = SPEED * (out * math.cos(TILT) + perp(out) * math.sin(TILT))
         step = 0.02
         for _ in range(int(COMING / step)):
-            rel = pos - planet.pos
-            vel = vel - rel * (planet.mu / math.hypot(*rel) ** 3 * step)
-            pos = pos + vel * step
-        return pos, -vel
+            vel = vel - rel * (self.planet.mu / math.hypot(*rel) ** 3 * step)
+            rel = rel + vel * step
+        return self.planet.pos + rel, -vel
 
     @property
     def pieces(self):
-        return [a for a in self.asteroids if isinstance(a, Comet)]
+        return [a for a in self.world.asteroids if isinstance(a, Comet)]
 
     def watch(self):
-        self.fates = [foresee(self.home, p) for p in self.pieces]
+        self.fates = [foresee(self.planet, p) for p in self.pieces]
 
     @property
     def threats(self):
         """Pieces that will hit, or come so low that the air catches them. The first to arrive comes first."""
         return sorted((f for f in self.fates if f.lowest < air.TOP), key=lambda f: math.inf if f.hits is None else f.hits)
 
-    def step(self):
-        super().step()
-        self.look -= DT
+    def update(self, dt):
+        self.look -= dt
         if self.look <= 0:
             self.look = LOOK
             self.watch()
-        self.calm = 0.0 if self.threats or self.struck else self.calm + DT
+        self.calm = 0.0 if self.threats or self.struck else self.calm + dt
 
-    def land_asteroid(self, a, body):
-        if not isinstance(a, Comet) or math.hypot(*(a.pos - body.pos)) > body.radius + a.radius:
-            super().land_asteroid(a, body)
-            return
-        self.asteroids.remove(a)
-        ground = body.pos + (a.pos - body.pos) * body.radius / math.hypot(*(a.pos - body.pos))
+    def strike(self, piece, body):
+        """A big piece has come down."""
+        world = self.world
+        world.asteroids.remove(piece)
+        out = piece.pos - body.pos
+        ground = body.pos + out * body.radius / math.hypot(*out)
         for _ in range(3):
-            self.burst(ground, a.vel * -0.2, 90)
-        self.blasts.append([ground, 0.0])
-        self.noise("boom", self.player.pos if self.player else ground)
+            world.burst(ground, piece.vel * -0.2, 90)
+        world.blasts.append([ground, 0.0])
+        world.noise("boom", world.player.pos if world.player else ground)
         if not self.struck:
-            self.events.append("The comet hit Home")
+            world.events.append(f"The comet hit {body.name}")
         self.struck = True
 
     @property
     def averted(self):
         return not self.struck and self.calm >= SAFE
-
-    def populate(self):
-        """Nothing new comes along."""
