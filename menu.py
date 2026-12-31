@@ -14,7 +14,7 @@ TOP, BOTTOM = 66, 70                  # height of the bars above and below the c
 DONE = (110, 225, 140)
 # Missions that show something else than the place they start from.
 PICTURES = {"rocks": "orbit", "lap": "lap", "trip": "trip", "comet": "comet", "rust": "rust", "mothership": "mothership",
-            "saucers": "saucers", "farm": "farm", "shotgun": "shotgun", "gold": "gold", "carrier": "carrier", "whale": "whale", "spiders": "spiders", "queen": "queen"}
+            "saucers": "saucers", "farm": "farm", "shotgun": "shotgun", "crossing": "crossing", "feed": "feed", "flyby": "flyby", "gold": "gold", "carrier": "carrier", "whale": "whale", "spiders": "spiders", "queen": "queen"}
 
 
 def picture(key):
@@ -65,7 +65,7 @@ def picture(key):
         for x, y in ((96, 92), (134, 120)):
             draw_cow(s, lambda u, v: (x + 13 * u, y - 13 * v), 0.0)
     elif key == "shotgun":
-        disc(88, 330, 210, (70, 130, 190))
+        disc(88, 330, 210, (110, 135, 95))
         pygame.draw.polygon(s, (30, 90, 58), [(124, 0), (148, 0), (166, 128), (106, 128)])
         for x, size in ((136, 26),):
             draw_gray(s, lambda u, v: (x + size * u, 100 - size * v), 0.5, -1, math.pi)
@@ -82,6 +82,19 @@ def picture(key):
             disc(x, y, r, (246, 200, 70))
         pygame.draw.line(s, (255, 250, 215), (88, 50), (112, 50), 2)
         pygame.draw.line(s, (255, 250, 215), (100, 38), (100, 62), 2)
+    elif key == "crossing":
+        disc(18, 150, 52, (70, 130, 190))
+        disc(146, 34, 38, (190, 95, 60))
+        for k in range(7):
+            disc(60 + 9 * k, 108 - 8 * k, 3, ACCENT)
+    elif key == "feed":
+        hole(66, 104, 21)
+        hole(116, 74, 21)
+        for x, y, r in ((22, 34, 9), (40, 48, 7), (150, 142, 10), (134, 126, 6)):
+            disc(x, y, r, (150, 140, 125))
+    elif key == "flyby":
+        hole(96, 100, 32)
+        pygame.draw.arc(s, ACCENT, (34, 34, 124, 124), math.radians(20), math.radians(215), 3)
     elif key == "lap":
         disc(88, 88, 42, (70, 130, 190))
         pygame.draw.arc(s, ACCENT, (20, 20, 136, 136), math.radians(100), math.radians(430), 3)

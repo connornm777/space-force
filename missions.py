@@ -308,6 +308,11 @@ def whale_prey(world):
     return loose_spider(world) if world.whale.saddle else world.whale.body[0].pos
 
 
+def leave_home(world):
+    world.base = world.pads[1]
+    world.base.place(world.player)
+
+
 def meet_mothership(world):
     """It comes to Rust, on the far side from the player."""
     rust = body(world, "Rust")
@@ -369,6 +374,27 @@ def first_piece(world):
     return world.peril.threats[0].piece.pos if world.peril.threats else None
 
 
+def feed_state(world):
+    if world.merged:
+        return "They are one"
+    if world.plunge:
+        return "They are falling into each other. Get away!"
+    return f"Feed asteroids to the black holes: {min(world.fed / world.MEAL, 1):.0%}"
+
+
+def hole_place(world):
+    return None if world.plunge or world.player is None else nearest_hole(world)[1]
+
+
+def awaken(world):
+    """The hole of the mission before was this one all along."""
+    if world.kraken is None:
+        world.wake()
+        world.kraken.call(world, world.bodies[0].pos)
+        world.events.append("The black hole has opened an eye")
+    stay_cut(world)
+
+
 def stay_cut(world):
     world.kraken.regrows = False
 
@@ -423,6 +449,9 @@ CHAPTERS = [
                 [Goal(comet_state, lambda w: w.peril.averted, first_piece)], bring_comet, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 2", "Rust and Anvil", [
+        Mission("crossing", "The long way to Rust", "Leave Home behind and fly to Rust, another planet. Get up to speed, coast across, and turn "
+                "round to brake before you get there. There is a hangar on Rust too.", "fort",
+                [land("Rust", "Land on Rust", lambda w: w.pads[0].pos)], leave_home, ships=["scout", "two-stage"]),
         Mission("rust", "Battle of Rust", "Hostile ships are circling Rust. Take off and destroy all five. The hangar here fixes and "
                 "refills your ship.", "fort",
                 [shoot_down("Hostile ships", 5)], None, send("raider", (1, 2, 2), 5.0), ships=["corsair"]),
@@ -436,9 +465,10 @@ CHAPTERS = [
                 meet_mothership, ships=["corsair"]),
     ]),
     Chapter("Level 3", "Flying saucers", [
-        Mission("shotgun", "Get off my lawn", "Strange lights over a farm on Home. You are on foot with a shotgun: A and D walk, W jumps, "
-                "and the mouse aims and shoots. Jump over their phaser bolts.", "homestead",
-                [Goal(raid_state, lambda w: w.raid.shot >= w.raid.total, nearest_gray)], ships=["any, you leave it behind"]),
+        Mission("shotgun", "Get off my lawn", "Strange lights over a farm on Roswell. You are on foot with a shotgun: A and D walk, W jumps, "
+                "and the mouse aims and shoots. Jump over their phaser bolts, then walk to the hangar and get a ship.", "homestead",
+                [Goal(raid_state, lambda w: w.raid.shot >= w.raid.total, nearest_gray),
+                 Goal(lambda w: "Walk into the hangar", lambda w: w.player.at_door(w.base), lambda w: w.base.pos + 25 * perp(w.base.up))], ships=["any, you leave it behind"]),
         Mission("farm", "Cattle rustlers", "Flying saucers are stealing cows and people from the farms. Protect them: shoot the saucers down, "
                 "by car or from the air. Whoever is on board floats back to safety.", "roswell",
                 [Goal(farm_state, lambda w: kills(w) >= 4, nearest_enemy)], None, send_rustlers, ships=["buggy", "corsair"]),
@@ -467,25 +497,28 @@ CHAPTERS = [
                 [Goal(queen_state, lambda w: w.queen.dead, lambda w: w.queen.body[2].pos)], bring_queen, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 5", "Black holes", [
-        Mission("flyby", "Close pass", "Two black holes circle each other. Swing past one of them, close enough to feel it, and come back "
-                "out. Your clock runs slow down there.", "twins",
-                [Goal(lambda w: f"Get within {CLOSE:.0f} of a black hole's centre ({nearest_hole(w)[0]:.0f} now)",
-                      lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
-                 Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
-                ships=["scout", "two-stage"]),
-        Mission("needle", "Thread the needle", "Now fly between the two holes and get away. Brown "
+        Mission("needle", "Thread the needle", "Two black holes circle each other. Fly between them and get away. Brown "
                 "circles show where they will be when you arrive.", "twins",
                 [Goal(lambda w: f"Fly between the black holes ({middle(w):.0f} from the middle)", lambda w: w.threaded > w.mission.threads,
                       lambda w: np.zeros(2)),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
                 ships=["scout", "two-stage"]),
-        Mission("kraken", "The hungry dark", "The two holes have become one, and something lives in it. Cut off all six of its arms before "
+        Mission("feed", "Feeding time", "Throw asteroids into the two holes. Every one brings them closer together, until they fall into each "
+                "other. A tractor beam or harpoon can throw, or just push. Aim near a hole and it does the rest. Then keep your distance.", "twins",
+                [Goal(feed_state, lambda w: w.merged and w.ripple > 2, hole_place)], lambda w: w.feed_them(), ships=["whaler"]),
+        Mission("flyby", "Close pass", "The two holes have become one. Swing past it, close enough to feel it, and come back out. Your clock runs slow "
+                "down there. It is only a black hole. Nothing lives in those.", "kraken",
+                [Goal(lambda w: f"Get within {CLOSE:.0f} of a black hole's centre ({nearest_hole(w)[0]:.0f} now)",
+                      lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
+                 Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
+                lambda w: w.sleep(), ships=["scout", "two-stage"]),
+        Mission("kraken", "The hungry dark", "The hole has opened an eye. Something lives in it after all. Cut off all six of its arms before "
                 "they drag you in. It will not like that, so be ready to run.", "kraken",
                 [Goal(lambda w: f"Cut off its arms: {w.kraken.cut} of 6", lambda w: w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
                  Goal(thrown, lambda w: w.kraken.phase in ("man", "judged", "dead")),
                  Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
-                stay_cut, ships=["corsair", "longbow"]),
+                awaken, ships=["corsair", "longbow"]),
     ]),
 ]
 MISSIONS = [m for chapter in CHAPTERS for m in chapter.missions]

@@ -163,7 +163,7 @@ they break off, and a hostile is beaten when its command module goes.
 **Asteroids.** They keep to belts around some planets and the sun, drawn as two thin rings when you zoom out. The space in between is clear. Small ones break at one shot. Bigger ones take several, and crack more and more
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
-**Campaign.** Eighteen missions in five levels: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
+**Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
 each other in the same world, a few seconds after each win. The goal is at top right, and an arrow points to it. The sandbox has
 all of them in any order, and one more. Finished missions are kept in `saves/`.
 
@@ -189,9 +189,12 @@ nothing left it evaporates, and what it was becomes clear.
 **Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
 to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.
 
-**Get off my lawn.** The only mission on foot: a farmer on Home with a shotgun against five grays, two and then three. `A` and `D` walk, `W`
+**The long way to Rust.** Home, Rust and Anvil share one map. This first mission starts on Home, and Rust is about 5,500 away. Both have a hangar.
+
+**Get off my lawn.** The only mission on foot: a farmer on Roswell with a shotgun against five grays, two and then three. `A` and `D` walk, `W`
 jumps, and the mouse aims and shoots. Their phaser bolts are slow enough to jump over. The gun holds six shells and reloads by itself.
 The farmer can take about five hits and recovers after a few seconds without one.
+Afterwards, walk into the hangar to get to the ship builder.
 
 **Cattle rustlers.** Saucers fly low over the farms on Roswell and lift cows and people on board, three at a time, then leave with them.
 Shoot a saucer down and everybody on it floats back to the ground. Lose all 24 and you have to start again.
@@ -209,6 +212,9 @@ in and stay on its back for 20 seconds. After that it swims to the mouse. Killin
 everything. Once it is tame, steer it at spiders: it sucks in and swallows whatever is ahead of its mouth, and
 four of them win the mission. Some settle on its skin, and with three or more there it is in too much pain to eat, so shoot them off. Only shots at the head from less than about 80 away do all their damage, and it takes about ten slugs from fully
 armed rail guns. Its eyes go out one by one as it weakens. It can also be flown freely.
+
+**Black holes.** Fly between the two holes, then feed them asteroids: each one that falls in brings them closer, until they merge into one.
+Next comes a close pass around that hole, and then it opens an eye.
 
 **Gold rush.** Golden asteroids circle Sahra, the insects' planet, and they are what the war is about. Catch them with a harpoon or
 tractor beam and drop them in either of the two bins on Oasis, next to the hangar. A whole one holds 100 tons and 300 are needed. They are heavy and hard

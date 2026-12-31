@@ -341,6 +341,10 @@ class Flight:
             missions.complete(run.mission)
             if self.won:
                 self.gains = self.won(run.mission)
+            if self.world.player and self.world.player.walker:       # through the door of the hangar, to the ship builder
+                self.speaker.play_from(self.cam, self.world.noises)
+                self.leave()
+                return
             if missions.follows(run.mission):
                 self.start, self.next_wait = missions.follows(run.mission), NEXT_WAIT
         self.flash = max(0.0, self.flash - dt)
@@ -458,6 +462,13 @@ class Flight:
                 self.draw_crew(surf, owner.crew)
         if world.mine:
             self.draw_bins(surf, world.mine)
+        ripple = getattr(world, "ripple", math.inf)
+        if ripple < 5:                             # two holes have just become one, and space rings like a bell
+            for k in range(4):
+                far = 420 * (ripple - 0.35 * k)
+                if far > 0:
+                    pygame.draw.circle(surf, tuple(int(c * (1 - ripple / 5)) for c in (170, 200, 255)), self.px(np.zeros(2)),
+                                       far * self.shown_zoom, max(1, 5 - k))
         if world.kraken:
             self.draw_kraken(surf, world.kraken)
         for b in world.bugs:

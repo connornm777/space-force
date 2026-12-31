@@ -1,4 +1,4 @@
-"""Home on foot: a farmer with a shotgun, and the first grays that come for the cows.
+"""On foot: a farmer with a shotgun, and the first grays that come for the cows.
 
 The farmer stands in for the player's ship: a single command module that walks, jumps and shoots."""
 import math
@@ -7,12 +7,9 @@ import random
 import numpy as np
 
 import weapons
-from base import Pad
 from craft import Craft, perp
-from herd import Herd
 from parts import Part
 from visitors import GRAY_SCORE, Gray
-from world import DT, World, make_bodies
 
 WALK, HASTE = 9.0, 9.0               # speed, and how quickly it is reached
 JUMP, WEIGHT = 11.0, 22.0            # speed of a jump, and how fast it ends. People hop, they do not float like ships
@@ -57,6 +54,10 @@ class Farmer(Craft):
     @property
     def up(self):
         return np.array([math.cos(self.place), math.sin(self.place)])
+
+    def at_door(self, pad):
+        """Whether the farmer stands in front of the hangar, see Flight.draw_base."""
+        return self.height == 0 and abs((self.place - pad.angle) * self.planet.radius - 25) < 5
 
     @property
     def health(self):
@@ -148,7 +149,8 @@ class Scout(Gray):
 class Raid:
     """The grays on the ground, one group after the other."""
 
-    def __init__(self):
+    def __init__(self, planet):
+        self.planet = planet
         self.crew, self.wave, self.wait, self.shot = [], 0, ARRIVE, 0
         self.total = sum(WAVES)
 
@@ -162,7 +164,7 @@ class Raid:
             self.wait = ARRIVE
             for k in range(WAVES[self.wave]):
                 side = 1 if (k + self.wave) % 2 else -1
-                g = Scout(self, world.home, world.player.place + side * random.uniform(24, 34) / world.home.radius)
+                g = Scout(self, self.planet, world.player.place + side * random.uniform(24, 34) / self.planet.radius)
                 self.crew.append(g)
                 world.asteroids.append(g)
             self.wave += 1
@@ -181,39 +183,3 @@ class Raid:
             world.score += GRAY_SCORE
             world.burst(g.pos, np.zeros(2), 14)
             world.noise("sizzle", g.pos)
-
-
-class Homestead(World):
-    """A farm on Home, some way from the hangar. The pilot goes on foot here."""
-    zoom, map_zoom, most_hostiles = 22.0, 0.12, 0
-    FARM = math.pi / 2 - 0.35
-
-    def arrange(self, craft, start):
-        self.bodies = make_bodies("pad")
-        self.home = next(b for b in self.bodies if b.name == "Home")
-        self.base = Pad(self.home)
-        self.hostile_wait = math.inf
-        self.herd = Herd(self.home, (self.FARM,), 10)
-        self.raid = Raid()
-        self.player = Farmer(self.home, self.FARM - 14 / self.home.radius)
-        self.crafts = [self.player]
-
-    def populate(self):
-        pass                         # no rocks: they would only rain on the farm
-
-    def step(self):
-        super().step()
-        self.raid.update(self, DT)
-
-    def hurt(self, craft, i, amount):
-        if craft is not self.player:
-            super().hurt(craft, i, amount)
-            return
-        part = craft.parts[i]
-        part.damage += amount * 1500 / part.type.crush / part.tough
-        craft.unhurt = 0.0
-        if part.damage >= 1:
-            self.burst(craft.pos, craft.vel, 14)
-            self.noise("help", craft.pos)
-            self.crafts.remove(craft)
-            self.player = None

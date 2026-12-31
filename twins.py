@@ -1,15 +1,20 @@
-"""Two black holes circling each other. Both pull on everything at once, and both bend light."""
+"""Two black holes circling each other. Both pull on everything at once, and both bend light.
+
+When enough rocks are fed to them they spiral into each other and become one."""
 import math
 import random
 
 import numpy as np
 
+import ending
 import weapons
 from base import Station
 from craft import perp
-from world import DT, MAX_CLOCK_RATIO, MIN_CLOCK, Asteroid, Body, World
+from world import DT, HOLE_GROWTH, MAX_CLOCK_RATIO, MIN_CLOCK, Asteroid, Body, World
 
 APART = 800.0                       # distance between the two
+MEAL = 240.0                        # mass of the rocks that brings them together, about seven good ones
+CLOSER, SPIRAL = 0.55, 7.0          # share of the distance that is lost on the way there, and seconds of the last plunge
 HORIZON, SURFACE_GRAVITY = 32.0, 1406.0      # gives the same speed of light as the single hole has
 START = 1500.0                      # the player's first orbit, around both
 ROCKS, ROCK_DELAY = 24, 2.0
@@ -18,6 +23,7 @@ FORGET = 3500.0
 
 class Twins(World):
     own_light = True
+    MEAL = MEAL
     map_zoom = 0.16
     radar_range = 2000.0           # to see both holes while still far out
 
@@ -25,7 +31,9 @@ class Twins(World):
         self.home = None
         self.bodies = [Body(name, np.zeros(2), HORIZON, SURFACE_GRAVITY, math.inf, (0, 0, 0), deadly=True, hole=True)
                        for name in ("Castor", "Pollux")]
-        self.phase = math.radians(25)
+        self.phase, self.apart = math.radians(25), APART
+        self.hungry, self.plunge, self.merged = False, 0.0, False       # see feed_them
+        self.ripple = math.inf                   # seconds since they merged
         self.threaded, self.side = 0, None       # times the player went between them, and which side they are on
         self.meeting = []                        # where the holes will be when the player gets closest to the middle
         self.place_holes()
@@ -34,18 +42,27 @@ class Twins(World):
         for _ in range(ROCKS // 2):
             self.add_rock()
 
+    def feed_them(self):
+        """From now on they come closer with every rock that falls in. Fresh rocks circle outside, and stay there if left alone."""
+        self.hungry = True
+        self.asteroids = []
+        for _ in range(ROCKS):
+            self.add_rock()
+
     # ------------------------------------------------------------ the dance
 
     @property
     def rate(self):
         """How fast they go round, from their masses. Clockwise, like everything else."""
-        return -math.sqrt(sum(b.mu for b in self.bodies) / APART ** 3)
+        return -math.sqrt(sum(b.mu for b in self.bodies) / self.apart ** 3)
 
     def holes_at(self, phase):
         """Their positions, as plain numbers. The heavier one stays closer to the middle, which never moves."""
+        if self.merged:
+            return ((0.0, 0.0),)
         a, b = self.bodies
         share = b.mu / (a.mu + b.mu)
-        x, y = APART * math.cos(phase), APART * math.sin(phase)
+        x, y = self.apart * math.cos(phase), self.apart * math.sin(phase)
         return (-share * x, -share * y), ((1 - share) * x, (1 - share) * y)
 
     def place_holes(self):
@@ -56,17 +73,45 @@ class Twins(World):
         self.phase += self.rate * DT
         self.place_holes()
         super().step()
-        self.watch_gap()
+        if self.merged:
+            self.ripple += DT
+        else:
+            self.watch_gap()
+            if self.hungry:
+                self.draw_closer()
+
+    @property
+    def fed(self):
+        """Mass that has fallen into the holes. Their horizons tell."""
+        return (sum(b.radius for b in self.bodies) - 2 * HORIZON) / HOLE_GROWTH
+
+    def draw_closer(self):
+        """What falls in slows the dance, so they sink towards each other. In the end they are one."""
+        if self.fed >= MEAL:
+            if not self.plunge:
+                self.events.append("They are falling into each other. Get away!")
+                self.noise("whale", np.zeros(2))
+            self.plunge += DT
+        want = APART * (1 - CLOSER * min(1.0, self.fed / MEAL)) * (1 - ending.smooth(min(1.0, self.plunge / SPIRAL)))
+        self.apart += (want - self.apart) * min(1.0, (3 if self.plunge else 0.5) * DT)
+        a, b = self.bodies
+        if self.apart < 0.8 * (a.radius + b.radius):
+            size = a.radius + b.radius
+            self.bodies = [Body("The one", np.zeros(2), size, SURFACE_GRAVITY * HORIZON / size, math.inf, (0, 0, 0), deadly=True, hole=True)]
+            self.merged, self.ripple, self.meeting = True, 0.0, []
+            self.noise("warp-go", np.zeros(2))
+            self.noise("swallow", np.zeros(2))
+            self.events.append("Two black holes have become one")
 
     def watch_gap(self):
         """Count every time the player crosses the line between the two holes."""
         if self.player is None:
             return
         a, b = self.bodies
-        line = (b.pos - a.pos) / APART
+        line = (b.pos - a.pos) / self.apart
         rel = self.player.pos - a.pos
         side = float(line[0] * rel[1] - line[1] * rel[0]) > 0
-        if self.side is not None and side != self.side and a.radius < rel @ line < APART - b.radius:
+        if self.side is not None and side != self.side and a.radius < rel @ line < self.apart - b.radius:
             self.threaded += 1
         self.side = side
 
@@ -148,7 +193,7 @@ class Twins(World):
             if math.hypot(x, y) < closest:
                 closest, meeting = math.hypot(x, y), self.holes_at(phase)
         if craft is self.player:
-            self.meeting = meeting if closest < 1.2 * APART else []
+            self.meeting = meeting if closest < 1.2 * self.apart else []
         return points, None
 
     def light_path(self, start, ray):
@@ -177,11 +222,11 @@ class Twins(World):
 
     def add_rock(self):
         """A rock from outside, too slow to stay in orbit around the pair."""
-        a, r = random.uniform(0, 2 * math.pi), random.uniform(1400, 2200)
+        a, r = random.uniform(0, 2 * math.pi), random.uniform(*(1250, 1700) if self.hungry else (1400, 2200))
         out = np.array([math.cos(a), math.sin(a)])
         if self.distance(out * r, self.player.pos if self.player else np.zeros(2)) > 200:
-            speed = self.orbit_speed(r) * random.uniform(0.3, 0.9)
-            self.asteroids.append(Asteroid(out * r, -perp(out) * speed, random.uniform(1.5, 6)))
+            speed = self.orbit_speed(r) * (random.uniform(0.95, 1.05) if self.hungry else random.uniform(0.3, 0.9))
+            self.asteroids.append(Asteroid(out * r, -perp(out) * speed, random.uniform(3.5, 6) if self.hungry else random.uniform(1.5, 6)))
 
     def populate(self):
         self.asteroids = [a for a in self.asteroids if math.hypot(*a.pos) < FORGET]
