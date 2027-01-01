@@ -14,13 +14,16 @@ import rail
 
 COST = 150.0                       # battery charge to blow the bubble
 WARM_UP, LASTS = 1.2, 40.0         # seconds
-ACCELERATION, BRAKES, TOP_SPEED = 450.0, 900.0, 700.0          # close to planets, stars and black holes
-DEEP_SPEED = 15000.0               # and far from all of them
-GAIN = 1.2                         # each second it can also gain this share of the speed it already has
-EAGER = 2.5                        # how hard it turns towards a point off its path, and how soon it slows down for one ahead
+ACCELERATION, BRAKES, TOP_SPEED = 2000.0, 5000.0, 2100.0          # close to planets, stars and black holes
+DEEP_SPEED = 60000.0               # and far from all of them: it can cross the room around it ROOMY times per second
+ROOMY = 4.0
+CROWDED = 750.0                    # above this speed no new asteroids turn up, the pilot could not see them coming
+GAIN = 3.0                         # each second it can also gain this share of the speed it already has
+EAGER = 2.5                        # how hard it turns towards a point off its path
+HURRY = 5.0                        # and how late it slows down for one ahead
 NOSE_RATE = 5.0                    # radians per second
 WHIP = 0.2                         # once one weld snaps, the jolt takes every other one that carried this much
-FELT = 0.12                        # share of the pull in a turn that reaches the welds
+FELT = 0.04                        # share of the pull in a turn that reaches the welds
 GAP = 1.0                          # room between the ship and the edge of the bubble
 LOOK = 1.5                         # seconds ahead that it warns of things in the way
 
@@ -46,7 +49,7 @@ def problem(world):
 def top_speed(world, pos):
     """The emptier space is, the faster the bubble can go. It only goes that fast to places far away."""
     gap = min((math.hypot(*(pos - b.pos)) - b.radius for b in world.bodies), default=math.inf)
-    return max(TOP_SPEED, min(DEEP_SPEED, gap))
+    return max(TOP_SPEED, min(DEEP_SPEED, ROOMY * gap))
 
 
 def stop_short(world, body, start):
@@ -174,13 +177,13 @@ class Warp:
             off = abs(self.off(craft, course.pos))
             self.ahead = course if off < 0.5 else self.ahead
             course.passed |= self.ahead is course and off > 1.5       # going too fast to stop there: no turning back
-            want = min(top, EAGER * dist, max(0.9 * dist, min(TOP_SPEED, math.sqrt(1.6 * BRAKES * dist)))) if dist > 1 and not course.passed else 0.0
+            want = min(top, HURRY * dist, max(0.9 * dist, min(TOP_SPEED, math.sqrt(1.6 * BRAKES * dist)))) if dist > 1 and not course.passed else 0.0
             if speed < 1 and dist > 1 and not course.passed:
                 self.heading, self.turning = self.bearing(craft, course.pos), 0.0
             turn = EAGER * self.off(craft, course.pos) if dist > 3 and not course.passed else 0.0
         self.turning += (turn - self.turning) * min(1.0, dt / 0.12)
         self.heading += self.turning * dt
-        speed = min(want, speed + (ACCELERATION + GAIN * speed) * dt) if want > speed else max(want, speed - (BRAKES + 2 * speed) * dt)
+        speed = min(want, speed + (ACCELERATION + GAIN * speed) * dt) if want > speed else max(want, speed - (BRAKES + 2 * HURRY * speed) * dt)
         craft.vel = speed * np.array([math.cos(self.heading), math.sin(self.heading)])
         nose = wrap(self.heading - math.pi / 2 - craft.angle)
         craft.angle += max(-NOSE_RATE * dt, min(NOSE_RATE * dt, nose))

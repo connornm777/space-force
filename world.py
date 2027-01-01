@@ -709,7 +709,7 @@ class World:
             return
         here = self.player.pos
         self.asteroids = [a for a in self.asteroids if a.ice or self.away(a.pos) < ASTEROID_RANGE * 1.15]
-        if self.warp and math.hypot(*self.player.vel) > 1.05 * warp.TOP_SPEED:      # too fast to see new ones coming
+        if self.warp and math.hypot(*self.player.vel) > warp.CROWDED:      # too fast to see new ones coming
             return
         body = self.nearest_body(here)
         r = np.hypot(*(here - body.pos))

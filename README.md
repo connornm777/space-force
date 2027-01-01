@@ -136,8 +136,8 @@ Slugs never expire. They follow gravity like you do, so a fast one leaves the pl
 hits something, which may be you. You are warned of any that will.
 
 **Warp drive.** `T` starts it. It warms up for 1.2 seconds while you still fly as usual, then wraps the ship in a bubble for 40 seconds.
-Click a place, also while it warms up, and the ship races there at up to 700. Close places are approached
-more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 20 times faster.
+Click a place, also while it warms up, and the ship races there at up to 2,100. Close places are approached
+more slowly. For far ones, open the map with `Tab` and click there: away from planets and stars the bubble gets up to 30 times faster.
 Clicking a planet on the map takes you to a place beside it, but nothing steers you around what lies between. Hold the click to follow the mouse. Flying straight is free, but turning drags on the welds: the faster you go and the further the
 place is off your path, the more. The yellow lines show the widest turn the ship survives at its speed, so stay between them, or click
 close by to slow down first. Compact, well braced ships with the drive in the middle turn hardest, and the hangar shows the limit.
