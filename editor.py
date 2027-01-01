@@ -42,6 +42,7 @@ class Editor:
         self.rebinding = None              # the flight action waiting for a new key
         self.peek = None                   # the flight action whose engines are lit up on the grid
         self.capture = self.typing = False  # waiting for a key to bind / a name
+        self.old_name = "ship"            # before the pilot typed a new one
         self.drag = None                   # None, "paint", "erase", "pan" or a box start cell
         self.cell, self.view = 36.0, [0.0, -3.0]
         self.doomed = None                 # the saved ship waiting for a yes before it is deleted
@@ -118,6 +119,10 @@ class Editor:
     def named(self):
         """The pilot is done typing the ship's name."""
         self.typing = False
+        if self.career and self.design.name.strip().lower() == career.CHEAT:
+            self.design.name = self.old_name
+            self.cheat()
+            return
         self.design.name = self.design.name.strip() or "ship"
         if self.design.droplet and self.career and not self.career.finished:
             self.design.name = "angel" if self.design.angel else "drop"
@@ -128,6 +133,22 @@ class Editor:
         self.changed()
         if self.design.droplet:
             self.note = "Be not afraid" if self.design.angel else "The droplet. Nothing can stop it"
+
+    def rename(self):
+        if not self.typing:
+            self.typing, self.old_name = True, self.design.name
+
+    def cheat(self):
+        """Turn the test mode on or off: a sandbox with every part and level. The career does not change."""
+        self.switch(False)
+        self.career.cheat = not self.career.cheat
+        self.career.save()
+        if not self.career.reached(self.start):
+            self.start = "pad"
+        self.changed()
+        self.list_ships()
+        self.speaker.play("goal")
+        self.note = "Test mode: every part and level is open" if self.career.cheat else "Test mode is off"
 
     def new(self):
         names, n = Design.names(), 1
@@ -502,7 +523,7 @@ class Editor:
         if self.career:
             half = (LEFT - 30) // 2
             self.buttons.add(surf, (12, 8, half, 26), "Career", lambda: self.switch(True), self.in_career)
-            self.buttons.add(surf, (18 + half, 8, half, 26), "Sandbox", lambda: self.switch(False), not self.in_career)
+            self.buttons.add(surf, (18 + half, 8, half, 26), "Test mode" if self.career.testing else "Sandbox", lambda: self.switch(False), not self.in_career)
         else:
             text(surf, "Parts", (14, 14), INK, 26)
         y = 40
@@ -558,7 +579,7 @@ class Editor:
         pygame.draw.rect(surf, PANEL, (w - RIGHT, 0, RIGHT, h))
         pygame.draw.line(surf, LINE, (w - RIGHT, 0), (w - RIGHT, h))
         name = self.design.name + ("|" if self.typing else "")
-        self.buttons.add(surf, (x, 12, wide, 32), name, lambda: self.set("typing", True), self.typing)
+        self.buttons.add(surf, (x, 12, wide, 32), name, self.rename, self.typing)
 
         # numbers for the whole ship
         c = self.craft

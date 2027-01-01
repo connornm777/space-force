@@ -3837,6 +3837,44 @@ def test_sandbox_levels_open_with_the_missions_there():
     assert all(c.reached(x) for x in [*free, *missions.MISSIONS])
 
 
+def test_a_secret_name_opens_everything_and_leaves_the_career_alone(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    e = game.editor
+
+    def say():
+        e.rename()
+        e.design.name = career.CHEAT.title()
+        e.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
+        game.frame([], DT)
+
+    build_first(e)
+    e.career.win(missions.MISSIONS[0])
+    name, rows = e.design.name, e.design.rows()
+    say()
+    assert not e.in_career and "corsair" in e.names and not any(e.locked(kind) for kind in parts.PART_TYPES)
+    game.choose_level()
+    game.frame([], DT)
+    game.screen = e
+    for m in missions.MISSIONS:                                 # all of them can be started right away
+        e.open("corsair")
+        e.choose(m)
+        e.go()
+        game.frame([], DT)
+        assert game.screen is not e and game.screen.world.mission.mission is m and game.screen.won is None
+        game.screen = e
+    e.open("droplet")
+    assert e.design.droplet
+    again = career.Career()
+    assert again.testing and again.done == {"rocks"} and again.ship == [name, rows]
+    e.switch(True)
+    assert e.locked("laser") and e.start.key == "lap" and e.design.name == name and e.design.rows() == rows
+    say()                                                       # the same name turns it off
+    assert e.locked("laser") and not e.in_career and e.start == "pad"
+
+
 def test_sandbox_does_not_run_on_into_a_locked_mission(monkeypatch):
     f, screen = campaign_flight(monkeypatch, "rocks")
     f.reached = lambda m: m.key == "rocks"

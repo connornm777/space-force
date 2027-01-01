@@ -11,6 +11,7 @@ FIRST_SHIP = "sparrow"               # the smallest ready-made ship, which the s
 START = {"command", "gun", "thruster", "tank", "strut"}
 FREE = {"pad": "rocks", "orbit": "rocks", "roswell": "shotgun", "hive": "gold", "whale": "whale", "twins": "needle", "hole": "flyby", "kraken": "kraken"}      # which mission opens a level
 TEST = "test"                        # see levels.py
+CHEAT = "open sesame"                # as a ship name, it turns the test mode on or off
 LEFT_OUT = "droplet"                 # the ship that is only for those who beat everything
 
 # For every mission: what the win unlocks, and building advice for the mission itself.
@@ -46,12 +47,14 @@ class Career:
     """How far the pilot has come. The sandbox has the same parts and levels, in any order."""
 
     def __init__(self):
+        self.cheat = False           # the sandbox has everything, for playtesting. The career stays as it is
         self.on, self.done, self.ship = True, set(), None    # the ship is (name, rows) as in a saved design
         try:
             data = json.loads((parts.SAVE_DIR / FILE).read_text())
             if data.get("version", 1) < VERSION:
                 data = self.move_on(data)
             self.on, self.done, self.ship = data["on"], set(data["done"]) & set(STEPS), data["ship"]
+            self.cheat = bool(data.get("cheat"))
         except (OSError, ValueError, KeyError, TypeError):
             pass
         self.fresh = ()              # parts unlocked by the last win
@@ -70,17 +73,23 @@ class Career:
 
     def save(self):
         parts.SAVE_DIR.mkdir(exist_ok=True)
-        (parts.SAVE_DIR / FILE).write_text(json.dumps({"version": VERSION, "on": self.on, "done": sorted(self.done), "ship": self.ship}) + "\n")
+        (parts.SAVE_DIR / FILE).write_text(json.dumps({"version": VERSION, "on": self.on, "done": sorted(self.done), "ship": self.ship, "cheat": self.cheat}) + "\n")
 
     def restart(self):
         self.done, self.ship, self.fresh = set(), None, ()
         self.save()
 
     @property
+    def testing(self):
+        return self.cheat and not self.on
+
+    @property
     def finished(self):
-        return len(self.done) == len(STEPS)
+        return self.testing or len(self.done) == len(STEPS)
 
     def unlocked(self):
+        if self.testing:
+            return set(PART_TYPES)
         return START.union(*(STEPS[key][0] for key in self.done))
 
     def next(self):
