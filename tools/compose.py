@@ -1,4 +1,4 @@
-"""Makes the music of the levels, the comet and the queen in music/: python tools/compose.py [track ...]
+"""Makes the music of the levels and of most bosses in music/: python tools/compose.py [track ...]
 
 The game does not need this, only whoever wants to change the tunes. Every track is written out below as notes, played
 by FluidSynth with the free FluidR3 sound bank plus a few sounds worked out here, and mixed so that its end runs into
@@ -79,7 +79,7 @@ class Track:
         self.loud = loud
         self.swing, self.room = swing, (echo, dark)
         self.rng = np.random.default_rng(seed)
-        self.voices, self.waves, self.nest = {}, [], {}
+        self.voices, self.waves, self.nest, self.made = {}, [], {}, {}
 
     # ---------------------------------------- writing notes down
 
@@ -154,13 +154,16 @@ class Track:
             out[:, :piece.shape[1]] += piece
         return out
 
-    def add(self, wave, level, pan=0.0, wet=0.25, delay=0.0, low=30, high=16000, wobble=0.0):
+    def add(self, wave, level, pan=0.0, wet=0.25, delay=0.0, low=30, high=16000, wobble=0.0, duck=0.0):
         """Put a sound in the mix."""
         wave = shape(wave, band(low, high))
         wave *= 10 ** ((level - loudness(wave)) / 20)
         if wobble:                                              # an amplifier's tremolo, a whole number of times per loop
             turns = round(self.n / RATE * wobble)
             wave *= 1 + 0.35 * np.sin(2 * np.pi * turns * np.arange(self.n) / self.n)
+        if duck:                                                # step back for the kick on every beat
+            since = np.arange(self.n) * self.beats / self.n % 1
+            wave *= 1 - duck * np.minimum(1, since / 0.02) * (1 - since) ** 2.5
         angle = (pan + 1) * np.pi / 4
         wave = wave * np.array([[np.cos(angle)], [np.sin(angle)]]) * np.sqrt(2)
         self.waves.append((wave, wet, delay))
@@ -231,8 +234,8 @@ class Track:
         out[:, start:start + fits] += sound[:, :fits]
         out[:, :sound.shape[1] - fits] += sound[:, fits:]
 
-    def settle(self, name, level, **mix):
-        self.add(self.nest.pop(name), level, **mix)
+    def settle(self, name, level, pan=0.0, **mix):
+        self.add(self.nest.pop(name), level, pan, **mix)
 
     def ticks(self, seconds):
         n = int(seconds * RATE)
@@ -286,6 +289,88 @@ class Track:
         phase = 2 * np.pi * np.cumsum(hertz(note)) / RATE
         sound = np.sin(phase + 1.8 * np.sin(1.41 * phase) + 0.8 * np.sin(2.77 * phase))
         self.put(name, beat, force * sound * np.sin(np.pi * x ** 0.5) * (0.7 + 0.3 * np.sin(2 * np.pi * 47 * t)), pan)
+
+    # ---------------------------------------- machines
+
+    def voltage(self, key, seconds, top, rest, fall, ring=3.0, hollow=False):
+        """A note from an analog synthesizer: a buzzing wave through a filter that starts open at `top` and closes to `rest`, in hertz.
+        `ring` is how much it whistles at its edge."""
+        made = (key, round(seconds, 4), round(top, -1), round(rest, -1), fall, ring, hollow)
+        if made not in self.made:
+            t, _ = self.ticks(seconds)
+            f, edge = hertz(key), rest + (top - rest) * np.exp(-t / fall)
+            sound = np.zeros(len(t))
+            for k in range(1, int(min(10000, 5 * max(top, rest)) / f) + 1, 2 if hollow else 1):
+                r = k * f / edge
+                sound += np.sin(2 * np.pi * k * f * t + 0.3 * k) / k / np.sqrt((1 - r * r) ** 2 + (r / ring) ** 2) / np.sqrt(1 + r * r)
+            self.made[made] = sound * np.minimum(1, t / 0.003) * np.minimum(1, (t[-1] - t) / 0.012)
+        return self.made[made]
+
+    def synth(self, name, beat, keys, length, force=1.0, wide=0.0, **dials):
+        for key in keys.split() if isinstance(keys, str) else [keys]:
+            key = pitch(key) if isinstance(key, str) else key
+            for side in (-1, 1) if wide else (0,):                 # two, slightly apart
+                self.put(name, beat, force * self.voltage(key + side * 0.07 * wide, length * self.beat, **dials), side * min(0.9, wide))
+
+    def sing(self, name, bar, text, up=0, force=1.0, **dials):
+        """A tune on the synthesizer."""
+        beat = bar * 4
+        for word in text.replace("|", " ").split():
+            key, length = word.split(":")
+            if key != "r":
+                self.synth(name, beat, pitch(key) + up, float(length) * 0.96, force, **dials)
+            beat += float(length)
+
+    def acid(self, name, bar, root, pattern, top, ring=7.0, force=1.0):
+        """A bar of sixteenths that squelch. Each is a step above the root, "." is a rest, "!" marks a loud one and "_" one that runs on."""
+        for i, step in enumerate(pattern.split()):
+            if step != ".":
+                loud, long = "!" in step, "_" in step
+                self.synth(name, bar * 4 + i / 4, root + int(step.strip("!_")), 0.5 if long else 0.2, force * (1 if loud else 0.65),
+                           top=top * (1.7 if loud else 1), rest=top * 0.22, fall=0.11 if loud else 0.06, ring=ring)
+
+    def thump(self, name, beat, force=1.0, low=47, dirt=1.0):
+        """A kick drum."""
+        t, _ = self.ticks(0.42)
+        phase = 2 * np.pi * (low * t + 150 * 0.028 * (1 - np.exp(-t / 0.028)) + 500 * 0.004 * (1 - np.exp(-t / 0.004)))
+        self.put(name, beat, force * np.tanh(dirt * 1.6 * np.sin(phase) * np.exp(-t / 0.17)) * np.minimum(1, (t[-1] - t) / 0.02))
+
+    def clank(self, name, beat, size=1.0, force=1.0, pan=0.0, length=0.25):
+        """Metal on metal."""
+        t, _ = self.ticks(length * 4)
+        sound = sum(a * np.sin(2 * np.pi * f / size * t + f) * np.exp(-t / length * (1 + f / 3000))
+                    for f, a in ((412, 0.7), (687, 1), (1123, 0.8), (1571, 0.7), (2297, 0.5), (3361, 0.35), (4703, 0.2)))
+        self.put(name, beat, force * (sound + 1.5 * self.rng.standard_normal(len(t)) * np.exp(-t / 0.006)), pan)
+
+    def hiss(self, name, beat, length, force=1.0, pan=0.0):
+        """Steam, let off all at once."""
+        t, x = self.ticks(length * self.beat)
+        self.put(name, beat, force * self.rng.standard_normal(len(t)) * np.minimum(1, t / 0.02) * (1 - x) ** 2, pan)
+
+    def servo(self, name, beat, length, start, end, force=1.0, pan=0.0):
+        """A motor that runs up or down and stops dead."""
+        t, x = self.ticks(length * self.beat)
+        note = pitch(start) + (pitch(end) - pitch(start)) * np.clip(1.25 * x, 0, 1) ** 1.5
+        phase = 2 * np.pi * np.cumsum(hertz(note)) / RATE
+        self.put(name, beat, force * np.sin(phase + 1.5 * np.sin(3.01 * phase)) * np.minimum(1, t / 0.02) * np.minimum(1, (1 - x) * 12), pan)
+
+    VOWELS = {"a": (720, 1150, 2600), "o": (430, 800, 2500), "e": (420, 1900, 2600), "u": (320, 700, 2300)}
+
+    def robots(self, name, beat, keys, length, words="ao", gate="x", force=1.0):
+        """People who have become machines: a choir without breath. `gate` cuts each beat's sound into pieces, in sixteenths."""
+        t, x = self.ticks(length * self.beat)
+        first, last = (np.array(self.VOWELS[w], float)[:, None] for w in (words[0], words[-1]))
+        mouth = first + (last - first) * np.clip(x[::64] * 1.4 - 0.2, 0, 1)
+        steps = np.array([c != " " for c in gate], float)
+        cut = steps[(t / self.beat * 4).astype(int) % len(steps)]
+        cut = np.convolve(cut, np.ones(400) / 400, "same") * np.minimum(1, t / 0.03) * np.minimum(1, (t[-1] - t) / 0.06)
+        for key in keys.split():
+            for side in (-0.6, 0.6):
+                f, sound = hertz(pitch(key) + side * 0.09), np.zeros(len(t))
+                for k in range(1, int(4200 / f) + 1):
+                    gain = sum(a / (1 + ((k * f - m) / w) ** 2) for m, a, w in zip(mouth, (1, 0.6, 0.25), (90, 120, 160)))
+                    sound += np.sin(2 * np.pi * k * f * t + k * k) * np.interp(t, t[::64], gain) / k ** 0.3
+                self.put(name, beat, force * sound * cut * (0.85 + 0.15 * np.sin(2 * np.pi * 55 * t)), side)
 
     def falling(self, octaves, level, **mix):
         """Tones that sink for ever without getting lower: each fades in high up and out far below."""
@@ -404,69 +489,168 @@ def home():
 
 
 def rust():
-    """Level 2. C minor, dusty: a lonely electric guitar over a slow engine, and something huge drifting by in the middle."""
-    t = Track("11-level-rust-and-anvil", 100, 60, echo=2.6, dark=3800, seed=2)
-    t.voice("guitar", 26, -23, -0.15, 0.35, 0.4, wobble=4.2, high=3500)
-    t.voice("muted", 28, -31, 0.35, 0.12, 0.2, high=4000)
-    t.voice("bass", 33, -24, 0, 0.05, high=1500)
-    t.voice("cellos", 42, -26, -0.3, 0.4, swell=20, high=4000)
-    t.voice("strings", 48, -28.5, 0.2, 0.5, swell=8, high=4500)
-    t.voice("organ", 19, -29, 0.1, 0.5, high=2500)
-    t.voice("choir", 52, -29, -0.1, 0.6, high=3500)
-    t.voice("bell", 14, -36, 0.45, 0.7, 0.3, high=5000)
-    t.voice("kit", 0, -26, 0, 0.18, drums=True, high=6500)
-    chords = [("C2", "C4 Eb4 G4"), ("Db2", "C4 F4 Ab4"), ("Bb1", "Db4 F4 Bb4"), ("C2", "C4 D4 G4")]
-    other = [("Ab1", "C4 Eb4 G4"), ("Eb2", "Bb3 Eb4 G4"), ("F2", "C4 F4 Ab4"), ("G1", "B3 D4 G4")]
-    drift = [("C2", "G3 C4 Eb4 G4", "C5 Eb5 G5"), ("Ab1", "Ab3 B3 Eb4 Ab4", "B4 Eb5 Ab5"), ("E1", "G3 B3 E4 G4", "B4 E5 G5")]      # the mothership's three chords
-    #   bars 0-7 opening, 8-15 tune, 16-23 other side, 24-35 drifting, 36-43 tune with cellos, 44-51 other side, 52-59 winding down
-    plan = [(0, chords), (8, chords), (16, other), (36, chords), (44, other), (52, chords)]
-    pads = []
-    for first, row in plan:
+    """Level 2. C minor techno at an easy pace: a factory that runs all night with nobody in it. A soft kick, echoing chords, metal,
+    and a squelching line that opens and closes."""
+    t = Track("11-level-rust-and-anvil", 112, 64, echo=3.0, dark=3600, seed=2)
+    t.voice("hats", 25, -32, 0.2, 0.12, drums=True, low=300, high=10000)
+    t.voice("clap", 25, -33, -0.1, 0.35, drums=True, high=6000)
+    chords = [("C2", "G3 C4 Eb4 Bb4"), ("C2", "G3 C4 Eb4 Bb4"), ("Ab1", "G3 C4 Eb4 G4"), ("Ab1", "G3 C4 Eb4 G4"),
+              ("F1", "Ab3 C4 Eb4 G4"), ("F1", "Ab3 C4 Eb4 G4"), ("Db2", "Ab3 C4 F4 Ab4"), ("Bb1", "Ab3 Db4 F4 C5")]
+    drift = [("C2", "G3 C4 Eb4")] * 2 + [("Ab1", "Ab3 B3 Eb4")] * 2 + [("E2", "G3 B3 E4")] * 2 + [("C2", "G3 C4 Eb4")] * 2      # the mothership's chords
+    squelch = ["0! . 0 12 . 0 3_ . 0! . 10 0 . 7 0 .", "0! . 0 12 . 0 3_ . 0! . 15 12 . 10_ . 7"]
+    #       0 machines idling, 1 engines on, 2 the line, 3 tune, 4 nobody home, 5 on again, 6 tune and line, 7 winding down
+    for part in range(8):
+        row = drift if part == 4 else chords
         for i, (low, keys) in enumerate(row):
-            bar = first + 2 * i
-            pads.append((bar * 4, 8, keys))
-            root = pitch(low)
-            if first:
-                for b in (bar, bar + 1):
-                    for at, up, long, force in ((0, 0, 1.4, 82), (1.5, 0, 0.45, 60), (2.5, 12, 0.45, 56), (3, 7, 0.9, 64)):
-                        t.note("bass", b * 4 + at, root + up, long, force)
+            bar = part * 8 + i
+            at, root, notes = bar * 4, pitch(low), keys.split()
+            if part not in (0, 4) or part == 0 and i >= 4:
+                for k in range(4):
+                    t.thump("kick", at + k, 1.0 if part else 0.7)
+            elif part == 4:
+                t.thump("kick", at, 0.6)
+                t.thump("kick", at + 0.75, 0.4)
+            # the factory: always the same four machines, each with its own round
+            for k, size, force, side in ((3, 1.6, 0.8, -0.5), (6, 0.8, 0.4, 0.6), (11, 1.1, 0.55, 0.3), (14, 0.8, 0.35, 0.6)):
+                if part not in (4,) or k == 3:
+                    t.clank("metal", at + k / 4, size, force * (0.6 if part in (1, 7) else 1), side, 0.16)
+            if i % 2:
+                t.clank("press", at + 2, 3.4, 1, 0, 0.45)
+                t.hiss("steam", at + 2.25, 1.6, 1, 0.7 if i % 4 == 1 else -0.7)
+            if i in (3, 7):
+                t.servo("servo", at + 1, 1.5, "C4", "G4" if i == 3 else "Eb3", 1, -0.5 if i == 3 else 0.5)
+            # bass between the kicks, and the chords that echo away
+            if part not in (0, 4):
+                for k, up in ((0.5, 0), (1.5, 0), (2.5, 0), (3.25, 0), (3.5, 12)):
+                    t.synth("bass", at + k, root + (12 if root < 31 else 0) + up, 0.3, 1 if up == 0 else 0.6, top=500, rest=160, fall=0.08, ring=1.2)
             else:
-                t.note("bass", bar * 4, root, 6, 70)
-            for b in (bar, bar + 1):
-                for i8 in range(8):
-                    t.note("muted", b * 4 + i8 * 0.5, root + 24 + (0, 0, 7, 0, 0, 10, 7, 0)[i8], 0.3, 64 if i8 in (0, 5) else 46)
-    for i in range(6):
-        low, keys, high = drift[i % 3]
-        bar = 24 + 2 * i
-        pads.append((bar * 4, 8, keys))
-        t.note("bass", bar * 4, pitch(low) if low != "E1" else pitch("E2"), 7, 62)
-        for key in keys.split():
-            t.note("organ", bar * 4, key, 7.8, 60)
-        if i >= 3:
-            for key in high.split():
-                t.note("choir", bar * 4, key, 7.6, 58)
-    t.pad(pads, -28.5, bright=3, wet=0.4, high=2600)
-    beat = {KICK: "x         o     ", STICK: "        o       ", SHAKER: ". . o . . . o . "}
-    t.beatbox("kit", [*range(8, 24), *range(36, 56)], beat)
-    t.beatbox("kit", range(24, 36), {KICK: "o               "})
-    t.beatbox("kit", [15, 23, 43, 51], {LOWTOM: "            o . ", TOM: "          .     "})
-    for bar in (2, 6, 10, 14, 18, 22, 38, 42, 46, 50, 54, 58):                                # a hammer somewhere far away
-        first, second = ("C5", "Ab4") if bar in (2, 10, 38, 54) else ("D5", "G4") if bar in (22, 50) else ("C5", "G4")
-        t.note("bell", bar * 4 + 3, first, 2, 60)
-        t.note("bell", bar * 4 + 3.5, second, 2, 44)
-    tune = ("C4:1 G4:1 D5:5 r:1 | Db4:1 Ab4:1 Eb5:4 Db5:1 C5:1 | Bb3:1 F4:1 C5:4 Bb4:1 Ab4:1 | G4:3 Eb4:1 C4:3 r:1")
-    side = ("Eb5:3 D5:1 C5:2 G4:2 | Bb4:3 C5:1 G4:4 | Ab4:2 C5:2 F5:3 Eb5:1 | D5:4 B4:2 G4:1 r:1")
-    t.line("guitar", 0, "r:4 G4:.5 C5:.5 D5:3 | r:4 Ab4:.5 C5:.5 Eb5:3 | r:4 F4:.5 Bb4:.5 C5:3 | r:4 G4:.5 Eb4:.5 C4:3", 62)
-    t.line("guitar", 8, tune, 80)
-    t.line("guitar", 16, side, 78)
-    t.line("strings", 16, "G4:8 | G4:8 | Ab4:8 | G4:7 r:1", 56)
-    t.line("cellos", 26, "Eb3:4 B2:4 | r:8 | C3:2 G3:2 D4:3 C4:1 | Ab3:2 Eb3:2 Bb3:4 | E3:2 B3:2 F#4:3 r:1", 66)
-    t.line("cellos", 36, tune, 72, up=-12)
-    t.line("guitar", 36, "r:6 G4:.5 C5:.5 Eb5:1 | r:6 Ab4:.5 Db5:.5 F5:1 | r:6 F4:.5 Bb4:.5 Db5:1 | r:4 C5:1 D5:1 G5:2", 60)
-    t.line("guitar", 44, side, 78)
-    t.line("cellos", 44, "C3:4 Eb3:4 | Bb2:4 Eb3:4 | F3:4 Ab3:4 | G3:7 r:1", 58)
-    t.line("guitar", 52, "C4:1 G4:1 D5:6 | r:8 | Bb3:1 F4:1 C5:6 | r:4 G4:4", 66)
-    t.line("strings", 52, "Eb4:8 | F4:8 | F4:8 | G4:7 r:1", 50)
+                t.synth("bass", at, root + (12 if root < 31 else 0), 3.9, 0.7, top=240, rest=160, fall=1, ring=1)
+            if part != 4:
+                for k in (0.75, 2.5) if i % 2 == 0 else (0.75,):
+                    t.synth("stab", at + k, keys, 0.35, 1, wide=0.6, top=1900 if part in (2, 3, 6) else 1200, rest=350, fall=0.09, ring=1.5)
+            if part in (1, 2, 3, 5, 6):
+                t.beatbox("hats", [bar], {OPEN: "  o   o   o   o ", HAT: ". .. . .. . .. .".ljust(16)})
+                t.beatbox("clap", [bar], {39: "    o       o   "})
+            if part in (2, 3, 5, 6):
+                opening = {2: 300 + 70 * i, 3: 550, 5: 400 + 60 * i, 6: 900 + 60 * i}[part]
+                t.acid("acid", bar, root + (24 if root < 31 else 12), squelch[i % 2], opening, ring=5)
+            if part in (5, 6):
+                for k in range(16):                                                             # a sequencer, counting to three
+                    t.synth("blips", at + k / 4, pitch(notes[k % 3 + (k // 3) % 2]) + 12, 0.16, 1 if k % 3 == 0 else 0.5, hollow=True, top=2200, rest=700, fall=0.05, ring=2)
+            if part == 4 and i % 2 == 0:
+                t.robots("robots", at, keys, 7.6, "uo", "x")
+    tune = ("C4:1 G4:1 D5:2 | C5:.5 Bb4:.5 G4:2 r:1 | Ab4:1 Eb5:1 G5:2 | Eb5:1 C5:2 r:1 | "
+            "C5:1 G4:1 Eb5:2 | C5:2 Ab4:1 r:1 | Ab4:1 C5:1 F5:2 | F5:1 Db5:1 C5:1 r:1")
+    soft = dict(top=1700, rest=800, fall=0.5, ring=1.3)
+    t.sing("lead", 24, tune, wide=0.7, **soft)
+    t.sing("lead", 48, tune, wide=0.7, **soft)
+    t.sing("lead", 32, "r:4 | r:2 G4:1 C5:1 | Eb5:4 | r:4 | r:4 | r:2 E4:1 B4:1 | G4:3 r:1 | r:4", 0, 0.7, wide=0.7, **soft)
+    t.pad([((p * 8 + i) * 4, 4, k) for p in range(8) for i, (_, k) in enumerate(drift if p == 4 else chords)], -32, bright=3, attack=1.2, duck=0.5, wet=0.4, high=1600)
+    t.settle("kick", -21, wet=0.03, high=4000)
+    t.settle("bass", -25, wet=0.03, duck=0.5, high=1500)
+    t.settle("stab", -24, wet=0.35, delay=0.55, duck=0.3, high=3500)
+    t.settle("acid", -26, 0.15, wet=0.2, delay=0.15, high=5000)
+    t.settle("blips", -30, -0.2, wet=0.3, delay=0.3, high=5000)
+    t.settle("lead", -24.5, wet=0.4, delay=0.3, high=4500)
+    t.settle("metal", -30, wet=0.35, high=7000)
+    t.settle("press", -30, wet=0.5, high=3000)
+    t.settle("steam", -35, wet=0.4, low=1500, high=8000)
+    t.settle("servo", -31, wet=0.4, high=4000)
+    t.settle("robots", -26.5, wet=0.6, high=3500)
+    return t
+
+
+def mothership():
+    """Boss at Rust. D minor industrial techno for people who left Earth, and turned themselves into machines: a hard kick, an acid line,
+    hammers, and a choir that no longer breathes. The chords still circle in major thirds and never come home."""
+    t = Track("6-boss-machine-ship", 134, 80, echo=2.4, dark=4200, seed=8, loud=BOSS)
+    t.voice("hats", 25, -25.5, 0.15, 0.1, drums=True, low=400, high=11000)
+    t.voice("snare", 25, -24.5, 0, 0.25, drums=True, high=8000)
+    t.voice("crash", 16, -29, 0.2, 0.4, drums=True, high=9000)
+    chords = [("D2", "A3 D4 F4")] * 2 + [("Bb1", "Bb3 Db4 F4")] * 2 + [("F#1", "A3 C#4 F#4")] * 2 + [("D2", "A3 D4 F4"), ("A1", "A3 C#4 E4")]
+    squelch = ["0! 0 12 0 . 0! 3_ . 0! 12 0 15! . 0 10 12", "0! 0 12 0 . 0! 3_ . 0! 12 0 19! . 15 12 7"]
+    #       0 power up, 1 running, 2 heavier, 3 tune, 4 tune with choir, 5 they speak, 6 charging, 7 everything, 8 tune over everything, 9 cooling
+    hard = (1, 2, 3, 4, 7, 8, 9)
+    for part in range(10):
+        for i, (low, keys) in enumerate(chords):
+            bar = part * 8 + i
+            at, root, notes = bar * 4, pitch(low), keys.split()
+            deep = root + (12 if root < 33 else 0)
+            if part in hard or part == 0 and i >= 4:
+                for k in range(4):
+                    t.thump("kick", at + k, 1 if part else 0.55 + 0.1 * i, 49, 2.2)
+                if i % 4 == 3 and part in (2, 4, 7, 8):
+                    t.thump("kick", at + 3.5, 0.8, 49, 2.2)
+            elif part == 5:
+                t.thump("kick", at, 1, 42, 2)
+                t.thump("kick", at + 2.5, 0.7, 42, 2)
+            elif part == 6:
+                for k in np.arange(0, 4, 1 if i < 4 else 0.5 if i < 6 else 0.25):
+                    t.thump("kick", at + k, 0.6 + 0.04 * i, 49, 2)
+            # hammers
+            for k, size, force, side in ((2, 1.3, 0.7, -0.6), (5, 0.8, 0.5, 0.6), (7, 1.0, 0.5, -0.2), (10, 1.3, 0.8, -0.6), (13, 0.8, 0.6, 0.6), (15, 0.7, 0.4, 0.3)):
+                if part not in (5, 9) or k in (2, 10):
+                    t.clank("metal", at + k / 4, size, force, side, 0.12)
+            if part not in (1,) and i % 2 == 0:
+                t.clank("press", at, 4.2, 1, 0, 0.6)
+            if i % 4 == 3:
+                t.hiss("steam", at + 2, 2, 1, 0.6 if i == 3 else -0.6)
+                t.servo("servo", at + 2, 1.8, "D4", "D5" if i == 3 else "A3", 1, -0.6 if i == 3 else 0.6)
+            # engine: sixteenths in the gaps of the kick
+            if part in hard or part == 6:
+                for k in range(16):
+                    if k % 4:
+                        t.synth("bass", at + k / 4, deep, 0.21, 1 if k % 4 == 2 else 0.7, top=900 if part in (7, 8) else 600, rest=170, fall=0.05, ring=1.5)
+            else:
+                t.synth("bass", at, deep, 3.9, 0.9, top=300, rest=200, fall=1, ring=1.2)
+            if part not in (0, 5):
+                opening = {1: 350 + 50 * i, 2: 800, 3: 600, 4: 700, 6: 400 + 260 * i, 7: 1700, 8: 1200, 9: 1100 - 110 * i}[part]
+                t.acid("acid", bar, deep + 12, squelch[i % 2], opening, ring=7)
+            if part in (2, 4, 7, 8):
+                for k in (0, 0.75, 1.5, 2.75):
+                    t.synth("stab", at + k, keys, 0.3, 1 if k == 0 else 0.75, wide=0.8, top=3200, rest=500, fall=0.08, ring=1.6)
+            if part in hard[:-1]:
+                t.beatbox("hats", [bar], {OPEN: "  x   x   x   x ", HAT: "o. oo. oo. oo. o"})
+                t.beatbox("snare", [bar], {39: "    x       x   ", 40: "            o  ." if i % 2 else "                "})
+            if part in (4, 5, 7, 8) and i % 2 == 0:
+                length = 7.7 if chords[i + 1][0] == low else 3.8
+                gate = "x" if part == 5 else "xx xx x xx xx x "
+                t.robots("robots", at, keys, length, "ao" if i % 4 == 0 else "oe", gate)
+                if length < 4:
+                    t.robots("robots", at + 4, chords[7][1], 3.8, "ea", gate)
+        if part in hard[:-1]:
+            t.note("crash", part * 32, 49, 2, 84)
+    for k in range(64):
+        t.note("snare", 54 * 4 + k / 8, 40, 0.1, 30 + 1.3 * k)
+    t.servo("siren", 48 * 4, 31.5, "D3", "D5", 1)
+    t.servo("siren", 0, 15.5, "D2", "D3", 0.8)
+    tune = ("D4:1 A4:1 E5:2 | D5:1 A4:1 F5:2 | Bb3:1 F4:1 C5:2 | Db5:1 C5:.5 Bb4:.5 F4:2 | F#4:1 C#5:1 G#5:2 | A5:1 G#5:.5 F#5:.5 C#5:2 | "
+            "D5:1 A4:1 F5:2 | E5:1 C#5:1 A4:2")
+    big = dict(wide=1.0, top=4200, rest=2200, fall=0.4, ring=1.3)
+    for part in (3, 4, 8):
+        t.sing("lead", part * 8, tune, **big)
+        t.sing("lead", part * 8, tune, -12, 0.7, **big)
+    t.sing("lead", 56, "D5:4 | F5:4 | Db5:4 | Bb4:4 | C#5:4 | A4:4 | D5:4 | E5:3 r:1", 0, 0.9, **big)
+    t.sing("signal", 40, "r:2 D5:.5 A5:.5 E6:1 | r:4 | r:2 Bb4:.5 F5:.5 C6:1 | r:4 | r:2 F#5:.5 C#6:.5 G#6:1 | r:4 | r:2 D5:.5 A5:.5 F6:1 | r:4",
+           hollow=True, top=2600, rest=1500, fall=0.3, ring=2)
+    for bar in range(64, 72):                                                                   # the machine counts along
+        notes = chords[bar % 8][1].split()
+        for k in range(16):
+            t.synth("blips", bar * 4 + k / 4, pitch(notes[k % 3]) + 12 + 12 * (k // 3 % 2), 0.17, 1 if k % 3 == 0 else 0.5, hollow=True, top=3200, rest=900, fall=0.05, ring=2)
+    t.pad([((p * 8 + i) * 4, 4, k) for p in range(10) for i, (_, k) in enumerate(chords)], -30, bright=5, attack=0.6, duck=0.6, wet=0.35, high=2500)
+    t.settle("kick", -17, wet=0.03, high=6000)
+    t.settle("bass", -23.5, wet=0.03, duck=0.4, high=2500)
+    t.settle("acid", -22, 0.1, wet=0.15, delay=0.12, high=7000)
+    t.settle("stab", -24, wet=0.3, delay=0.25, duck=0.4, high=6000)
+    t.settle("lead", -20.5, wet=0.35, delay=0.2, duck=0.2, high=7000)
+    t.settle("robots", -21.5, wet=0.45, duck=0.3, high=4500)
+    t.settle("metal", -26.5, wet=0.3, high=8000)
+    t.settle("press", -24, wet=0.5, high=3500)
+    t.settle("steam", -33, wet=0.4, low=1500, high=9000)
+    t.settle("servo", -27, wet=0.4, high=5000)
+    t.settle("siren", -25, wet=0.4, high=4000)
+    t.settle("signal", -23, 0.3, wet=0.7, delay=0.5, high=6000)
+    t.settle("blips", -28, -0.3, wet=0.25, delay=0.2, high=7000)
     return t
 
 
@@ -858,7 +1042,7 @@ def comet():
     return t
 
 
-TRACKS = {"comet": comet, "home": home, "rust": rust, "roswell": roswell, "hive": hive, "queen": queen, "holes": holes}
+TRACKS = {"comet": comet, "home": home, "rust": rust, "mothership": mothership, "roswell": roswell, "hive": hive, "queen": queen, "holes": holes}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or TRACKS:
