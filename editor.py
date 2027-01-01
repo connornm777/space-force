@@ -7,6 +7,7 @@ import pygame
 import archangel
 import career
 import levels
+import missions
 import warp
 from controls import ACTIONS, MANEUVERS, Controls
 from craft import full_thrust_stress
@@ -384,6 +385,10 @@ class Editor:
         if self.career and self.career.missing(self.design):
             self.note = "This ship has parts that you have not unlocked yet"
             return
+        on_foot = getattr(start or self.start, "key", None) == "shotgun"
+        if self.in_career and not self.craft.droplet and not missions.works(self.craft) and not on_foot:
+            self.note = "Your ship needs an engine first"
+            return
         self.put_away()
         self.speaker.play("launch")
         self.launch(self.design.flight_parts(), start or self.start)
@@ -468,6 +473,10 @@ class Editor:
         top = self.draw_briefing(surf, area) if self.in_career else 16
         if self.note:
             text(surf, self.note, (area.centerx, top), WARN, 22, "midtop")
+        if self.in_career and len(self.design.parts) == 1 and not self.craft.droplet:
+            for k, line in enumerate(("This is your command module. Pick parts on the left and build your ship around it.",
+                                      "To lift off, put a fuel tank below it and a main thruster under the tank. Add a gun for the asteroids.")):
+                text(surf, line, (area.centerx, area.bottom - 96 + 26 * k), INK, 21, "center")
         surf.set_clip(None)
 
     def draw_briefing(self, surf, area):

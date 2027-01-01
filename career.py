@@ -7,7 +7,7 @@ from parts import PART_TYPES, Design
 
 FILE = "career.txt"                  # in the saves folder
 VERSION, OLD_MISSIONS = 2, 18        # of the saved career, and how many missions the first version had
-FIRST_SHIP = "sparrow"
+FIRST_SHIP = "sparrow"               # the smallest ready-made ship, which the sandbox always has
 START = {"command", "gun", "thruster", "tank", "strut"}
 FREE = {"pad": "rocks", "orbit": "rocks", "roswell": "shotgun", "hive": "gold", "whale": "whale", "twins": "needle", "hole": "flyby", "kraken": "kraken"}      # which mission opens a level
 TEST = "test"                        # see levels.py
@@ -122,18 +122,19 @@ class Career:
         if self.ship:
             try:
                 design = Design.read(*self.ship)
-                if not self.missing(design):
+                untouched = not self.done and design.rows() == Design.load(FIRST_SHIP, parts.DESIGN_DIR).rows()     # careers used to start with it
+                if not self.missing(design) and not untouched:
                     return design
             except (KeyError, TypeError, ValueError):
                 pass
-        return Design.load(FIRST_SHIP, parts.DESIGN_DIR)
+        return Design("ship-1")                  # just a command module, the pilot builds the rest
 
     def ships(self):
-        """The first ship, and those the pilot saved that need nothing locked. The sandbox has the ready-made ones too."""
+        """Those the pilot saved that need nothing locked. The sandbox has the ready-made ones too."""
         if not self.on:
             return [name for name in Design.names() if name == FIRST_SHIP or not self.missing(Design.load(name))]
         mine = [name for name in Design.saved() if not self.missing(Design.load(name))]
-        return sorted({FIRST_SHIP, *mine} | ({LEFT_OUT} if self.finished else set()))
+        return sorted(set(mine) | ({LEFT_OUT} if self.finished else set()))
 
 
 def news(kinds):

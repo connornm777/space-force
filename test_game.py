@@ -3646,6 +3646,7 @@ def test_going_into_the_hangar_right_after_touching_down_wins_and_the_next_missi
     import main
     game = main.Game()
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    build_first(game.editor)
     press(pygame.K_RETURN)
     f = game.screen
     w = f.world
@@ -3726,7 +3727,7 @@ def test_old_careers_start_the_new_campaign_and_keep_their_ship():
 
 def test_career_starts_small_and_remembers_progress_and_the_ship():
     e = career_editor()
-    assert e.start is missions.MISSIONS[0] and e.names == ["sparrow"] and e.locked("laser") and not e.locked("gun")
+    assert e.start is missions.MISSIONS[0] and e.names == [] and [p.kind for p in e.design.parts.values()] == ["command"] and e.locked("laser") and not e.locked("gun")
     e.pick("laser")
     assert e.tool is None and "not unlocked" in e.note
     e.pick("gun")
@@ -3739,6 +3740,35 @@ def test_career_starts_small_and_remembers_progress_and_the_ship():
     assert "career" not in Design.names() and not Design.saved()
 
 
+def build_first(e):
+    """What the hint in the empty hangar says, by clicking."""
+    for kind, x, y in (("tank", 0, -1), ("thruster", 0, -2), ("gun", 0, 1)):
+        e.pick(kind)
+        e.paint(x, y)
+    e.tool = None
+
+
+def test_career_begins_with_an_empty_hangar_and_the_ship_has_to_be_built():
+    flown = []
+    e = career_editor()
+    e.launch = lambda *a: flown.append(a)
+    screen = pygame.Surface((1400, 860))
+    e.draw(screen)
+    e.go()
+    assert not flown and "engine" in e.note
+    build_first(e)
+    e.draw(screen)
+    e.go()
+    assert len(flown) == 1
+    w = levels.make_world(*flown[0])
+    run(w, 1)
+    pilot(w, 4, "forward")
+    assert w.player and w.altitude(w.player.pos, w.home) > 30            # it flies
+    parts.SAVE_DIR.mkdir(exist_ok=True)                                  # a career that had not begun yet, from before
+    (parts.SAVE_DIR / career.FILE).write_text(json.dumps({"version": career.VERSION, "on": True, "done": [], "ship": ["sparrow", Design.load("sparrow").rows()]}))
+    assert len(career.Career().current().parts) == 1
+
+
 def test_locked_parts_cannot_be_flown_in_the_career_or_the_sandbox():
     flown = []
     e = career_editor()
@@ -3749,7 +3779,7 @@ def test_locked_parts_cannot_be_flown_in_the_career_or_the_sandbox():
         e.design.place("laser", 1, 0)
         e.go()
         assert not flown and "not unlocked" in e.note
-        assert e.locked("laser") and "corsair" not in e.names and "sparrow" in e.names
+        assert e.locked("laser") and "corsair" not in e.names and ("sparrow" in e.names) == (not on)
         e.design.name = "droplet"
         e.named()
         assert not e.design.droplet
@@ -3761,7 +3791,7 @@ def test_locked_parts_cannot_be_flown_in_the_career_or_the_sandbox():
     e.restart_career()
     e.switch(True)
     e.switch(False)                                             # what was parked may be locked now
-    assert e.design.name == "sparrow"
+    assert e.design.name == "ship-1"
     e.switch(True)
     assert len(e.design.parts) == first and e.start is missions.MISSIONS[0]
 
@@ -3830,6 +3860,7 @@ def test_flights_to_try_a_ship_are_in_empty_space_and_change_nothing():
     flown = []
     e = career_editor()
     e.launch = lambda *a: flown.append(a)
+    build_first(e)
     e.key_down(SimpleNamespace(key=pygame.K_t, mod=0, unicode="t"))
     ship, start = flown[0]
     assert start == levels.TEST and e.start is missions.MISSIONS[0] and not e.career.done
@@ -3853,6 +3884,7 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
         game.frame([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)], DT)
         assert game.editor.start is missions.MISSIONS[0]
     press(pygame.K_ESCAPE)
+    build_first(game.editor)
     press(pygame.K_RETURN)
     w = game.screen.world
     w.mission.stage = 1
