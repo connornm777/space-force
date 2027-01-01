@@ -10,7 +10,7 @@ import ending
 import weapons
 from base import Station
 from craft import perp
-from world import DT, HOLE_GROWTH, MAX_CLOCK_RATIO, MIN_CLOCK, Asteroid, Body, World
+from world import DT, HOLE_GROWTH, Asteroid, Body, World
 
 APART = 800.0                       # distance between the two
 MEAL = 240.0                        # mass of the rocks that brings them together, about seven good ones
@@ -130,7 +130,7 @@ class Twins(World):
         """For an orbit around both, from far enough away to see them as one."""
         return math.sqrt(sum(b.mu for b in self.bodies) / r)
 
-    # ------------------------------------------------------------ gravity, clocks and light
+    # ------------------------------------------------------------ gravity and light
 
     def nearest_body(self, pos):
         return min(self.bodies, key=lambda b: math.hypot(pos[0] - b.pos[0], pos[1] - b.pos[1]) - b.radius)
@@ -153,31 +153,19 @@ class Twins(World):
             ax, ay = ax - g * dx, ay - g * dy
         return ax, ay
 
-    def clock_at(self, pos):
-        slow = sum(b.radius / max(math.hypot(*(pos - b.pos)), b.radius) for b in self.bodies)
-        return max(MIN_CLOCK, math.sqrt(max(0.0, 1 - slow)))
-
-    def clock_ratio(self, pos):
-        if self.player is None:
-            return 1.0
-        return min(MAX_CLOCK_RATIO, self.clock_at(pos) / self.clock_at(self.player.pos))
-
     def coast(self, thing, dt):
-        local = dt * self.clock_ratio(thing.pos)
-        thing.vel = thing.vel + np.array(self.pull_at(*thing.pos.tolist(), [b.pos.tolist() for b in self.bodies])) * local
+        thing.vel = thing.vel + np.array(self.pull_at(*thing.pos.tolist(), [b.pos.tolist() for b in self.bodies])) * dt
         self.limit_speed(thing)
-        thing.pos = thing.pos + thing.vel * local
-        return local
+        thing.pos = thing.pos + thing.vel * dt
 
     def fall_all(self, things, pos, vel, ahead):
-        pull, slow, inside = np.zeros_like(pos), np.zeros(len(pos)), np.zeros(len(pos), bool)
+        pull, inside = np.zeros_like(pos), np.zeros(len(pos), bool)
         for b, hole in zip(self.bodies, self.holes_at(self.phase + self.rate * ahead)):
             rel = pos - hole
             r = np.maximum(np.sqrt((rel ** 2).sum(1)), 1e-6)
             pull -= (b.pull(r) / r)[:, None] * rel
-            slow += b.radius / np.maximum(r, b.radius)
             inside |= r < b.radius
-        return pull, np.maximum(MIN_CLOCK, np.sqrt(np.maximum(0.0, 1 - slow))), inside
+        return pull, inside
 
     def predict(self, craft, steps=205, longest=20.0):
         """See World.predict. The holes move on while the ship does."""
@@ -227,7 +215,7 @@ class Twins(World):
             x, y = x + vx * step, y + vy * step
             points.append((x, y))
             travelled += length
-        return np.array(points)
+        return np.array(points if len(points) > 1 else 2 * points)
 
     # ------------------------------------------------------------ rocks
 

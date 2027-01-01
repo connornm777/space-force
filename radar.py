@@ -56,15 +56,14 @@ def collisions(world, things, margin=NEAR_MISS, ways=None):
     open_, found = np.ones(len(things), bool), {}
     step, seen = world.look_step, [pos[1:] - pos[0]]
     for n in range(LOOK_STEPS):
-        pull, clock, inside = world.fall_all(everything, pos, vel, n * step)
+        pull, inside = world.fall_all(everything, pos, vel, n * step)
         if inside[0] and not player.landed:
             break
         open_ &= ~inside[1:]                       # it hit a planet first
-        dt = (step * np.minimum(5.0, clock / clock[0]))[:, None]
-        vel = vel + pull * dt
+        vel = vel + pull * step
         if player.landed:
             vel[0] = 0
-        new = pos + vel * dt
+        new = pos + vel * step
         rel = pos[1:] - pos[0]
         path = new[1:] - new[0] - rel              # how each moves in this step as seen from the player
         t = np.clip(-(rel * path).sum(1) / np.maximum((path ** 2).sum(1), 1e-9), 0, 1)

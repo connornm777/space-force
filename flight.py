@@ -1936,7 +1936,7 @@ class Flight:
         pts = [self.px(a.pos + a.radius * k * np.array([math.cos(t + a.angle), math.sin(t + a.angle)]))
                for t, k in a.shape]
         b = self.world.nearest_body(a.pos)
-        glow = b.clock(math.hypot(*(a.pos - b.pos)))     # light climbing out of a hole reddens and dims
+        glow = b.dimming(math.hypot(*(a.pos - b.pos)))     # light climbing out of a hole reddens and dims
         color = (int(a.shade * glow ** 0.5), int(a.shade * glow ** 1.5), int(a.shade * 0.95 * glow ** 2))
         if a.ice:
             color = (145, 178, 197)
@@ -2337,10 +2337,8 @@ class Flight:
                 text(surf, "Press Space to go into the hangar", (w / 2, h - 96), WARN, 24, "midbottom")
             if b.hole:
                 text(surf, f"Horizon radius {b.radius:.1f}", (16, y + 2), INK)
-                rate = self.world.clock_at(craft.pos)
-                text(surf, f"Your clock runs at {rate * 100:.0f}%", (16, y + 22), WARN if rate < 0.8 else INK)
                 if dist < 3 * b.radius:
-                    text(surf, "No stable orbit this close", (16, y + 42), BAD)
+                    text(surf, "No stable orbit this close", (16, y + 22), BAD)
             groups = {}
             for p in craft.parts:
                 for k in p.keys:

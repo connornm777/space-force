@@ -268,11 +268,10 @@ fires can be shot off. It dies with the command module at its centre.
 
 **Black hole level.** Falling asteroids make
 the hole heavier and its horizon wider, so shooting them down slows its growth.
-Close in there are no stable orbits, long ships are pulled apart, starlight
-and lasers bend, and your clock slows, so distant things appear to speed up.
+Close in there are no stable orbits, long ships are pulled apart, and starlight
+and lasers bend. Whatever crosses the horizon is gone.
 
-**Twin black holes.** Two holes circle each other and both pull on you, bend light and slow
-your clock. Brown circles show where they will be when you get closest to the middle, so steer the
+**Twin black holes.** Two holes circle each other and both pull on you and bend light. Brown circles show where they will be when you get closest to the middle, so steer the
 dashed line between those and not between where the holes are now.
 
 ## In the browser

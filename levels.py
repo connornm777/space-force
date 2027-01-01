@@ -249,7 +249,7 @@ LEVELS = [
     Level(TEST, "Empty space", "Nothing pulls and nobody shoots. A quiet place to try out a ship, with a few rocks to aim at.", Range),
     Level("pad", "Home", "Lift off from the ground, with a whole solar system above you.", grounded=True),
     Level("orbit", "Home orbit", "The same solar system, starting in orbit. Good for ships too heavy to lift off."),
-    Level("hole", "Black hole", "It grows with every rock that falls in, and slows your clock when you get close."),
+    Level("hole", "Black hole", "It grows with every rock that falls in, and bends the light around it."),
     Level("twins", "Twin black holes", "Two black holes circle each other. Both pull on you at once.", Twins),
     Level("roswell", "Roswell farm", "Cows, people and flying saucers that want them. A good place to drive.", Roswell, gravity=5.0, grounded=True),
     Level("whale", "Space whale", "It is older than the stars here, and it is hungry.", Deep),
