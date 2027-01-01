@@ -4314,12 +4314,7 @@ def test_each_boss_has_its_theme_only_while_the_fight_lasts():
             w.queen.health = 0
             w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
             assert music.theme(w) == calm
-    w = siege()
-    assert music.theme(w) == "base"
-    w.player.pos = w.pads[1].pos
-    assert music.theme(w) == "rust"
-    w.fort.buildings.clear()
-    assert music.theme(w) == "rust"
+    assert music.theme(siege()) == "rust"                          # the base on Anvil has no theme of its own
 
 
 def test_every_level_of_the_campaign_has_its_own_track():
