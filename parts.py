@@ -135,7 +135,7 @@ PART_TYPES = {
                            (200, 130, 90), 0.3),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
                           (70, 74, 84), 0.3, strength=0.6, key="space"),
-    "strut": PartType("Strut", "Light and very strong. Use it to brace weak spots.",
+    "strut": PartType("Strut", "Light and very strong. Shots and asteroids pass over it, and so do your own shots. Use it to brace the ship and to carry weapons clear of it.",
                       (120, 125, 135), 0.3, strength=2.5, crush=2500),
     "armor": PartType("Armor", "Heavy plate that survives hard knocks.",
                       (95, 105, 100), 3.0, strength=1.5, crush=7000),

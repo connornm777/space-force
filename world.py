@@ -768,9 +768,13 @@ class World:
                     continue                       # it sits on the whale, or has just jumped off
                 if math.hypot(gap[0], gap[1]) > c.radius + a.radius:
                     continue
+                if a.whale is None and not c.solid.any():
+                    continue
                 centres = c.world_parts()
                 rel = a.pos - centres
                 dist = np.hypot(*rel.T)
+                if a.whale is None:                # a rock passes over struts, a beast does not
+                    dist = np.where(c.solid, dist, np.inf)
                 i = int(dist.argmin())
                 reach = PART_RADIUS * c.scale
                 depth = a.radius + reach - dist[i]

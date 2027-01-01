@@ -4,11 +4,11 @@
   {"kind": "strut", "x": 0, "y": 0, "rot": 0, "keys": [], "toggle": false},
   {"kind": "strut", "x": 1, "y": 0, "rot": 0, "keys": [], "toggle": false},
   {"kind": "strut", "x": 2, "y": 0, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "strut", "x": -1, "y": 1, "rot": 0, "keys": [], "toggle": false},
+  {"kind": "battery", "x": -1, "y": 1, "rot": 0, "keys": [], "toggle": false},
   {"kind": "command", "x": 0, "y": 1, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "strut", "x": 1, "y": 1, "rot": 0, "keys": [], "toggle": false},
+  {"kind": "battery", "x": 1, "y": 1, "rot": 0, "keys": [], "toggle": false},
   {"kind": "strut", "x": -1, "y": 2, "rot": 0, "keys": [], "toggle": false},
-  {"kind": "strut", "x": 0, "y": 2, "rot": 0, "keys": [], "toggle": false},
+  {"kind": "armor", "x": 0, "y": 2, "rot": 0, "keys": [], "toggle": false},
   {"kind": "strut", "x": 1, "y": 2, "rot": 0, "keys": [], "toggle": false},
   {"kind": "strut", "x": 0, "y": 3, "rot": 0, "keys": [], "toggle": false}
 ]

@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 from craft import CONTACT_TIME
-from weapons import (MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, closest)
+from weapons import (MISSILE_SAFE, MISSILE_SIZE, PART_RADIUS, can_fire, closest)
 
 SLUG_MASS, SLUG_SIZE = 0.7, 0.7
 TOP_SPEED, ARM_TIME = 600.0, 4.0           # speed out of a fully armed gun, and seconds that takes
@@ -68,7 +68,11 @@ def fire(world, dt):
                 p.warned = True
             elif not p.on:
                 p.warned = False
-                if p.armed >= LEAST and craft.take_slug():
+                if p.armed >= LEAST and not can_fire(craft, i):
+                    if craft is world.player:
+                        world.events.append("Your own ship is in the way of the rail gun")
+                        world.noise("deny", craft.pos)
+                elif p.armed >= LEAST and craft.take_slug():
                     slug, way = loaded(world, craft, i)
                     slug.hostile = craft is not world.player
                     world.slugs = world.slugs[1 - MOST:] + [slug]
@@ -116,7 +120,7 @@ def strike(world, slug, before, dt):
         if gap > craft.radius + math.hypot(*path) + slug.radius:
             continue
         near, t = closest(craft.world_parts() - craft.vel * dt - before, path - craft.vel * dt)
-        met += [(float(t[i]), craft, int(i)) for i in np.flatnonzero(near < PART_RADIUS * craft.scale + slug.radius)]
+        met += [(float(t[i]), craft, int(i)) for i in np.flatnonzero((near < PART_RADIUS * craft.scale + slug.radius) & craft.solid)]
     for _, thing, detail in sorted(met, key=lambda hit: hit[0]):
         if hasattr(thing, "parts"):
             if through_part(world, slug, thing, detail):

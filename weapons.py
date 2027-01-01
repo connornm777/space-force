@@ -19,6 +19,7 @@ LIMB_BURN = 0.4                            # a bolt goes through many pieces of 
 PLASMA_COOLING = 0.85                      # share of its heat it keeps after each part it burns
 MISSILE_SIZE, MISSILE_SAFE = 0.8, 0.5       # how near a shot must pass to hit one; seconds after launch before it can
 PART_RADIUS = 0.45
+MUZZLE_ROOM = 0.5                          # a weapon stays silent if its line of fire passes this close to the middle of an own part
 
 LASER_RANGE, LASER_POWER = 1200.0, 22.0    # reach, battery use per second
 LASER_DAMAGE = 1.0                         # ordinary parts destroyed per second
@@ -34,6 +35,9 @@ FIELD_PLASMA_SHARE = 0.4                   # the same for plasma, which is harde
 FIELD_FORCE = 800.0                        # push on asteroids and ships
 FIELD_DRAG = 63.0                          # rail gun slugs lose a fifth of their speed on the way in: 14 / 63 of it, compounding
 FIELD_BLAST = 0.7                          # share of an explosion that gets through
+
+
+BLOCKABLE = ("gun", "laser", "plasma", "rail", "missile")      # weapons that do not fire through their own ship
 
 
 class Bullet:
@@ -75,6 +79,29 @@ def may_hit(craft, world, hostile):
     return craft.command is None or (craft is world.player) == hostile
 
 
+def line_clear(spots, solid, i, way):
+    """Whether a shot from part i, going `way` (a unit vector in the ship's own frame), misses the rest of its ship.
+    `spots` are the places of all parts; shots pass over those that are not solid."""
+    rel = spots - spots[i]
+    return not (solid & (rel @ way > 0.1) & (np.abs(rel[:, 0] * way[1] - rel[:, 1] * way[0]) < MUZZLE_ROOM)).any()
+
+
+def can_fire(craft, i):
+    """Whether weapon i has a clear line of fire: missiles leave the way their launcher points, all else goes to the mouse."""
+    if craft.parts[i].kind == "missile":
+        return line_clear(craft.r, craft.solid, i, np.array(craft.parts[i].facing, float))
+    if craft.aim is None:
+        return False
+    way = (craft.aim - craft.world_parts()[i]) @ craft.rotation()
+    return line_clear(craft.r, craft.solid, i, way / max(math.hypot(*way), 1e-6))
+
+
+def obstructed(craft, key):
+    """Whether the ship itself is in the way of every weapon in this group."""
+    guns = [i for i, p in enumerate(craft.parts) if p.kind in BLOCKABLE and key in p.keys]
+    return bool(guns) and not any(can_fire(craft, i) for i in guns)
+
+
 def fire(world, dt):
     world.beams = []
     for craft in list(world.crafts):
@@ -84,7 +111,7 @@ def fire(world, dt):
             p.cooldown -= dt
             if p.cooldown > 0:
                 continue
-            if p.kind not in ("gun", "plasma") or craft.aim is None or not p.on:
+            if p.kind not in ("gun", "plasma") or craft.aim is None or not p.on or not can_fire(craft, i):
                 continue
             here = craft.world_parts()[i]
             aim = craft.aim - here
@@ -110,7 +137,7 @@ def fire(world, dt):
                                             craft is not world.player))
                 craft.hit(i, -aim * GUN_KICK * craft.scale)
         for i, p in enumerate(craft.parts):
-            if p.kind == "laser" and craft.aim is not None and p.on:
+            if p.kind == "laser" and craft.aim is not None and p.on and can_fire(craft, i):
                 share = craft.draw_power(LASER_POWER * dt)
                 if share > 0:
                     shine(world, craft, i, share * dt)
@@ -182,7 +209,7 @@ def shine(world, craft, i, dt):
     targets += [(a, a.pos, a.radius) for a in world.asteroids]
     for other in world.crafts:
         if other is not craft and may_hit(other, world, hostile):
-            targets += [((other, j), centre, 0.5 * other.scale) for j, centre in enumerate(other.world_parts())]
+            targets += [((other, j), centre, 0.5 * other.scale) for j, centre in enumerate(other.world_parts()) if other.solid[j]]
 
     targets += [(m, m.pos, MISSILE_SIZE * world.scale(m.pos)) for m in world.missiles
                 if m.age > MISSILE_SAFE and not (hostile and m.hostile)]
@@ -255,7 +282,7 @@ def move_bullets(world, dt):
             if k in spent or craft not in world.crafts or not may_hit(craft, world, b.hostile):
                 continue
             near, t = closest(craft.world_parts() - b.pos, (b.vel - craft.vel) * dt)
-            touched = np.flatnonzero(near < (PART_RADIUS + b.size) * craft.scale)
+            touched = np.flatnonzero((near < (PART_RADIUS + b.size) * craft.scale) & craft.solid)
             if b.touched is not None:
                 burn(world, b, craft, [craft.parts[i] for i in touched if craft.parts[i] not in b.touched])
             elif len(touched):

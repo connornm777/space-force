@@ -14,6 +14,7 @@ import missiles
 from craft import Craft, perp
 from parts import ENEMY_DIR, Design
 from radar import Contact
+from weapons import can_fire
 
 TOUGHNESS = 1.7                      # its parts take this many times the usual damage
 GUN_REACH, LASER_REACH = 320.0, 200.0
@@ -48,7 +49,8 @@ class Mothership:
     def hull(self, world):
         """Its health: 1 when whole, 0 when too much is shot off or worn down for it to hold together."""
         craft = self.craft(world)
-        left = sum(1 - p.damage for p in craft.parts) / len(self.parts) if craft else 0.0
+        whole = sum(p.kind != "strut" for p in self.parts)         # nothing hurts the struts
+        left = sum(1 - p.damage for p in craft.parts if p.kind != "strut") / whole if craft else 0.0
         return max(0.0, (left - DOOMED) / (1 - DOOMED))
 
     def give_way(self, world, craft):
@@ -96,7 +98,7 @@ class Mothership:
         hostiles.defend(world, craft)
 
         self.missile_wait -= dt
-        launchers = [i for i, p in enumerate(craft.parts) if p.kind == "missile"]
+        launchers = [i for i, p in enumerate(craft.parts) if p.kind == "missile" and can_fire(craft, i)]
         if self.missile_wait <= 0 and launchers and dist < MISSILE_REACH:
             self.missile_wait = MISSILE_WAIT
             missiles.launch(world, craft, random.choice(launchers), Contact(target), hostile=True)
