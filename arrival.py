@@ -1,12 +1,15 @@
-"""How the last fight begins: a ship of black magic flies into the hole, with the pirate on deck, and the hole opens an eye."""
+"""How the last fight begins: a ship of black magic flies into the hole, with the pirate on deck.
+He sells his soul to a cursed treasure for dark powers, and then the hole opens an eye."""
 import math
 
 import numpy as np
 
 from ending import smooth
 
-LINES = ((1.2, "Something is coming, and it is not on any chart."), (4.4, "\"A hungry hole and nobody in it? Arr. It be MINE now!\""), (9.4, "The black hole has opened an eye."))
-ENTERS, WAKES, LASTS = 8.0, 9.2, 12.0      # seconds until the ship is in the hole, the eye opens, and the pilot has the view back
+LINES = ((1.2, "Something is coming, and it is not on any chart."), (4.4, "\"Cursed treasure, hear me! Take me soul, and give me the dark!\""),
+         (8.8, "The treasure takes it."), (11.2, "\"A hungry hole and nobody in it? Arr. It be MINE now!\""), (17.2, "The black hole has opened an eye."))
+OPENS, SELLS, SOLD = 4.2, 7.4, 9.6         # seconds until the chest opens, and while his soul goes into it
+DIVES, ENTERS, WAKES, LASTS = 11.0, 15.8, 17.0, 20.0      # until it dives, seconds until the ship is in the hole, the eye opens, and the pilot has the view back
 FAR, TURNS = 620.0, 0.8                    # how far out it appears, and how much of a circle it flies on the way in
 SIZE = 75.0                                # half the length of its hull
 CLEAR = 200.0                              # rocks this close to the pilot's ship turn to dust
@@ -43,7 +46,7 @@ class Arrival:
 
     def spot(self, time):
         """Where the ship is: it circles in, faster and faster."""
-        k = max(0.0, min(1.0, time / ENTERS))
+        k = 0.32 * smooth(time / 5) + 0.06 * max(0.0, min(1.0, time / DIVES)) + 0.62 * max(0.0, min(1.0, (time - DIVES) / (ENTERS - DIVES))) ** 2
         a = self.side + math.pi * 0.75 - 2 * math.pi * TURNS * k * k
         return self.hole.pos + FAR * (1 - k ** 1.7) * np.array([math.cos(a), math.sin(a)])
 
@@ -54,12 +57,25 @@ class Arrival:
     @property
     def heading(self):
         way = self.spot(self.time + 0.05) - self.spot(self.time - 0.05)
-        return math.atan2(way[1], way[0])
+        a = math.atan2(way[1], way[0])
+        level = 0.0 if self.hole.pos[0] > self.pos[0] else math.pi       # it lies nearly still while he makes his deal
+        calm = smooth((self.time - 3) / 1.5) * (1 - smooth((self.time - DIVES) / 1.5))
+        return level + ((a - level + math.pi) % (2 * math.pi) - math.pi) * (1 - 0.85 * calm)
 
     @property
     def size(self):
         """The hole stretches time and light, so it seems to shrink as it falls in."""
         return SIZE * min(1.0, 0.15 + math.hypot(*(self.pos - self.hole.pos)) / 330)
+
+    @property
+    def lid(self):
+        """How far the chest is open."""
+        return smooth((self.time - OPENS) / 0.8)
+
+    @property
+    def soul(self):
+        """How far his soul is on its way into the chest, from 0 to 1."""
+        return smooth((self.time - SELLS) / (SOLD - SELLS))
 
     def skip(self, world):
         if 1.0 < self.time < WAKES:
@@ -68,7 +84,10 @@ class Arrival:
     def update(self, world, dt):
         if self.over:
             return
-        self.time += dt
+        before, self.time = self.time, self.time + dt
+        for moment, sound in ((OPENS, "voice"), (SELLS, "hole-go"), (SOLD, "thunder")):
+            if before < moment <= self.time:
+                world.noise(sound, self.pos)
         craft = world.player
         if craft:                                  # nobody is steering now, so keep the ship in orbit and out of trouble
             rel = craft.pos - self.hole.pos

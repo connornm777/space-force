@@ -855,10 +855,54 @@ class Flight:
             pygame.draw.circle(surf, tuple(int(v * glow) for v in (120, 255, 170)), at(-0.6 + 0.22 * k, -0.06), max(1, 0.04 * z))
         man = lambda u, v: at(-0.75 + 0.2 * u, 0.55 + 0.2 * v)
         cattle.draw_person(surf, man, 0.4, 1, 1, True, patch=True)
-        spot = self.size[0] - 100, 240                                 # a close-up of him in a corner
-        pygame.draw.circle(surf, (26, 12, 40), spot, 72)
-        cattle.draw_person(surf, lambda u, v: (spot[0] + 52 * u, spot[1] + 18 - 52 * v), 3 * time, -1, 1, True, patch=True)
-        pygame.draw.circle(surf, rim, spot, 72, 3)
+        self.draw_chest(surf, scene, lambda u, v: at(-0.5 + 0.2 * u, 0.13 + 0.2 * v))
+        spot = self.size[0] - 150, 260                                 # a close-up of him and his treasure in a corner
+        size, sold = 122, scene.time > arrival.SOLD
+        pygame.draw.circle(surf, (26, 12, 40), spot, size)
+        if sold:                                                       # the dark he was paid with
+            for k in range(7):
+                a = 1.3 * time + 0.9 * k
+                pygame.draw.circle(surf, (70, 20, 110), (spot[0] - 40 + 36 * math.cos(a), spot[1] - 4 + 58 * math.sin(a)), 13 + 4 * math.sin(3 * time + k))
+        here = lambda u, v: (spot[0] - 40 + 62 * u, spot[1] + 42 - 62 * v)
+        cattle.draw_person(surf, here, 3 * time, 1, 1, True, patch=True)
+        if sold:
+            pygame.draw.circle(surf, (120, 255, 170), here(0.15, 0.92), 4 + 1.5 * math.sin(9 * time))
+        self.draw_chest(surf, scene, lambda u, v: (spot[0] + 48 + 50 * u, spot[1] + 50 - 50 * v))
+        if 0 < scene.soul < 1:                                         # a pale copy of him, drawn out of his chest and into the other one
+            k = scene.soul
+            ghost = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
+            gx, gy = size - 40 + 88 * k, size + 42 - 46 * math.sin(math.pi * k) + 4 * k
+            small = 60 * (1 - 0.75 * k)
+            for n in range(9):
+                u = n / 8
+                pygame.draw.circle(ghost, (150, 255, 205, 130), (gx - 26 * u * math.sin(math.pi * k) + 4 * math.sin(8 * time + 5 * u), gy - small * (1.3 - 1.3 * u)), max(1, small * (0.27 - 0.2 * u)))
+            for side in (-1, 1):
+                pygame.draw.circle(ghost, (10, 40, 30, 220), (gx + side * small * 0.1, gy - small * 1.35), max(1, small * 0.06))
+            surf.blit(ghost, (spot[0] - size, spot[1] - size))
+        pygame.draw.circle(surf, rim, spot, size, 3)
+
+    def draw_chest(self, surf, scene, at):
+        """A chest of cursed gold. It is a box from (-0.6, 0) to (0.6, 0.55), with a lid that swings open."""
+        wood, iron, time = (74, 42, 26), (150, 120, 60), scene.time
+        if scene.lid:
+            light = (120, 255, 150) if scene.time < arrival.SOLD else (200, 90, 255)
+            for k in range(5):
+                u = -0.5 + 0.25 * k
+                tall = scene.lid * (0.9 + 0.35 * math.sin(5 * time + 1.7 * k))
+                pygame.draw.polygon(surf, tuple(c // (2 + k % 2) for c in light), [at(u - 0.08, 0.5), at(1.5 * u, 0.5 + tall), at(u + 0.08, 0.5)])
+            for k in range(9):
+                u = -0.48 + 0.12 * k
+                x, y = at(u, 0.55 + 0.11 * math.sin(2.1 * k) ** 2)
+                pygame.draw.circle(surf, (255, 205, 80) if k % 3 else light, (x, y), max(1, abs(at(0.1, 0)[0] - at(0, 0)[0])))
+        pygame.draw.polygon(surf, wood, [at(-0.6, 0), at(0.6, 0), at(0.6, 0.55), at(-0.6, 0.55)])
+        pygame.draw.polygon(surf, iron, [at(-0.6, 0), at(0.6, 0), at(0.6, 0.55), at(-0.6, 0.55)], 1)
+        a = 1.9 * scene.lid                                            # the lid turns around the edge at the back
+        turn = lambda u, v: at(0.6 - u * math.cos(a) + v * math.sin(a), 0.55 + u * math.sin(a) + v * math.cos(a))
+        top = [turn(*p) for p in ((0, 0), (1.2, 0), (1.12, 0.22), (0.6, 0.3), (0.08, 0.22))]
+        pygame.draw.polygon(surf, wood, top)
+        pygame.draw.polygon(surf, iron, top, 1)
+        x, y = at(0, 0.3)
+        pygame.draw.circle(surf, (225, 225, 205), (x, y), max(1, abs(at(0.13, 0)[0] - x)))       # a skull for a lock
 
     def draw_man(self, surf, man):
         """The man from the hole, as large as life, and a close-up of him in a corner."""
@@ -1093,7 +1137,7 @@ class Flight:
             dist = math.hypot(*rel)
             sink = -(craft.vel @ rel) / dist
             if sink > 25 and dist - body.radius - craft.radius < 6 * sink:
-                text(surf, f"{body.name.upper()} AHEAD, SLOW DOWN", (w / 2, h * 0.3), BAD, 32, "center")
+                text(surf, f"{(body.name or "Black hole").upper()} AHEAD, SLOW DOWN", (w / 2, h * 0.3), BAD, 32, "center")
 
     def draw_field(self, surf, craft):
         """A faint shell that lights up on the side where it is pushing something."""
@@ -1529,12 +1573,14 @@ class Flight:
                         shade = np.minimum(shade + (np.array(color) - shade) * max(0.0, (lit - 0.45) / 0.55), 255)
                     pygame.draw.polygon(surf, shade, shape)
                     pygame.draw.circle(surf, shade, ((a[m][0] + b[m][0]) / 2, (a[m][1] + b[m][1]) / 2), math.hypot(a[m][0] - b[m][0], a[m][1] - b[m][1]) / 2)
-        awake = beast.phase != "arms"
+        for beam in beast.beams:
+            self.draw_radiation(surf, hole, beam)
+        awake = beast.phase not in ("arms", "beams")
         self.lid = self.lid + (1 - self.lid) * 0.06 if awake else beast.lid         # its eye is shut until somebody comes close
         lid = self.lid if self.lid > 0.05 and (not awake or math.sin(time * 0.43) < 0.985) else 0.0
         r = hole.radius * z * 0.8
         if lid and r > 3 and self.visible(hole.pos, hole.radius):
-            glow = (225, 60, 40) if awake else tuple(int(c + (255 - c) * beast.pupil.glow) for c in (225, 150, 50))
+            glow = (225, 60, 40) if awake else tuple(int(c + (255 - c) * beast.pupil.glow) for c in ((235, 90, 45) if beast.phase == "beams" else (225, 150, 50)))
             gaze = self.turned(craft.pos - hole.pos) / max(math.hypot(*(craft.pos - hole.pos)), 1e-6) if craft else np.zeros(2)
             n, full, r = 24, r, min(r, 500.0)                         # a huge eye is drawn smaller and blown up
             top = [(x - r + 2 * r * k / n, y - lid * 0.62 * r * math.sin(math.pi * k / n)) for k in range(n + 1)]
@@ -1563,6 +1609,24 @@ class Flight:
                 surf.blit(layer, (ox, oy), special_flags=SMOOTH)
         if craft and beast.holding(craft):
             text(surf, "It has you! Shoot the arm, or pull away from the hole" if beast.weak else "It has you! Shoot its eye, or pull away from the hole", (self.size[0] / 2, 142), BAD, 24, "center")
+
+    def draw_radiation(self, surf, hole, beam):
+        """A flickering thread at first, then a broad shaft of light."""
+        side = perp(beam.way)
+        start, end = hole.pos + beam.way * hole.radius * 0.95, hole.pos + beam.way * kraken.BEAM_LONG
+        if beam.age < kraken.TRICKLE:
+            near = beam.age / kraken.TRICKLE                  # it gets brighter as the danger comes closer
+            a, b = self.px(start), self.px(end)
+            if random.random() < 0.55 + 0.45 * near:
+                pygame.draw.line(surf, tuple(int(c * (0.35 + 0.5 * near)) for c in (150, 255, 170)), a, b, 1 + (near > 0.6))
+            for _ in range(10):                               # drops of light run along it
+                x, y = self.px(start + beam.way * random.uniform(0, 900) + side * random.uniform(-1, 1) * 3 * near)
+                pygame.draw.circle(surf, (190, 255, 200), (x, y), random.choice((1, 2)))
+            return
+        for wide, color in ((1.5, (20, 70, 40)), (1.0, (80, 210, 120)), (0.6, (190, 255, 205)), (0.25, (255, 255, 255))):
+            w = kraken.BEAM * wide * beam.strength * random.uniform(0.92, 1.05)
+            shape = [self.px(p) for p in (start + side * w * 0.5, end + side * w, end - side * w, start - side * w * 0.5)]
+            pygame.draw.polygon(surf, color, shape)
 
     def draw_eye(self, surf, place, size, craft, glow):
         x, y = self.px(place)
@@ -1978,7 +2042,7 @@ class Flight:
         if math.dist(pygame.mouse.get_pos(), (x, y)) < rim:
             for k, (body, gap) in enumerate(places):
                 row = y - 10 * (len(places) - 1) + 20 * k
-                box = text(surf, f"{body.name}  {max(0, gap):,.0f}", (x - rim - 12, row), INK, 20, "midright")
+                box = text(surf, f"{body.name or 'Thrown at you'}  {max(0, gap):,.0f}", (x - rim - 12, row), INK, 20, "midright")
                 pygame.draw.circle(surf, HOLE_RIM if body.hole else body.color, (box.left - 10, row), 5, 2 if body.hole else 0)
         hangar = self.world.base
         if hangar and hangar.body is None:                       # in space it is easy to lose
@@ -2029,7 +2093,7 @@ class Flight:
             if self.start == TEST:
                 text(surf, "Test flight", (16, 14), INK, 22)
             else:
-                text(surf, f"{b.name}: {max(0, self.world.altitude(craft.pos, b) - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
+                text(surf, f"{b.name or 'Black hole'}: {max(0, self.world.altitude(craft.pos, b) - low):,.0f} above {'the horizon' if b.hole else 'ground'}", (16, 14), INK, 22)
                 speed += f"   Climb {craft.vel @ rel / dist:+.0f}"
             text(surf, speed, (16, 36), INK, 20)
             if craft.droplet:

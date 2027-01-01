@@ -33,7 +33,7 @@ def theme(world, now=None):
 
 def fight(world, now):
     beast, run = world.kraken, world.mission
-    if beast and beast.phase in ("arms", "swell", "throw", "fade"):
+    if beast and beast.phase in ("arms", "swell", "throw", "beams", "fade"):
         return "dark"
     if world.queen and not world.queen.dead:
         return "queen"

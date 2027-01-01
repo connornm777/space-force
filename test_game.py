@@ -993,7 +993,7 @@ def test_the_last_boss_takes_the_place_of_the_two_holes(monkeypatch):
     win(f)
     f.go_on()                                                   # the same hole, and now it wakes up
     assert f.world is quiet and f.scene is quiet.arrival and not quiet.kraken
-    for n in range(60 * 14):
+    for n in range(60 * 22):
         f.update(DT)
         if n % 40 == 0:
             f.draw(screen)
@@ -3386,14 +3386,72 @@ def test_hole_throws_small_ones_until_only_a_man_is_left():
         most = max(most, len(k.small))
         if k.phase == "throw" and k.left not in [n for n, _ in sizes]:
             sizes.append((k.left, k.hole.radius))
-        if k.phase == "man":
+        if k.phase == "beams":
             break
+    assert k.hole.radius == pytest.approx(k.start) and not w.mission.done                      # as small as before it grew
+    k.will = 0.0
+    run(w, kraken.FADE + 1)
     assert k.phase == "man" and most > 0 and len(sizes) == kraken.THROWS + 1
     assert all(a[1] > b[1] for a, b in zip(sizes[1:], sizes[2:]))
     assert k.hole not in w.bodies and k.eye.radius < 2 and not w.mission.done
     w.player.pos, w.player.vel = k.eye.pos + (0.0, 40.0), np.array([0.0, -30.0])        # fly into him
     run(w, 4)
     assert k.phase == "judged" and w.mission.done and k.eye in w.asteroids      # beaten, but still there
+
+
+def radiant(pos=(0.0, 330.0)):
+    """The last boss when it has nothing left to throw."""
+    w = lair(pos=pos)
+    k = w.kraken
+    for arm in k.arms:
+        arm.gone = math.inf
+    w.asteroids = [a for a in w.asteroids if getattr(a, "arm", None) is None]
+    w.gravity = lambda points: np.zeros((len(points), 2))
+    w.player.vel, k.phase, k.left = np.zeros(2), "beams", 0
+    return w, k
+
+
+def test_beams_only_trickle_at_first_and_then_burn():
+    w, k = radiant()
+    k.beams = [kraken.Beam(math.pi / 2)]
+    run(w, kraken.TRICKLE - 0.1)
+    assert all(p.damage == 0 for p in w.player.parts) and not k.beams[0].hot
+    run(w, 0.4)
+    assert k.beams[0].hot and max(p.damage for p in w.player.parts) > 0.1
+    w, k = radiant()
+    k.beams = [kraken.Beam(math.pi / 2)]
+    w.player.pos = w.player.pos + (kraken.BEAM + w.player.radius + 2, 0.0)
+    run(w, 3.5)
+    assert all(p.damage == 0 for p in w.player.parts) and not k.beams
+
+
+def test_its_eye_can_only_be_hurt_while_it_peeks_out_and_it_shrinks():
+    w, k = radiant()
+    w.wear_down(k.pupil, 50.0, np.zeros(2)) if k.pupil in w.asteroids else None
+    assert k.will == kraken.WILL and k.pupil not in w.asteroids
+    w.player.pos = np.array([0.0, 1000.0])
+    k.to_come = 1
+    run(w, 5)
+    assert k.looking <= 0 and k.will == pytest.approx(kraken.WILL * (1 - 3 * kraken.SHED), rel=0.1)     # nobody is close
+    sizes = [k.hole.radius]
+    for _ in range(20):
+        for _ in range(60 * 12):
+            w.player.pos, w.player.vel = np.array([0.0, 330.0]), np.zeros(2)
+            for p in w.player.parts:
+                p.damage = 0
+            w.step()
+            if k.pupil in w.asteroids or k.phase != "beams":
+                break
+        if k.phase != "beams":
+            break
+        before = k.will
+        w.wear_down(k.pupil, 5000.0, np.zeros(2))                    # even a slug only makes it shut its eye
+        assert before - k.will == pytest.approx(kraken.PEEK_MOST) and k.pupil not in w.asteroids
+        run(w, 0.5)
+        sizes.append(k.hole.radius)
+        if k.will <= 0:
+            break
+    assert 4 <= len(sizes) - 1 <= 6 and sizes == sorted(sizes, reverse=True) and k.phase == "fade"
 
 
 def beaten():
