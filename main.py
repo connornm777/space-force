@@ -66,7 +66,8 @@ class Game:
                 self.editor.start = career.next()
             else:
                 self.editor.start = flight.start
-        if flight.at_hangar and self.editor.start is flight.start:
+        over = run and run.done and not flight.next_wait             # nothing follows, so the next flight is a new one
+        if flight.at_hangar and self.editor.start is flight.start and not over:
             self.parked = flight
 
     def frame(self, events, dt):

@@ -9,7 +9,7 @@ import numpy as np
 
 from bug import aim_throw
 from craft import perp
-from spiders import Egg
+from spiders import Egg, Web
 from world import Asteroid
 
 HEALTH, SHELL = 1700.0, 0.06         # share of the damage that gets through the shell
@@ -18,7 +18,10 @@ SIDE, ABOVE = math.radians(30), math.radians(50)     # seen lower than this her 
 PIECES = ((40, 25, 9), (24, 19, 12), (6, 19, 15), (-15, 23, 21), (-38, 22, 22), (-60, 16, 14))
 MASS = 80000.0
 REACH = 850.0                        # she leaves ships alone that are further away
-EGG_EVERY, EGG_SPEED, EGG_ERROR = 4.4, 72.0, 0.08
+EGG_EVERY, EGG_SPEED, EGG_ERROR = 3.4, 72.0, 0.08
+CLUTCH, SPREAD = 3, 0.4              # eggs at a time. The first is aimed, the others are this far off
+BROOD, CROWDED = 18, 30              # no more spiders than this hatch, and no more eggs come with this many of both
+WEB_EVERY, WEB_SPEED, WEB_ERROR = 8.0, 125.0, 0.04
 ROCK_EVERY, ROCK_SPEED, ROCK_ERROR, ROCKS = 6.0, 92.0, 0.07, (2.0, 3.8)
 CLAWS, SNAP = 15.0, 0.8              # what comes this close to her is torn up, a part or two every so many seconds
 TURN_TIME = 2.0                      # seconds before she turns to a ship on her other side
@@ -40,7 +43,8 @@ class Queen:
         self.body = [Flesh(self, r) for _, _, r in PIECES]
         world.asteroids += self.body
         self.health, self.roar, self.warned = HEALTH, 0.0, False
-        self.egg_wait, self.rock_wait, self.snap_wait, self.turn_wait = 4.0, 6.5, 0.0, TURN_TIME
+        self.egg_wait, self.rock_wait, self.web_wait, self.snap_wait, self.turn_wait = 3.0, 6.5, 5.0, 0.0, TURN_TIME
+        world.swarm.HATCHED = BROOD
         self.heave = 0.0                 # how much she sinks down when she dies
         self.blocked = 0.0               # seconds that her shell still flashes from a shot
         self.place(0.0)
@@ -57,6 +61,10 @@ class Queen:
         """A place given by the distance along the ground towards her head, and the height."""
         a = self.angle + self.facing * u / self.planet.radius
         return self.planet.pos + (self.planet.radius + v) * np.array([math.cos(a), math.sin(a)])
+
+    @property
+    def mouth(self):
+        return self.at(57, 34)
 
     def place(self, time):
         for b, (u, v, r) in zip(self.body, PIECES):
@@ -112,12 +120,19 @@ class Queen:
             self.facing = side
         self.egg_wait -= dt
         self.rock_wait -= dt
+        self.web_wait -= dt
         self.snap_wait -= dt
         if self.egg_wait <= 0:
             self.egg_wait = EGG_EVERY * random.uniform(0.8, 1.3)
             start = self.at(-66, 34)
-            world.swarm.add(world, Egg(world.swarm, start, aim_throw(world, start, craft, EGG_SPEED, EGG_ERROR)))
+            for k in range(min(CLUTCH, CROWDED - len(world.swarm.crawlers))):
+                world.swarm.add(world, Egg(world.swarm, start, aim_throw(world, start, craft, EGG_SPEED, SPREAD if k else EGG_ERROR)))
             world.noise("squash", start)
+        if self.web_wait <= 0 and not craft.droplet:
+            self.web_wait = WEB_EVERY * random.uniform(0.8, 1.3)
+            if not any(isinstance(c, Web) for c in world.swarm.crawlers):
+                world.swarm.add(world, Web(world.swarm, self, self.mouth, aim_throw(world, self.mouth, craft, WEB_SPEED, WEB_ERROR)))
+                world.noise("hiss", self.mouth)
         if self.rock_wait <= 0:
             self.rock_wait = ROCK_EVERY * random.uniform(0.8, 1.3)
             size = random.uniform(*ROCKS)

@@ -19,6 +19,9 @@ CROWD = 4                            # no more than this many settle on the whal
 SHAKEN = 3.0                         # a ship that spins this fast (radians per second) throws them off
 APPEAR, WAIT = (150.0, 480.0), 3.0   # how far from the ship new ones are, and seconds between them
 EGG_HEALTH, EGG_SIZE, HATCH, EGG_LIFE = 4.0, 1.4, 3.5, 12.0
+ABOARD = 4                           # no more than this many on the ship at once
+WEB_SIZE, WEB_HEALTH, WEB_FLIES, STICKS = 1.8, 8.0, 7.0, 7.0      # seconds it flies, and seconds it holds a ship
+GOO, REEL, LEASH = 0.5, 15.0, 90.0   # how it slows a ship, how hard it pulls it in, and how close to the queen
 SCORE = 50
 
 
@@ -78,7 +81,7 @@ class Crawler(Asteroid):
             if far.min() < self.radius + 0.6:
                 return craft.parts[int(far.argmin())]
         for a in world.asteroids:
-            if not isinstance(a, Crawler) and math.hypot(*(a.pos - self.pos)) < a.radius + 0.5 * self.radius:
+            if not isinstance(a, Crawler) and (a.whale is None or a.whale is not world.queen) and math.hypot(*(a.pos - self.pos)) < a.radius + 0.5 * self.radius:
                 return a
         body = world.nearest_body(self.pos)
         return body if world.altitude(self.pos, body) < 0 else None
@@ -127,7 +130,8 @@ class Spider(Crawler):
             return
         whale = world.whale
         goals = []
-        if math.hypot(*(craft.pos - self.pos)) < JUMP + craft.radius and not craft.droplet:
+        if math.hypot(*(craft.pos - self.pos)) < JUMP + craft.radius and not craft.droplet \
+                and sum(s.part is not None for s in self.swarm.spiders) < ABOARD:
             goals.append(craft)
         if whale and whale.tamed and not whale.dead and not self.parasite and len(self.swarm.parasites) < CROWD:
             piece = min(whale.body[2:], key=lambda b: math.hypot(*(b.pos - self.pos)))
@@ -224,6 +228,34 @@ class Egg(Crawler):
         if len(self.swarm.spiders) < self.swarm.HATCHED:
             s = self.swarm.add(world, Spider(self.swarm, self.pos))
             s.host, s.part, s.place, s.offset, s.vel = self.host, self.part, self.place, self.offset, self.vel
+
+
+class Web(Crawler):
+    """What the queen spits at a ship. It slows the ship down and pulls it in until it is shot, shaken off or dries out."""
+
+    def __init__(self, swarm, queen, pos, vel):
+        super().__init__(swarm, pos, WEB_SIZE)
+        self.vel, self.health, self.wait, self.queen = np.array(vel, float), WEB_HEALTH, WEB_FLIES, queen
+
+    def update(self, world, dt):
+        self.wait -= dt
+        craft = world.player
+        if self.part is None:
+            world.coast(self, dt)
+            thing = self.touch(world)
+            if craft and thing in craft.parts and craft.field_hits is None:
+                self.attach(world, thing)
+                self.wait = STICKS
+                world.events.append("You are caught in her web! Shoot it, or spin fast to tear it")
+            elif thing is not None or self.wait <= 0:
+                self.swarm.squash(world, self)
+            return
+        if craft is None or self.wait <= 0 or abs(craft.spin) > SHAKEN or craft.field_hits is not None or not self.cling(world, craft):
+            self.swarm.squash(world, self)
+            return
+        rel = self.queen.mouth - craft.pos
+        pull = REEL * unit(rel) if math.hypot(*rel) > LEASH else 0.0
+        craft.vel = craft.vel + (pull - GOO * craft.vel) * dt
 
 
 class Swarm:

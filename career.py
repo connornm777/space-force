@@ -34,7 +34,7 @@ STEPS = {
              "strong engines."),
     "spiders": (("plasma",), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),
     "whale": ((), "Bring a harpoon to hook it, strong side thrusters to get out of its way, and a laser or gun with a free view for the spiders."),
-    "queen": ((), "Shock absorbers and side thrusters help you land next to her. A force field turns eggs away. Plasma burns right through her."),
+    "queen": ((), "Shock absorbers and side thrusters help you land next to her. A force field turns eggs and webs away. Plasma burns right through her."),
     "needle": (("warpdrive",), "A gyroscope turns the ship fast and keeps it steady between the two holes. Separators let you drop empty tanks."),
     "feed": ((), "Two or more tractor beams throw rocks hardest, and a harpoon can swing them. Bring batteries and solar panels, and strong engines."),
     "flyby": ((), "Put armor where rocks may hit. Keep enough thrust to climb out again; ion thrusters help without using fuel."),

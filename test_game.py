@@ -815,7 +815,7 @@ def cleared(where, lost=False):
     w.broken, w.populate, w.asteroids = 20, lambda: None, []
     put_in_orbit(w, "Home", 800)
     run(w, 1)
-    assert w.mission.beaten and not w.mission.done and "anywhere on Home" in w.mission.goal.text(w)
+    assert w.mission.beaten and not w.mission.done and "Mission complete. Land anywhere on Home" in w.mission.goal.text(w)
     Pad(w.home, where).place(w.player)
     before = w.score
     if lost:
@@ -870,9 +870,10 @@ def test_space_after_a_landing_far_from_the_hangar_leads_to_it_and_on_to_the_nex
     for _ in range(60 * 10):
         f.update(DT)
     f.draw(screen)
-    assert f.recorded and f.came_down and f.world.mission.mission.key == "rocks"        # it waits for the pilot
+    assert not f.recorded and f.came_down and f.world.mission.mission.key == "rocks"        # saved only once the pilot says so
     f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=""))
     assert gone == [f.world] and f.at_hangar and f.world.score == w.score and missions.works(f.world.player)
+    assert f.recorded and "rocks" in missions.completed()
     f.come_out(f.parts_factory)
     for _ in range(120):
         f.update(DT)
@@ -930,9 +931,12 @@ def test_the_next_mission_of_a_level_starts_in_the_same_world(monkeypatch):
     for _ in range(120):
         f.update(DT)
     f.draw(screen)
-    assert w.mission.done and f.start.key == "lap"
-    for _ in range(int((flight.NEXT_WAIT + 0.5) * 60)):
-        f.update(DT)
+    assert w.mission.done and f.at_hangar and f.start.key == "rocks"
+    f.leave = lambda: None
+    f.enter()
+    assert f.start.key == "lap"
+    f.come_out(f.parts_factory)
+    f.update(DT)
     assert f.world is w and w.mission.mission.key == "lap" and not w.mission.done and not f.recorded
     for key in ("trip", "comet"):
         win(f)
@@ -3587,6 +3591,75 @@ def court(gap=60.0, high=40.0):
     return w
 
 
+def test_queen_shoots_webs_that_pull_the_ship_in_until_it_gets_free():
+    w = court(250.0, 120.0)
+    q, c = w.queen, w.player
+    q.web_wait, q.egg_wait, q.rock_wait = 0.0, math.inf, math.inf
+    web = None
+    for _ in range(int(5 / DT)):
+        if web is None or web.part is None:
+            c.pos, c.vel, c.spin = q.at(250.0, 120.0), np.zeros(2), 0.0
+        w.step()
+        web = next((x for x in w.swarm.crawlers if isinstance(x, spiders.Web)), None)
+        if web and web.part:
+            break
+    assert web.part in c.parts and any("web" in e for e in w.events)
+    gap = lambda: np.hypot(*(c.pos - q.mouth))
+    before = gap()
+    run(w, 1.5)
+    assert gap() < before - 8
+    c.spin = spiders.SHAKEN + 1
+    w.step()
+    assert web not in w.swarm.crawlers and web not in w.asteroids
+
+
+def test_queen_hatches_a_crowd_of_spiders_that_do_not_stay_on_her():
+    w = court(200.0, 110.0)
+    w.queen.rock_wait = w.queen.web_wait = math.inf
+    aboard = most = 0
+    for _ in range(int(40 / DT)):
+        w.player.pos, w.player.vel, w.player.spin = w.queen.at(200.0, 110.0), np.zeros(2), 0.0
+        for p in w.player.parts:
+            p.damage = 0
+        w.step()
+        most = max(most, len(w.swarm.spiders))
+        aboard = max(aboard, sum(s.part is not None for s in w.swarm.spiders))
+        assert not any(s.host in w.queen.body for s in w.swarm.spiders) and len(w.swarm.crawlers) <= queen.CROWDED + 1
+    assert most > 6 and aboard
+
+
+def test_compass_points_to_a_hangar_in_space(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "needle")
+    f.update(DT)
+    f.world.player.pos = f.world.player.pos + (700.0, 0.0)
+    f.update(DT)
+    shown = []
+    real = flight.text
+    monkeypatch.setattr(flight, "text", lambda surf, line, *a, **k: (shown.append(line), real(surf, line, *a, **k))[1])
+    f.draw(screen)
+    assert any(line.startswith("Hangar ") for line in shown)
+
+
+def test_going_into_the_hangar_right_after_touching_down_wins_and_the_next_mission_follows(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    press(pygame.K_RETURN)
+    f = game.screen
+    w = f.world
+    w.mission.stage, w.mission.rested = 1, 0.0
+    w.player.landed = True
+    press(pygame.K_SPACE)                                         # long before the landing counts by itself
+    assert game.screen is game.editor and "rocks" in game.editor.career.done and w.mission.landing
+    press(pygame.K_RETURN)
+    for _ in range(300):
+        game.frame([], DT)
+    run_ = game.screen.world.mission
+    assert run_.mission.key == "lap" and not run_.done and not run_.landing
+
+
 def test_queen_is_only_hurt_from_the_side():
     for gap, high, share in ((0.0, 300.0, queen.SHELL), (150.0, 30.0, 1.0)):
         w = court(gap, high)
@@ -3786,8 +3859,8 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     w.break_up(w.player, range(len(w.player.parts)), ())         # all that is left is a wreck at Home
     for _ in range(4):
         game.frame([], DT)
-    assert game.screen.gains == ("side", "ammo")
     press(pygame.K_SPACE)
+    assert game.editor.career.fresh == ("side", "ammo")
     game.frame([], DT)
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
     press(pygame.K_RETURN)
