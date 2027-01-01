@@ -1141,7 +1141,7 @@ class Flight:
             along = (0.5 - (start + pace * self.world.time * 2) % 1) * reach
             off = math.copysign(math.hypot(off, 1.2 * r * math.exp(-(along / (3 * r + 1)) ** 2)), off)
             a = np.array([x, y]) + way * along + side * off
-            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * min(speed, 2.5 * warp.TOP_SPEED) * 0.12 * pace)
+            pygame.draw.aaline(surf, tuple(int(c * 0.55 * power) for c in WARP_BLUE), a, a - way * min(speed, 1.5 * warp.TOP_SPEED) * 0.1 * pace)
         for k in range(4):
             glow = power * (1 - k / 4)
             pygame.draw.circle(surf, tuple(int(c * glow) for c in WARP_BLUE), (x, y), max(1, r + 3 * k), 2)
