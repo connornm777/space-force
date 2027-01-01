@@ -117,8 +117,10 @@ class Bug:
         return min(self.holes, key=lambda h: math.hypot(*(pos - self.gate(h))))
 
     def prey(self, world, hole):
-        """Whether the ship is low enough, and close enough to this hole, to be bitten."""
+        """Whether the ship is low enough, and close enough to this hole, to be bitten. They do not dare to go near a whale."""
         c = world.player
+        if world.whale and world.whale.saddle:
+            return False
         return c is not None and not c.droplet and world.altitude(c.pos, self.planet) < NEAR and math.hypot(*(c.pos - self.gate(hole))) < REACH
 
     def update(self, world, dt):

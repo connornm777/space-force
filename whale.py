@@ -35,6 +35,7 @@ WAKE = 0.7                           # how quickly a ship in tow is dragged alon
 CUSHION, BRAKE_AT = 4.0, 25.0        # the same close to its skin, so that the landing is soft
 SETTLE_AT, SETTLE_SPEED = 5.0, 25.0  # how near and slow a hooked ship has to be to sit down
 LEAP = 14.0                          # speed at which a ship leaves its back
+ROOM = 8.0                           # rocks stay this far from a rider once it is tame
 SCORE = 5000
 
 HEALTH = 40000.0                     # a small asteroid takes 5, a slug from a fully armed rail gun does about 4200
@@ -49,7 +50,7 @@ PAUSE = 2.0                          # seconds between strokes while it is in no
 KICK = 40000.0                       # speed gained per mass pushed away, times this, up to TOP_KICK a rock
 TOP_KICK, TOP_SPEED = 22.0, 110.0
 
-SHY = 300.0                          # room it leaves between itself and a planet
+SHY, BOLD = 300.0, 240.0             # room it leaves between itself and a planet, and when a rider steers it
 
 
 class Blubber(Asteroid):
@@ -179,13 +180,14 @@ class Whale:
                 way, speed = self.way, SWIM
                 if self.wait <= 0 or self.mood == "run":
                     self.mood, self.wait, self.side = "circle", CIRCLE_TIME, random.choice((-1, 1))
+        shy = BOLD if self.tamed and self.saddle else SHY
         for b in world.bodies:                       # it keeps clear of planets
             rel = head - b.pos
             gap = math.hypot(*rel) - b.radius
-            if gap < SHY:
+            if gap < shy:
                 out = rel / max(math.hypot(*rel), 1e-6)
                 way = way / max(math.hypot(*way), 1e-6)
-                way = way - out * min(0.0, float(way @ out)) + out * (1 - gap / SHY)
+                way = way - out * min(0.0, float(way @ out)) + out * 2.5 * (1 - gap / shy)
         self.jaw = max(0.0, min(1.0, self.jaw + (0.7 if opening else -1) * dt))
         return math.atan2(way[1], way[0]) + (0 if self.dead else sway), speed
 
@@ -270,18 +272,21 @@ class Whale:
             fin.mood, fin.time = "rest", 0.0
 
     def plough(self, world):
-        """Rocks do not pass through its body, they are shoved aside."""
+        """Rocks do not pass through its body, they are shoved aside. Once it is tame they do not reach its rider either."""
         rocks = [a for a in world.asteroids if not a.whale]
         if not rocks:
             return
         pos = np.array([a.pos for a in rocks])
-        for b in self.body:
-            rel = pos - b.pos
+        solid = [(b.pos, b.vel, b.radius + 1) for b in self.body]
+        if self.tamed and self.saddle and world.player:
+            solid.append((world.player.pos, world.player.vel, world.player.radius + ROOM))
+        for middle, vel, radius in solid:
+            rel = pos - middle
             far = np.hypot(*rel.T)
-            for k in np.flatnonzero(far < b.radius + 1):
+            for k in np.flatnonzero(far < radius):
                 a, way = rocks[k], rel[k] / max(far[k], 1e-6)
-                a.pos = pos[k] = b.pos + way * (b.radius + 1)
-                into = float((a.vel - b.vel) @ way)
+                a.pos = pos[k] = middle + way * radius
+                into = float((a.vel - vel) @ way)
                 if into < 0:
                     a.vel = a.vel - way * into
 

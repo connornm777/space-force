@@ -11,8 +11,8 @@ from world import Asteroid
 
 SIZE, DANGEROUS = 32.0, 12.0        # radius of the comet; pieces smaller than the second burn up in the air
 SOFTNESS = 1.3                      # it is ice, so it breaks far more easily than a rock of this size would
-COMING = 160.0                      # seconds until it hits
-SPEED, TILT = 73.5, 0.25            # speed at the ground, and how far from straight down (radians)
+COMING = 145.0                      # seconds until it hits
+SPEED, TILT = 76.0, 0.25            # speed at the ground, and how far from straight down (radians)
 FROM = (1.9, 2.6)                   # directions it may come from, away from Pebble
 DEBRIS, LOOK = 8, 0.5              # rocks around it; seconds between forecasts
 SAFE = 3.0                          # seconds the forecast has to stay good

@@ -99,7 +99,7 @@ selects it, and the mouse then fires that group. The groups are listed at top le
 The mouse wheel zooms, out to about 1,000 from your ship.  
 The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows a big arrow towards the original up. The map never turns.  
 `Tab` map (drag to look around, wheel to zoom),
-`F5` restart, `Esc` pause menu, `Space` into the hangar once you have landed there, `F1` help, `F2` sound options, `F3`/`F4` volume.
+`F5` restart, `Esc` pause menu, `Space` into the hangar once you have landed there or won the mission, `F1` help, `F2` sound options, `F3`/`F4` volume.
 
 **Sound.** `F2` opens the sound options, with a slider each for everything, level music, boss music, effects and ambience. A flight waits while they are open.
 Each level of the campaign has a calm track of its own.
@@ -171,8 +171,8 @@ they break off, and a hostile is beaten when its command module goes.
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
 **Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
-each other in the same world. Once everything is done the mission is complete. Then come down anywhere on the home planet, even in pieces, and press `Space` to save your progress and go to the hangar. Only the shotgun fight and the black holes end where they end.
-The landing scores 100 points, up to 500 more for an intact ship and 400 more for the landing pad. A whole ship waits at the hangar in any case. Among the black holes a green arrow on the compass points to it. The goal is at top right, and an arrow points to it. The sandbox has
+each other in the same world. Once everything is done the mission is complete and saved. Press `Space` to go to the hangar from wherever you are; a whole ship waits there. Only the second mission makes you land on the pad.
+Landings that are a goal score 100 points, up to 500 more for an intact ship and 400 more for the landing pad. Among the black holes a green arrow on the compass points to it. The goal is at top right, and an arrow points to it. The sandbox has
 those you have reached, in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
@@ -180,13 +180,13 @@ slowly into the ring, and the ship is refuelled, restocked and repaired. Press `
 back out and the flight goes on where it was.
 
 **Saving.** Every landing at the hangar saves the flight, except while the comet is still coming. `Esc` pauses with a menu. Giving up from there, or losing the ship,
-puts everything back to how it was at the last landing. `F5` starts the current mission again.
+puts everything back to how it was at the last landing. A win is saved right away. `F5` starts the current mission again.
 
 **Atmosphere.** Home and, more thinly, Roswell have air up to 150 above the ground, thickest at the bottom. It slows ships, shots, rocks
 and wreckage. Parts behind other parts are sheltered, so a narrow ship flies better. Nothing falls faster than about 45 near the ground for long.
 Small rocks that come in fast burn up. The dashed path takes the air into account.
 
-**Deep impact.** The boss of the first level. A comet hits Home in under three minutes, so fly out to meet it. The orange line shows where it is heading, and turns green once
+**Deep impact.** The boss of the first level. A comet hits Home in under two and a half minutes, so fly out to meet it. The orange line shows where it is heading, and turns green once
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
 air, but each big piece is a new danger. If one hits, a tidal wave of rock and wreckage runs around Home, the planet burns, and the mission is lost.
 
@@ -233,12 +233,13 @@ tractor beam and drop them in either of the two bins on Oasis, next to the hanga
 to break, and pieces count for what they hold. The ant lions throw boulders at anyone who comes near.
 
 **Eight legs.** Spiders hop between the rocks around Sahra and leap at ships within 240. One that lands on yours cuts through a part in
-about five seconds, then moves on. Shoot it, turn on a force field, or spin fast to shake it off. Two giant ant lions live in the ground
+about five seconds, then moves on. Weavers, the pale green ones, shoot a thread at ships within 320 and climb along it, however fast you fly. Shoot them on the way over, or tear the thread. Shoot it, turn on a force field, or spin fast to shake it off. Two giant ant lions live in the ground
 of Sahra and hurl boulders at ships within 900. Closer than about 130 to the ground near one of their pits, they bite.
 
 **The queen.** She sits on Sahra, on the side without ant lions. Her eggs stick to ships, rocks and the ground, and hatch a spider after
 3.5 seconds unless they are shot. She also throws asteroids. From above, her shell lets through only a sixteenth of the damage, so
 come in low or land beside her, but not within reach of her claws.
+The tame whale is there to help. Harpoon it, ride it, and steer it with the mouse so that it eats her spiders. It keeps rocks and ant lions off its rider, and eggs burst on its hide.
 She lays three eggs at a time, and up to 18 spiders hatch. She also spits webs: one that hits slows your ship and drags it towards her for 7 seconds. Shoot it, spin fast, or switch on a force field to get free.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by

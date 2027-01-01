@@ -40,7 +40,7 @@ from craft import perp
 from levels import TEST, make_world
 from parts import WEAPONS, draw_part
 from queen import PIECES
-from spiders import Egg, Web
+from spiders import Egg, Thread, Weaver, Web
 from ui import ACCENT, BAD, INK, WARN, Buttons, load_color, text
 from world import DT
 
@@ -108,7 +108,6 @@ def make_clouds(n=256):
     return np.clip(glow + (4, 5, 12), 0, 90).astype(np.uint8)
 
 
-SHOW_WIN = 6.0                         # seconds that a win is shown in large letters while the ship still has to land
 NEXT_WAIT = 6.0                        # seconds between a win and the next mission of the same level
 
 
@@ -170,23 +169,30 @@ class Flight:
                 world.events.append("The flight is not saved while the comet is coming")
             else:
                 self.save_point()
-                if not (world.mission and world.mission.landing):       # a win is saved with Space
-                    world.events.append("Flight saved")
+                world.events.append("Flight saved")
         elif self.docked and not (world.player and world.base and world.away(world.base.pos) < 200):
             self.docked = False
 
-    def bring_home(self):
-        """After a landing that won the mission, wherever that was, a whole ship waits at the hangar."""
-        self.saved = world = copy.deepcopy(self.world)
+    def go_home(self):
+        """After a win, from wherever the ship is or was lost: a whole one waits at the hangar."""
+        self.paused = False
+        world = self.world
         world.crafts = [c for c in world.crafts if c is world.player or c.command or math.hypot(*(c.pos - world.base.pos)) > PAD]
         world.refit(self.parts_factory())
         world.player.landed = True
+        self.settle()
+        self.leave()
+
+    def settle(self):
+        """The ship is suddenly at the hangar."""
+        self.zoom_before, self.warping, self.dark, self.docked = None, False, None, True
+        self.cam = self.world.player.pos.copy()
 
     @property
-    def came_down(self):
-        """Whether the mission is won and the ship, or what is left of it, still lies where it landed."""
-        run, craft = self.world.mission, self.world.player
-        return bool(run and run.done and run.landing and not self.at_hangar and (craft is None or craft.landed))
+    def can_go_home(self):
+        """Whether the mission is won, so that Space leads to the hangar from anywhere."""
+        run = self.world.mission
+        return bool(run and run.done and self.recorded and self.world.base and not self.world.doom and not self.scene)
 
     def record(self):
         """Save the win of the mission that is done."""
@@ -203,7 +209,7 @@ class Flight:
         run = self.world.mission
         if run and not self.world.doom:
             run.touch_down(self.world)
-            if run.landing and not self.recorded:
+            if run.done and not self.recorded:
                 self.record()
         self.leave()
 
@@ -213,10 +219,7 @@ class Flight:
         if self.saved:
             self.world, self.saved, self.intro = self.saved, None, None
             self.next_wait = float(bool(self.world.mission and (self.world.mission.done or self.world.mission.mission is not self.start)))      # then the next one was about to start
-            self.zoom_before, self.warping, self.dark, self.docked = None, False, None, True
-            self.cam = self.world.player.pos.copy()
-            if self.world.mission and self.world.mission.landing:
-                self.record()
+            self.settle()
         self.leave()
 
     @property
@@ -237,8 +240,8 @@ class Flight:
             return items + [("End the test flight", self.leave)], ""
         if self.at_hangar:
             return items + [("Into the hangar", self.enter)], ""
-        if run and run.done:
-            return items + [("To the hangar", self.give_up)], "Your win is saved." if self.recorded else "This saves your win."
+        if self.can_go_home:
+            return items + [("To the hangar", self.go_home)], "Your win is saved."
         if self.saved:
             return items + [("Back to your last hangar visit", self.give_up)], "You lose everything since you last landed there."
         return items + [("Back to the hangar", self.give_up)], "You have not landed there yet, so nothing of this flight is kept."
@@ -306,8 +309,8 @@ class Flight:
         elif e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 self.pause()
-            elif e.key == pygame.K_SPACE and self.start != TEST and not self.help and (self.lost or self.at_hangar or self.came_down):
-                self.enter() if self.at_hangar else self.give_up()
+            elif e.key == pygame.K_SPACE and self.start != TEST and not self.help and (self.lost or self.at_hangar or self.can_go_home):
+                self.enter() if self.at_hangar else self.go_home() if self.can_go_home else self.give_up()
             elif e.key in (pygame.K_F5, pygame.K_BACKSPACE):
                 self.restart()
             elif e.key == pygame.K_TAB:
@@ -475,10 +478,7 @@ class Flight:
                 lightning.smite(self.world, self.world.player, self.pointer())
             self.world.step()
         run = self.world.mission
-        if run and run.landing and not run.kept:             # saved once the pilot goes to the hangar
-            run.kept = True
-            self.bring_home()
-        elif run and run.done and not run.landing and not self.recorded:
+        if run and run.done and not self.recorded:
             self.record()
             if self.world.player and self.world.player.walker:       # through the door of the hangar, to the ship builder
                 self.speaker.play_from(self.cam, self.world.noises)
@@ -486,7 +486,7 @@ class Flight:
                 return
         self.watch_landings()
         self.flash = max(0.0, self.flash - dt)
-        if self.next_wait > 0 and self.world.player:
+        if self.next_wait > 0 and self.world.player and run.mission.flows:        # otherwise it starts from the hangar
             self.next_wait -= dt
             if self.next_wait <= 0:
                 self.go_on()
@@ -903,6 +903,13 @@ class Flight:
             if isinstance(c, Web):
                 self.draw_web(surf, c, at)
                 continue
+            if isinstance(c, Thread):
+                start, end = np.array(self.px(c.spider.pos), float), np.array((x, y), float)
+                side = np.array([start[1] - end[1], end[0] - start[0]]) * (0.0 if c.part else 0.05)
+                points = [start + (end - start) * t + side * math.sin(2 * math.pi * t + 9 * time) for t in np.linspace(0, 1, 9)]
+                pygame.draw.lines(surf, (225, 228, 238), False, points, max(1, int(0.2 * z)))
+                pygame.draw.circle(surf, (225, 228, 238), (x, y), max(2, 0.6 * z))
+                continue
             if isinstance(c, Egg):                             # an egg: it throbs faster as it gets ready
                 stuck = c.host is not None or c.part is not None
                 r = c.radius * (1 + 0.12 * math.sin(time * (14 if stuck else 5)))
@@ -910,8 +917,9 @@ class Flight:
                 pygame.draw.circle(surf, (120, 96, 60), (x, y), max(1, 0.55 * r * z))
                 pygame.draw.circle(surf, (245, 245, 215), at(-0.4, 0.5), max(1, 0.22 * r * z))
                 continue
+            weaver = isinstance(c, Weaver)
             if z < 1.5:
-                pygame.draw.circle(surf, (200, 70, 160), (x, y), 3)
+                pygame.draw.circle(surf, (120, 210, 190) if weaver else (200, 70, 160), (x, y), 3)
                 continue
             flying = c.host is None and c.part is None
             for side in (-1, 1):
@@ -922,10 +930,10 @@ class Flight:
                         knee, foot = (side * 1.7 * math.sin(a), 0.6 + 1.3 * math.cos(a)), (side * 3.1 * math.sin(a), 0.4 + 2.8 * math.cos(a))
                     else:
                         knee, foot = (side * (0.9 + 0.55 * k), 1.5 + move), (side * (1.2 + 0.85 * k) + move, -1.2)
-                    pygame.draw.lines(surf, (96, 44, 92), False, [at(side * 0.4, 0.1), at(*knee), at(*foot)], max(1, int(0.24 * z)))
-            pygame.draw.circle(surf, hot((66, 30, 70)), at(0, 0.9), max(2, 1.25 * z))
-            pygame.draw.circle(surf, (196, 60, 120), at(0, 1.1), max(1, 0.45 * z))
-            pygame.draw.circle(surf, hot((92, 44, 90)), at(0, -0.25), max(2, 0.85 * z))
+                    pygame.draw.lines(surf, (48, 92, 92) if weaver else (96, 44, 92), False, [at(side * 0.4, 0.1), at(*knee), at(*foot)], max(1, int(0.24 * z)))
+            pygame.draw.circle(surf, hot((34, 66, 70) if weaver else (66, 30, 70)), at(0, 0.9), max(2, 1.25 * z))
+            pygame.draw.circle(surf, (190, 245, 225) if weaver else (196, 60, 120), at(0, 1.1), max(1, 0.45 * z))
+            pygame.draw.circle(surf, hot((50, 92, 92) if weaver else (92, 44, 90)), at(0, -0.25), max(2, 0.85 * z))
             for u in (-0.45, -0.15, 0.15, 0.45):
                 pygame.draw.circle(surf, (255, 70, 60), at(u, -0.55), max(1, 0.14 * z))
 
@@ -1883,30 +1891,20 @@ class Flight:
         w, h = self.size
         text(surf, run.mission.name, (w - 16, 88), WARN, 22, "topright")
         craft = self.world.player
-        level, planet = missions.chapter(run.mission), self.world.base and self.world.base.body
+        level = missions.chapter(run.mission)
         title = f"{level.name} complete" if level and missions.follows(run.mission) is None else "Mission complete"
         big = lambda line: (text(surf, title, (w / 2, h * 0.27), (110, 225, 140), 56, "center"), text(surf, line, (w / 2, h * 0.27 + 38), INK, 24, "center"))
-        if run.landing:
-            down = self.came_down or self.at_hangar
-            big("Press Space to save your progress and go to the hangar" if down else f"Land on {planet.name} again, then press Space to save your progress")
-            text(surf, run.landing, (w / 2, h * 0.27 + 70), INK, 24, "center")
-            return
         if run.done:
             goes_on = self.comes_next(run) is not None
-            if goes_on and craft:
-                line = f"Next: {self.start.name}" + ("" if self.world.at_base() or craft.walker else ". Land at the hangar to change your ship")
-            elif career.LEFT_OUT in self.gains:
-                line = "Go to the hangar, or fly on"
-            else:
-                line = "Go to the hangar for the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")
-            if not (goes_on and craft):
-                line += " (Space)" if self.at_hangar else " (Esc for the menu)"
+            line = "Your progress is saved. Press Space to go to the hangar"
+            if goes_on and craft and run.mission.flows:
+                line = f"Next: {self.start.name}. Press Space to go to the hangar first"
             big(line)
+            if run.landing:
+                text(surf, run.landing, (w / 2, h * 0.27 + 66), INK, 24, "center")
             if self.gains:
-                text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
+                text(surf, career.news(self.gains), (w / 2, h * 0.27 + 96), WARN, 28, "center")
             return
-        if run.beaten and run.beaten_for < SHOW_WIN and craft:
-            big(f"Now land anywhere on {planet.name} to save your progress")
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
         beast = self.world.queen or self.world.kraken
         if beast or self.world.boss:
@@ -1916,7 +1914,7 @@ class Flight:
         if self.world.boss and self.world.boss.shielded is not None:
             text(surf, "Force field up" if self.world.boss.shielded else "Force field down", (w - 16, 150), DIM, 18, "topright")
         peril = self.world.peril
-        if peril and peril.threats and not run.beaten and craft:
+        if peril and peril.threats and craft:
             hits = peril.threats[0].hits
             if hits is not None and (hits > comet.COMING - ALERT or hits < LAST_CALL):
                 intro.warning(surf, self.world.time, "COMET INCOMING", f"It hits Home in {int(hits) // 60}:{int(hits) % 60:02d}")
@@ -2094,7 +2092,7 @@ class Flight:
                 text(surf, k.upper(), (16, y), WARN if k in self.held else INK)
                 text(surf, ", ".join(sorted(kinds)), (76, y), DIM)
                 y += 20
-        elif not self.world.doom and not self.came_down:
+        elif not self.world.doom and not self.can_go_home:
             text(surf, "They got you" if self.world.raid else "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
             text(surf, "Space to go back to your last hangar visit, F5 to start again", (w / 2, h / 2 - 20), INK, 26, "center")
         self.choices.clear()

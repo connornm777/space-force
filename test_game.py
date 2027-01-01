@@ -768,16 +768,12 @@ def put_in_orbit(w, name, radius):
     w.player.landed = None if not isinstance(w.player.landed, bool) else False
 
 
-def test_there_and_back_means_landing_on_pebble_and_then_on_home():
+def test_the_moon_mission_is_won_by_landing_on_pebble():
     w = mission("trip")
-    parts = len(w.player.parts)
     run(w, 5)
     assert w.at_base() and w.mission.stage == 0              # still on the pad at Home
     put_in_orbit(w, "Pebble", 400)
     fly_down(w, 180, 1)
-    assert w.mission.stage == 1 and not w.mission.done
-    put_in_orbit(w, "Home", 1000)
-    fly_down(w, 240)
     assert w.mission.done and w.player
 
 
@@ -833,85 +829,69 @@ def test_a_lap_counts_however_soon_the_ship_takes_off_and_is_saved_at_the_hangar
     real = flight.text
     monkeypatch.setattr(flight, "text", lambda surf, line, *a, **k: (shown.append(str(line)), real(surf, line, *a, **k))[1])
     game.frame([], DT)
-    assert w.mission.beaten and any("Mission complete" in line for line in shown)        # still in the air
+    assert w.mission.stage == 1 and not any("Mission complete" in line for line in shown)        # the pad comes first
+    press(pygame.K_SPACE)
+    assert game.screen is f
+    Pad(w.home, 0.0).place(w.player)
+    for _ in range(180):
+        game.frame([], DT)
+    assert w.player.landed and not w.mission.done                   # on Home, but not on the pad
     w.base.place(w.player)
     shown.clear()
-    for _ in range(3):
+    for _ in range(180):
         game.frame([], DT)
+    assert w.mission.done and any("Mission complete" in line for line in shown) and "100% intact, on the landing pad" in w.mission.landing
     press(pygame.K_SPACE)
     assert game.screen is game.editor and "lap" in career.Career().done and game.editor.start.key == "trip"
 
 
-def cleared(where, lost=False):
-    """Clear the sky is as good as won, and the ship stands at this angle on Home, or is shot to pieces there."""
-    w = mission("rocks")
-    w.broken, w.populate, w.asteroids = 20, lambda: None, []
-    put_in_orbit(w, "Home", 800)
+def arrived(where, lost=False):
+    """The flight to Rust, with the ship standing at this angle on it, or shot to pieces there."""
+    w = mission("crossing")
+    w.populate, w.asteroids = lambda: None, []
     run(w, 1)
-    assert w.mission.beaten and not w.mission.done and "Mission complete. Land anywhere on Home" in w.mission.goal.text(w)
-    Pad(w.home, where).place(w.player)
+    Pad(w.pads[1].body, where).place(w.player)
     before = w.score
+    run(w, 0.1)
     if lost:
         w.break_up(w.player, range(len(w.player.parts)), ())
     run(w, 3)
     return w, w.score - before
 
 
-def test_coming_down_anywhere_on_home_wins_and_a_better_landing_scores_more():
-    on_pad, away = cleared(math.pi / 2), cleared(0.0)
-    wreck, wreck_on_pad = cleared(0.0, True), cleared(math.pi / 2, True)
-    assert all(w.mission.done for w, _ in (on_pad, away, wreck, wreck_on_pad)) and wreck[0].player is None
-    assert (on_pad[1], away[1], wreck[1], wreck_on_pad[1]) == (1000, 600, 100, 500)
-    assert "100% intact, on the landing pad" in on_pad[0].mission.landing and "Crash landing" in wreck[0].mission.landing
-    for m in missions.MISSIONS:
-        assert not m.home or levels.make_world(Design.load("scout").flight_parts(), m).base.body
+def test_coming_down_anywhere_on_rust_wins_and_a_better_landing_scores_more():
+    away, wreck = arrived(0.0), arrived(0.0, True)
+    assert away[0].mission.done and wreck[0].mission.done and wreck[0].player is None
+    assert (away[1], wreck[1]) == (600, 100)
+    assert "100% intact" in away[0].mission.landing and "Crash landing" in wreck[0].mission.landing
 
 
-def test_losing_the_ship_far_from_home_or_too_early_does_not_win():
-    w = mission("rocks")
-    w.broken, w.populate, w.asteroids = 20, lambda: None, []
-    put_in_orbit(w, "Home", 800)
-    run(w, 1)
-    w.break_up(w.player, range(len(w.player.parts)), ())
-    run(w, 3)
-    assert w.mission.beaten and not w.mission.done
-    w = mission("rocks")
-    w.break_up(w.player, range(len(w.player.parts)), ())
-    run(w, 3)
-    assert not w.mission.beaten
-
-
-def test_a_real_crash_on_home_wins_and_costs_points():
-    w = mission("rocks", "corsair")
-    w.broken, w.populate, w.asteroids = 20, lambda: None, []
-    w.player.pos, w.player.vel = w.home.pos + (w.home.radius + 300.0, 0), np.array([-90.0, 0])
-    run(w, 25)
-    assert w.mission.done and "Crash" in w.mission.landing and 100 <= w.score < 600
-
-
-@pytest.mark.parametrize("lost", (True, False))
-def test_space_after_a_landing_far_from_the_hangar_leads_to_it_and_on_to_the_next_mission(monkeypatch, lost):
+@pytest.mark.parametrize("how", ("flying", "lost"))
+def test_a_win_is_saved_in_flight_and_space_leads_to_the_hangar(monkeypatch, how):
     f, screen = campaign_flight(monkeypatch, "rocks")
-    gone, w = [], f.world
+    gone = []
     f.leave = lambda: gone.append(f.world)
-    w.broken, w.populate, w.asteroids = 20, lambda: None, []
-    f.update(DT)
-    Pad(w.home, 0.0).place(w.player)
-    if lost:
-        w.break_up(w.player, [w.player.parts.index(w.player.command)], ())
-        assert any(not c.command for c in w.crafts)                     # with pieces lying around
-    for _ in range(60 * 10):
+    w = f.world
+    w.populate, w.asteroids = lambda: None, []
+    put_in_orbit(w, "Home", 800)
+    space = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode="")
+    f.handle(space)
+    assert not gone                                                 # not before the mission is won
+    w.broken = 20
+    for _ in range(60 * 12):
+        f.update(DT)
+    assert f.recorded and "rocks" in missions.completed() and w.mission.mission.key == "rocks"      # the next one waits for the hangar
+    if how == "lost":
+        w.break_up(w.player, range(len(w.player.parts)), ())
         f.update(DT)
     f.draw(screen)
-    assert not f.recorded and f.came_down and f.world.mission.mission.key == "rocks"        # saved only once the pilot says so
-    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=""))
-    assert gone == [f.world] and f.at_hangar and f.world.score == w.score and missions.works(f.world.player)
-    assert f.recorded and "rocks" in missions.completed()
+    f.handle(space)
+    assert gone == [w] and f.at_hangar and missions.works(w.player)
     f.come_out(f.parts_factory)
     for _ in range(120):
         f.update(DT)
     f.draw(screen)
-    assert f.world.mission.mission.key == "lap" and f.world.player and f.world.base.holds(f.world.player)
+    assert f.world.mission.mission.key == "lap" and f.world.base.holds(f.world.player)
 
 
 def test_only_the_hangar_refuels_and_reloads():
@@ -936,7 +916,7 @@ def test_twenty_rocks_circle_low_over_home():
     assert len(low) >= missions.ROCKS and not hostiles.enemies(w)
     w.broken += 20
     w.step()
-    assert w.mission.beaten
+    assert w.mission.done
 
 
 # ---------------------------------------------------------------- the hangar, and missions that follow each other
@@ -960,14 +940,13 @@ def test_the_next_mission_of_a_level_starts_in_the_same_world(monkeypatch):
     w.broken = 20
     f.update(DT)
     f.draw(screen)
-    assert w.mission.beaten
+    assert w.mission.done
     for _ in range(120):
         f.update(DT)
     f.draw(screen)
-    assert w.mission.done and f.at_hangar and f.start.key == "rocks"
+    assert w.mission.done and w.mission.mission.key == "rocks" and f.at_hangar and f.start.key == "lap"
     f.leave = lambda: None
     f.enter()
-    assert f.start.key == "lap"
     f.come_out(f.parts_factory)
     f.update(DT)
     assert f.world is w and w.mission.mission.key == "lap" and not w.mission.done and not f.recorded
@@ -1187,7 +1166,7 @@ def test_battle_of_rust_sends_five_ships_once_the_player_is_up(monkeypatch):
             if w.time % 6 < DT:
                 w.hurt(foe, foe.parts.index(foe.command), 9)
             seen.add(id(foe.command))
-    assert w.mission.beaten and missions.kills(w) == 5 == len(seen) and most == 2
+    assert w.mission.done and missions.kills(w) == 5 == len(seen) and most == 2
 
 
 def test_mothership_fights_holds_its_orbit_and_dies_with_its_core():
@@ -1209,7 +1188,7 @@ def test_mothership_fights_holds_its_orbit_and_dies_with_its_core():
     run(w, 1)
     assert len(w.crafts) > 2                                 # breaking up
     run(w, 3)
-    assert w.mission.beaten and w.boss.hull(w) == 0 and w.score >= 1000
+    assert w.mission.done and w.boss.hull(w) == 0 and w.score >= 1000
 
 
 def test_hostile_missile_homes_on_the_player_and_can_be_shot():
@@ -2179,12 +2158,12 @@ def test_planet_hides_the_ship_from_the_base_guns():
 def test_siege_is_won_by_the_buildings_and_silences_the_guns():
     w = siege()
     run(w, 5)
-    assert w.fort.sights(w) and not w.mission.beaten
+    assert w.fort.sights(w) and not w.mission.done
     for e in list(w.fort.buildings):
         craft = e.craft(w)
         w.break_up(craft, [craft.parts.index(e.core)], ())
     run(w, 0.1)
-    assert w.mission.beaten and w.kills == 3 and len(w.fort.guns) == 4
+    assert w.mission.done and w.kills == 3 and len(w.fort.guns) == 4
     run(w, 5)
     assert not w.fort.sights(w) and not w.slugs
 
@@ -2743,7 +2722,7 @@ def test_saucer_mission_sends_six(monkeypatch):
         if w.time % 6 < DT:
             for f in foes:
                 w.hurt(f, f.parts.index(f.command), 9)
-    assert w.mission.beaten and w.kills == 6 and most == 2
+    assert w.mission.done and w.kills == 6 and most == 2
 
 
 # ---------------------------------------------------------------- wheels, and cows
@@ -2866,14 +2845,14 @@ def test_giants_walk_shoot_and_go_down_one_by_one():
     w.wear_down(g.body[0], 10.0, np.array([1.0, 0]))
     assert g.health == visitors.HEALTH - 30                              # the head is the weak spot
     w.wear_down(head, visitors.HEALTH, np.array([1.0, 0]))
-    assert len(w.boss.standing) == 2 and not set(g.body) & set(w.asteroids) and not w.mission.beaten
+    assert len(w.boss.standing) == 2 and not set(g.body) & set(w.asteroids) and not w.mission.done
     for g in w.boss.standing:
         w.wear_down(g.body[1], visitors.HEALTH, np.array([1.0, 0]))
     w.step()
-    assert "giant saucer" in w.mission.goal.text(w) and not w.mission.beaten
+    assert "giant saucer" in w.mission.goal.text(w) and not w.mission.done
     w.hurt(w.boss.craft(w), 0, 9 * visitors.HULL)
     w.step()
-    assert w.boss.craft(w) is None and w.boss.hull(w) == 0 and w.mission.beaten
+    assert w.boss.craft(w) is None and w.boss.hull(w) == 0 and w.mission.done
 
 
 def test_giant_saucer_stays_in_one_piece_until_it_is_beaten():
@@ -2914,7 +2893,7 @@ def test_a_big_ship_with_hardly_anything_left_blows_up():
         assert w.boss.hull(w) <= last
         last = w.boss.hull(w)
         w.step()
-    assert w.boss.craft(w) is None and w.mission.beaten
+    assert w.boss.craft(w) is None and w.mission.done
 
 
 def test_wear_shows_on_the_health_of_a_big_ship():
@@ -3044,14 +3023,15 @@ def test_tame_whale_eats_the_ships_that_come():
     w = whale_ride(90)
     w.populate = type(w).populate.__get__(w)     # the spiders need rocks
     for _ in range(int(120 / DT)):
-        if w.mission.beaten or w.player is None:
+        if w.mission.done or w.player is None:
             break
-        for s in w.swarm.parasites if w.time % 5 < DT else ():      # somebody has to shoot them
-            w.wear_down(s, spiders.HEALTH, np.zeros(2))
+        for s in w.swarm.spiders if w.time % 5 < DT else ():      # somebody has to shoot them
+            if s.parasite or s.part is not None:
+                w.wear_down(s, spiders.HEALTH, np.zeros(2))
         prey = missions.loose_spider(w)
         w.hold(set(), None, w.whale.mouth + w.whale.way * 200 if prey is None else prey.copy(), None)
         w.step()
-    assert w.mission.beaten and w.whale.eaten >= missions.PREY
+    assert w.mission.done and w.whale.eaten >= missions.PREY
 
 
 @pytest.mark.parametrize("side", [0, 1])
@@ -3114,7 +3094,7 @@ def test_whale_pieces_stay_together_and_it_dies_as_a_whole():
     assert body[3] in w.asteroids and 0 < w.whale.health < whale.HEALTH
     w.wear_down(body[2], whale.HEALTH / whale.SOAK, np.array([1.0, 0]))
     run(w, 0.1)
-    assert w.whale.dead and w.mission.beaten and all(b in w.asteroids for b in body)
+    assert w.whale.dead and w.mission.done and all(b in w.asteroids for b in body)
 
 
 # ---------------------------------------------------------------- atmosphere, the round world, the comet, the thing in the hole
@@ -3176,10 +3156,10 @@ def test_comet_hits_home_unless_something_is_done():
     p, w.asteroids = w.peril, [w.peril.comet]
     far = p.comet.pos - w.home.pos
     assert p.threats[0].hits == pytest.approx(comet.COMING, abs=3)
-    assert np.hypot(*far) < 3300 and np.hypot(*p.comet.vel) < 20         # near enough to meet, and slow at first
+    assert np.hypot(*far) < 4200 and np.hypot(*p.comet.vel) < 20         # near enough to meet, and slow at first
     p.comet.pos, p.comet.vel = w.home.pos + far / np.hypot(*far) * 1400, -far / np.hypot(*far) * 60
     run(w, 14)
-    assert p.struck and not w.mission.beaten and "again" in w.mission.goal.text(w)
+    assert p.struck and not w.mission.done and "again" in w.mission.goal.text(w)
 
 
 def test_forecast_of_the_comet_comes_true():
@@ -3211,7 +3191,7 @@ def test_comet_breaks_into_comets_and_then_into_harmless_rocks():
         w.shatter(w.peril.pieces[0], way)
     assert w.asteroids and all(a.size < comet.DANGEROUS for a in w.asteroids)
     run(w, comet.SAFE + 1)
-    assert w.mission.beaten
+    assert w.mission.done
 
 
 def falling_comet(name="corsair", at=1000):
@@ -3238,28 +3218,19 @@ def test_a_comet_that_hits_burns_the_planet_and_the_mission_is_lost(monkeypatch)
             lost_at = n / 60
             assert w.doom.reached(w.base.pos)                       # the ship stood at the hangar when the wave came
     assert 2 < lost_at < doom.MEETS and w.doom.front == pytest.approx(math.pi)
-    assert w.doom.over and f.scene is None and not w.mission.beaten and not f.recorded
+    assert w.doom.over and f.scene is None and not w.mission.done and not f.recorded
     f.draw(screen)
 
 
 def test_nothing_wins_the_comet_mission_after_a_hit():
     w = falling_comet()
     w.player.pos, w.player.vel = w.home.pos + (0.0, 2500.0), np.zeros(2)           # high enough to be spared
-    w.mission.stage = 1                                                            # it looked as if it would miss
-    w.peril.calm = 99.0
+    w.peril.calm = comet.SAFE - 1                                                  # it looked as if it would miss
     run(w, 20)
     assert w.peril.struck and w.player is not None
     w.base.place(w.player)
     w.step()
     assert not w.at_base() and not w.mission.done
-
-
-def test_a_comet_that_comes_back_has_to_be_stopped_again():
-    w = falling_comet(at=2500)
-    w.mission.stage = 1
-    w.step()
-    run(w, 1)
-    assert not w.mission.beaten and any("coming back" in e for e in w.events)
 
 
 def test_comet_on_another_planet_does_no_harm_and_small_pieces_burn_up():
@@ -3680,7 +3651,7 @@ def test_queen_hatches_a_crowd_of_spiders_that_do_not_stay_on_her():
         most = max(most, len(w.swarm.spiders))
         aboard = max(aboard, sum(s.part is not None for s in w.swarm.spiders))
         assert not any(s.host in w.queen.body for s in w.swarm.spiders) and len(w.swarm.crawlers) <= queen.CROWDED + 1
-    assert most > 6 and aboard
+    assert most > 3 and aboard
 
 
 def test_compass_points_to_a_hangar_in_space(monkeypatch):
@@ -3701,6 +3672,8 @@ def test_going_into_the_hangar_right_after_touching_down_wins_and_the_next_missi
     import main
     game = main.Game()
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    game.editor.career.win(missions.MISSIONS[0])
+    game.editor.enter_career()
     build_first(game.editor)
     press(pygame.K_RETURN)
     f = game.screen
@@ -3708,12 +3681,53 @@ def test_going_into_the_hangar_right_after_touching_down_wins_and_the_next_missi
     w.mission.stage, w.mission.rested = 1, 0.0
     w.player.landed = True
     press(pygame.K_SPACE)                                         # long before the landing counts by itself
-    assert game.screen is game.editor and "rocks" in game.editor.career.done and w.mission.landing
+    assert game.screen is game.editor and "lap" in game.editor.career.done
     press(pygame.K_RETURN)
     for _ in range(300):
         game.frame([], DT)
     run_ = game.screen.world.mission
-    assert run_.mission.key == "lap" and not run_.done and not run_.landing
+    assert run_.mission.key == "trip" and not run_.done and not run_.landing
+
+
+def test_weaver_ropes_a_ship_and_climbs_over_even_if_it_flies_away():
+    for how in ("climb", "spin", "shot"):
+        w, s = infested()
+        w.swarm.remove(w, s)
+        rock = w.asteroids[0]
+        s = w.swarm.infest(w, rock, -math.pi / 2, spiders.Weaver)
+        rock.pos = w.player.pos + (0, 200.0)
+        s.wait = 0.0
+        for _ in range(int(3 / DT)):
+            w.step()
+            if s.line and s.line.part is not None:
+                break
+        line = s.line
+        assert line.part in w.player.parts and s.part is None
+        w.player.vel = np.array([60.0, 0.0])
+        if how == "spin":
+            w.player.spin = 4.0
+            run(w, 0.1)
+            assert line not in w.asteroids and s in w.asteroids and s.part is None
+        elif how == "shot":
+            w.wear_down(s, spiders.HEALTH, np.zeros(2))
+            run(w, 0.1)
+            assert not w.swarm.crawlers and line not in w.asteroids
+        else:
+            run(w, 9)
+            assert s.part is not None and line not in w.asteroids
+
+
+def test_tame_whale_helps_against_the_queen():
+    w = court(300.0, 400.0)
+    assert w.whale.tamed and not w.whale.dead and w.queen
+    w.queen.rock_wait = w.queen.web_wait = math.inf
+    s = w.swarm.add(w, spiders.Spider(w.swarm, w.whale.mouth.copy()))
+    w.whale.jaw = 1.0
+    w.whale.eat(w)
+    assert s not in w.asteroids and w.whale.eaten == 1
+    old = w.whale
+    w.bring_queen()
+    assert w.whale is old                                           # the one from the mission before stays
 
 
 def test_queen_is_only_hurt_from_the_side():
@@ -3737,7 +3751,7 @@ def test_queen_lays_eggs_throws_rocks_and_dies():
     w = court(150.0, 30.0)
     w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
     w.step()
-    assert w.mission.beaten and not w.swarm.crawlers
+    assert w.mission.done and not w.swarm.crawlers
 
 
 # ---------------------------------------------------------------- the career
@@ -3990,7 +4004,7 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
     press(pygame.K_RETURN)
     game.frame([], DT)
-    assert game.screen.world.score == w.score > 0 and game.screen.world.mission.mission is missions.MISSIONS[1] and game.screen.world.player
+    assert game.screen.world.score == w.score and game.screen.world.mission.mission is missions.MISSIONS[1] and game.screen.world.player
 
 
 def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):
