@@ -61,6 +61,8 @@ class Run:
         self.rested = 0.0            # seconds spent standing on the ground
         self.whole = 1               # how many parts the ship had before it came down, see score_landing
         self.landing = None          # what the landing that won the mission was worth, in words
+        self.kept = False            # whether a ship waits at the hangar after that landing, see Flight.bring_home
+        self.beaten_for = 0.0        # seconds since everything was done but the landing
         self.kills_before, self.broken_before = world.kills, world.broken      # the world may be older than the mission
         self.turned, self.bearing = 0.0, None      # how far round Home the ship has flown, see count_lap
         self.threads = getattr(world, "threaded", 0)       # times it had flown between the twin holes before
@@ -95,16 +97,29 @@ class Run:
             self.whole = len(craft.parts)
         if self.mission.update and not self.beaten:
             self.mission.update(world)
-        if not self.done and (craft or self.goal.landing) and self.goal.reached(world):
-            if self.goal.landing:
-                self.score_landing(world)
-            self.stage += 1
-            world.noise("success" if self.done else "goal", craft.pos if craft else world.wreck[0])
-            if self.done:
-                world.peril = None               # what is left of the comet no longer matters
-            if not self.done:
-                world.events.append("Now come down on the home planet" if self.goal is HOME else "Goal reached")
+        self.beaten_for = self.beaten_for + dt if self.beaten else 0.0
+        self.check(world)
 
+    def check(self, world):
+        """Go on to the next goal if this one is reached."""
+        craft = world.player
+        if self.done or not (craft or self.goal.landing) or not self.goal.reached(world):
+            return
+        before = self.beaten
+        if self.goal.landing:
+            self.score_landing(world)
+        self.stage += 1
+        world.noise("success" if self.beaten and not before else "goal", craft.pos if craft else world.wreck[0])
+        if self.done:
+            world.peril = None                   # what is left of the comet no longer matters
+        elif not self.beaten:
+            world.events.append("Goal reached")
+
+    def touch_down(self, world):
+        """The pilot goes into the hangar without waiting for the landing to count."""
+        if not self.done and self.goal.landing and world.at_base():
+            self.rested = math.inf
+            self.check(world)
 
     def score_landing(self, world):
         """More for a ship in one piece, and for the landing pad."""
@@ -186,7 +201,7 @@ def down(world):
     return world.wreck is not None and world.altitude(world.wreck[0], planet) < world.wreck[1] + LOW
 
 
-HOME = Goal(lambda w: f"Come down anywhere on {w.base.body.name}. An intact ship and the landing pad score more", down, to_base, landing=True)
+HOME = Goal(lambda w: f"Mission complete. Land anywhere on {w.base.body.name}. An intact ship and the landing pad score more", down, to_base, landing=True)
 
 
 # ------------------------------------------------------------ the missions

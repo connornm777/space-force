@@ -169,8 +169,8 @@ they break off, and a hostile is beaten when its command module goes.
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
 **Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
-each other in the same world, a few seconds after each win. A mission is won and saved once you come down anywhere on the home planet, even in pieces; only the shotgun fight and the black holes end where they end.
-The landing scores 100 points, up to 500 more for an intact ship and 400 more for the landing pad. Away from the pad, press `Space` afterwards to get to the hangar with a whole ship, or take off for the next mission. The goal is at top right, and an arrow points to it. The sandbox has
+each other in the same world. Once everything is done the mission is complete. Then come down anywhere on the home planet, even in pieces, and press `Space` to save your progress and go to the hangar. Only the shotgun fight and the black holes end where they end.
+The landing scores 100 points, up to 500 more for an intact ship and 400 more for the landing pad. A whole ship waits at the hangar in any case. Among the black holes a green arrow on the compass points to it. The goal is at top right, and an arrow points to it. The sandbox has
 those you have reached, in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
@@ -237,6 +237,7 @@ of Sahra and hurl boulders at ships within 900. Closer than about 130 to the gro
 **The queen.** She sits on Sahra, on the side without ant lions. Her eggs stick to ships, rocks and the ground, and hatch a spider after
 3.5 seconds unless they are shot. She also throws asteroids. From above, her shell lets through only a sixteenth of the damage, so
 come in low or land beside her, but not within reach of her claws.
+She lays three eggs at a time, and up to 18 spiders hatch. She also spits webs: one that hits slows your ship and drags it towards her for 7 seconds. Shoot it, spin fast, or switch on a force field to get free.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
 destroying the buildings; the guns are optional. The guns shoot from up to 2,400 away at where you will be
