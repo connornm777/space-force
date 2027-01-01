@@ -2,6 +2,7 @@
 import copy
 import math
 
+import numpy as np
 import pygame
 
 import archangel
@@ -9,6 +10,7 @@ import career
 import levels
 import missions
 import warp
+import weapons
 from controls import ACTIONS, MANEUVERS, NEEDS, Controls
 from craft import full_thrust_stress
 from computer import aboard
@@ -479,6 +481,8 @@ class Editor:
                 pygame.draw.rect(surf, (10, 12, 20), r.inflate(6, 4), border_radius=3)
                 text(surf, label, (x, y), WARN, 17, "center")
 
+        for p in self.selected if len(self.selected) < 5 else ():
+            self.draw_line_of_fire(surf, p)
         mouse = pygame.mouse.get_pos()
         if area.collidepoint(mouse):
             cell = self.to_cell(mouse)
@@ -488,6 +492,7 @@ class Editor:
                 pygame.draw.rect(surf, ACCENT, r.inflate(self.cell, self.cell), 2)
             elif self.tool and cell not in self.design.parts:
                 for x, y, rot in self.twins(*cell, self.rot):
+                    self.draw_line_of_fire(surf, Part(self.tool, x, y, rot))
                     draw_part(surf, Part(self.tool, x, y, rot), cell_mapper(self.to_px(x, y), self.cell * 0.8, rot))
         help_line = ("Press the key to add or remove  (Esc cancels)" if self.capture else
                      "Left click: place or select    Right click: remove    Drag empty space: box select    "
@@ -501,6 +506,24 @@ class Editor:
                                       "To lift off, put a fuel tank below it and a main thruster under the tank. Add a gun for the asteroids.")):
                 text(surf, line, (area.centerx, area.bottom - 96 + 26 * k), INK, 21, "center")
         surf.set_clip(None)
+
+    def free_ways(self, part):
+        """The directions, as angles, that a weapon can fire in without its own ship in the way."""
+        if part.kind not in weapons.BLOCKABLE:
+            return []
+        others = [p for p in self.design.parts.values() if (p.x, p.y) != (part.x, part.y)]
+        spots = np.array([(p.x, p.y) for p in [part, *others]], float)
+        solid = np.array([p.kind != "strut" for p in [part, *others]])
+        ways = [math.atan2(part.facing[1], part.facing[0])] if part.kind == "missile" else [2 * math.pi * k / 72 for k in range(72)]
+        return [a for a in ways if weapons.line_clear(spots, solid, 0, np.array([math.cos(a), math.sin(a)]))]
+
+    def draw_line_of_fire(self, surf, part):
+        """Green rays where a weapon can fire, and nothing where its own ship is in the way."""
+        x, y = self.to_px(part.x, part.y)
+        near, far = 0.7 * self.cell, 2.2 * self.cell
+        for a in self.free_ways(part):
+            c, s = math.cos(a), math.sin(a)
+            pygame.draw.aaline(surf, (70, 150, 95), (x + c * near, y - s * near), (x + c * far, y - s * far))
 
     def draw_briefing(self, surf, area):
         """The next mission, how to build for it, and what the last win unlocked. Returns the y below it."""
@@ -742,6 +765,10 @@ class Editor:
             y = wrapped(surf, sel[0].type.blurb, (x, y), wide)
             if sel[0].runs_on:
                 y = wrapped(surf, f"Runs on {sel[0].runs_on}.", (x, y), wide, INK)
+        if len(sel) == 1 and sel[0].kind in weapons.BLOCKABLE:
+            share = len(self.free_ways(sel[0])) / (1 if sel[0].kind == "missile" else 72)
+            y = wrapped(surf, "Your own ship is in its way. Turn it or move it." if not share else "Nothing in its way." if share > 0.99 else
+                        f"Can fire in {100 * share:.0f}% of directions, shown in green. Your own ship blocks the rest.", (x, y), wide, INK if share else BAD)
         y += 6
         half = (wide - 6) // 2
         parts = self.bindable()

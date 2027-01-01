@@ -48,7 +48,8 @@ of the hangar switch between them, and each keeps its own ship.
 | Trajectory flight computer | Flies to what the mouse is on and stays with it. Unlocks after level 3. |
 | Gyroscope | Takes up the ship's spin, so it turns harder and stays steady without burning fuel. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
-| Strut, armor | Bracing, and protection from knocks. |
+| Strut | Bracing. Shots and asteroids pass over it without harm, your own shots too. It still meets planets and other ships. |
+| Armor | Protection from shots and knocks. |
 | Shock absorber | Soaks up hard landings and crashes, so the welds are spared. Layers add up. Good as landing gear, as on `voyager`. |
 | Battering ram | For flying into other ships. Soaks up the knock. |
 | Gun | Follows the mouse, fires fast, kicks back a little. Uses ammo. |
@@ -121,6 +122,10 @@ a shot softens it, and flying into one makes it worse.
 
 **Plasma.** Hold the click to fire a bolt every 1.2 seconds, for 15 battery charge each. Bolts fly half as fast as bullets, so lead your target. Nothing but the ground
 stops one: it burns every part, asteroid and missile it touches once, and cools a little with each part.
+
+**Line of fire.** Guns, lasers, plasma cannons, rail guns and missile launchers do not fire through your own ship; only struts do not
+count. Each weapon is checked by itself. The hangar shows in green where the selected weapon can fire, and in flight a bar
+through the mouse pointer means that nothing in the chosen group has a clear line. Missiles leave the way their launcher points.
 
 **Aiming.** Everything goes exactly where you point. Bullets, plasma bolts and slugs take time to arrive, so aim ahead of what moves.
 

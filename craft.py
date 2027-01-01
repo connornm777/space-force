@@ -157,6 +157,7 @@ class Craft:
         n = len(self.parts)
         self.size = math.sqrt((self.r ** 2).sum(1).max()) + 0.75
         cells = {(p.x, p.y) for p in self.parts}
+        self.solid = np.array([p.kind != "strut" for p in self.parts])      # shots and rocks pass over struts
         self.blocked = [(p.x - p.facing[0], p.y - p.facing[1]) in cells for p in self.parts]
 
         # fuel flows through everything except separators

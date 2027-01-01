@@ -472,6 +472,8 @@ def test_laser_bends_like_light_near_a_hole_and_is_straight_elsewhere():
 
 def test_laser_aimed_too_close_falls_in():
     w, hole = quiet_hole_level("corsair")
+    way = hole.pos + (2.0 * hole.radius, 0) - w.player.pos
+    w.player.angle = math.atan2(way[1], way[0]) - math.pi / 2       # so its own hull is not in the way
     w.hold(set(), None, hole.pos + (2.0 * hole.radius, 0), "2")     # a straight line would miss
     w.step()
     end = w.beams[0][0][-1]
@@ -503,12 +505,12 @@ def test_guns_share_ammo_stores_and_stop_when_empty():
 def test_click_fires_only_the_chosen_group():
     for key, shots, beams in (("f", 1, 0), ("l", 0, 1), ("x", 1, 1), (None, 0, 0)):
         w = armed(Part("gun", 1, 0, keys=["f", "x"]), Part("laser", -1, 0, keys=["l", "x"]))
-        w.hold(set(), None, w.player.pos + (100.0, 50), key)
+        w.hold(set(), None, w.player.pos + (50.0, 100), key)
         w.step()
         assert (len(w.bullets), len(w.beams)) == (shots, beams)
         for b in w.bullets:
             v = b.vel - w.player.vel
-            assert math.atan2(v[1], v[0]) == pytest.approx(math.atan2(50, 99), abs=0.03)
+            assert math.atan2(v[1], v[0]) == pytest.approx(math.atan2(100, 49), abs=0.03)
 
 
 def test_old_designs_open_without_removed_parts(tmp_path, monkeypatch):
@@ -611,6 +613,7 @@ def test_hostile_ships_shoot_at_missiles_that_get_close():
     random.seed(2)
     w = armed()
     foe = hostiles.spawn(w, "gunboat")
+    foe.angle, foe.spin = -math.pi / 2, 0.0                        # nose towards it, so both lasers have a clear line
     m = missiles.Missile(foe.pos + (60.0, 0), foe.vel.copy(), 0.0, None)
     m.age = 1.0
     w.missiles = [m]
@@ -4661,3 +4664,89 @@ def test_parts_unlock_by_level_and_running_careers_keep_theirs():
     assert "side" not in c.win(missions.MISSIONS[3]) and "balance" in c.fresh
     c.restart()
     assert c.unlocked() == career.START
+
+
+# ---------------------------------------------------------------- the ship in its own line of fire
+
+@pytest.mark.parametrize("kind", ["gun", "laser", "plasma", "rail"])
+@pytest.mark.parametrize("between, fires", [("tank", False), ("strut", True)])
+def test_a_weapon_does_not_fire_through_its_own_ship(kind, between, fires):
+    w = armed(Part(kind, 2, 0, keys=["f"]), Part(between, 1, 0), Part("strut", 1, -1), Part("battery", 2, -1))
+    w.player.parts[2].armed = 1.0 if kind == "rail" else 0.0
+    def shots(way):
+        w.bullets, w.slugs = [], []
+        for p in w.player.parts:
+            p.cooldown = 0.0
+        w.hold(set(), 0, w.player.world_parts()[2] + way, None if kind == "rail" else "f")
+        w.step()
+        return len(w.bullets) + len(w.slugs) + len(w.beams)
+    w.player.parts[0].kind = "strut" if fires else "command"       # only what lies in between matters
+    w.player.rebuild()
+    ammo, charge = w.player.parts[2].ammo, w.player.charge()
+    assert bool(shots(np.array([-80.0, 0.0]))) == fires
+    if not fires:
+        assert w.player.charge() == charge and w.player.parts[2].ammo == ammo
+        w.player.parts[2].armed = 1.0 if kind == "rail" else 0.0
+        assert shots(np.array([80.0, 0.0])) == 1                     # and it still works the other way
+
+
+def test_each_weapon_is_checked_by_itself():
+    w = armed(Part("gun", 1, 0, keys=["f"]), Part("gun", -1, 0, keys=["f"]))
+    w.hold(set(), 0, w.player.pos + (100.0, 0), "f")
+    assert not weapons.obstructed(w.player, "f")
+    w.step()
+    assert len(w.bullets) == 1 and w.bullets[0].pos[0] > w.player.pos[0]
+
+
+def test_a_launcher_facing_its_own_ship_keeps_its_missile():
+    for rot, fired in ((3, 0), (1, 1)):
+        w = armed(Part("missile", 1, 0, rot, keys=["f"]))
+        targeting = missiles.Targeting("f")
+        targeting.track, targeting.time = SimpleNamespace(thing=Asteroid(w.player.pos + (90, 0), (0, 0), 3.0)), 1.0
+        before = w.player.missile_count()
+        missiles.release(w, targeting)
+        assert len(w.missiles) == fired and w.player.missile_count() == before - fired
+
+
+def test_shots_and_asteroids_pass_over_struts():
+    for kind, safe in (("strut", True), ("tank", False)):
+        for threat in ("bullet", "laser", "slug", "rock", "blast"):
+            w = armed(*[Part(kind, 0, y) for y in range(1, 7)])
+            there = w.player.world_parts()[-1]
+            if threat == "bullet":
+                w.bullets = [weapons.Bullet(there + (30.0, 0), w.player.vel + (-220.0, 0), True)]
+            elif threat == "laser":
+                foe = Craft([Part("command", 0, 0), Part("battery", 0, -1), Part("laser", 0, 1)], there + (-30.0, -1))
+                foe.aim, foe.vel = there, w.player.vel.copy()
+                foe.parts[2].on = True
+                w.crafts.append(foe)
+            elif threat == "slug":
+                w.slugs = [rail.Slug(there + (60.0, 0), w.player.vel + (-600.0, 0))]
+            elif threat == "rock":
+                w.asteroids = [Asteroid(there + (12.0, 0), w.player.vel + (-60.0, 0), 3.0)]
+            else:
+                missiles.blast(w, there + (6.0, 3.5), w.player.vel)        # out of reach of the command module
+            mine, vel = list(w.player.parts), w.player.vel.copy()
+            if threat == "laser":
+                weapons.fire(w, DT)
+            else:
+                for _ in range(40):
+                    w.step()
+            harmed = sum(p.damage for p in mine) > 0 or len(w.player.parts) < len(mine) or np.hypot(*(w.player.vel - vel)) > 0.5
+            assert harmed != safe, (kind, threat)
+
+
+def test_struts_still_meet_the_ground():
+    legs = [Part("command", 0, 0), Part("strut", 0, -1)]
+    w = World(legs, "pad")
+    run(w, 1)
+    assert w.player.landed and len(w.player.parts) == 2
+
+
+@pytest.mark.parametrize("name", [f.stem for f in sorted(parts.DESIGN_DIR.glob("*.json"))])
+def test_starter_ships_can_fire_ahead(name):
+    craft = Craft(Design.load(name).flight_parts(), (0, 0))
+    craft.aim = np.array([0.0, 500.0])
+    for i, p in enumerate(craft.parts):
+        if p.kind in weapons.BLOCKABLE:
+            assert weapons.can_fire(craft, i), (p.kind, p.x, p.y)

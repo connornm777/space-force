@@ -717,6 +717,7 @@ class Flight:
         self.draw_hud(surf)
         self.draw_arming(surf)
         self.draw_mark(surf)
+        self.draw_obstructed(surf)
         self.draw_goal(surf)
         self.draw_targeting(surf)
         if self.flash > 0:
@@ -1376,6 +1377,19 @@ class Flight:
             a, b = 12 / far, 1 - ahead / far
             pygame.draw.aaline(surf, (225, 80, 72), (x + (tx - x) * a, y + (ty - y) * a), (x + (tx - x) * b, y + (ty - y) * b))
         (draw_ring if sight.kind == "rail" else draw_cross)(surf, BAD, x, y, 2)
+
+    def obstructed(self):
+        """Whether the ship itself keeps all weapons of the chosen group from firing at the mouse."""
+        craft = self.world.player
+        return self.weapon in weapons.BLOCKABLE and not self.intro and weapons.obstructed(craft, self.chosen_weapons())
+
+    def draw_obstructed(self, surf):
+        """A bar through the mouse pointer while the ship is in its own line of fire."""
+        if self.obstructed():
+            x, y = pygame.mouse.get_pos()
+            pygame.draw.circle(surf, BAD, (x, y), 15, 2)
+            pygame.draw.line(surf, BAD, (x - 10, y + 10), (x + 10, y - 10), 2)
+            text(surf, "Your ship is in the way", (x, y + 48 if self.slug_path else y + 20), BAD, 18, "midtop")
 
     def draw_goal(self, surf):
         """Corners around what the flight computer is flying to."""

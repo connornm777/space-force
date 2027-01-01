@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from radar import Contact, token
-from weapons import FIELD_BLAST, PART_RADIUS, closest, may_hit
+from weapons import FIELD_BLAST, PART_RADIUS, can_fire, closest, may_hit
 
 LOCK_TIME = 0.4                     # seconds of hovering
 EJECT_SPEED, IGNITION_DELAY, RELOAD = 25.0, 0.25, 0.7
@@ -68,8 +68,12 @@ def release(world, targeting):
         world.events.append("No lock, missile not fired")
         world.noise("deny", craft.pos)
         return
-    ready = [i for i, p in enumerate(craft.parts)
-             if p.kind == "missile" and targeting.key in p.keys and p.cooldown <= 0]
+    clear = [i for i, p in enumerate(craft.parts) if p.kind == "missile" and targeting.key in p.keys and can_fire(craft, i)]
+    if not clear:
+        world.events.append("Your own ship is in the way of the missile launcher")
+        world.noise("deny", craft.pos)
+        return
+    ready = [i for i in clear if craft.parts[i].cooldown <= 0]
     if not ready:
         world.events.append("Launcher reloading")
         world.noise("deny", craft.pos)
@@ -175,7 +179,7 @@ def struck(world, m, before, dt):
         if not may_hit(craft, world, m.hostile) or math.hypot(*(craft.pos - before)) > craft.radius + 20:
             continue
         near, t = closest(craft.world_parts() - before, path - craft.vel * dt)
-        hits = near < (PART_RADIUS + 0.4) * craft.scale
+        hits = (near < (PART_RADIUS + 0.4) * craft.scale) & craft.solid
         if hits.any():
             m.pos = before + path * t[hits].min()
             return True
@@ -199,7 +203,7 @@ def blast(world, pos, vel, power=1.0):
         for i, centre in enumerate(craft.world_parts()):
             away = centre - pos
             dist = math.hypot(*away)
-            if dist < reach:
+            if dist < reach and craft.solid[i]:
                 force = 1 - dist / reach
                 craft.hit(i, away / max(dist, 0.1) * BLAST_PUSH * force / len(craft.parts))
                 wounded.append((craft.parts[i], BLAST_DAMAGE * power * force * (1 if craft.field_hits is None else FIELD_BLAST)))
