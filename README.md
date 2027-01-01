@@ -105,7 +105,7 @@ The compass at the bottom right shows which way each push key moves the ship. Th
 Each level of the campaign has a calm track of its own.
 A short scene opens each boss fight. Nothing else moves while it plays, and a click skips it.
 
-The comet, the base on Anvil, the mothership, the giants, the queen and the last boss have their own music, which repeats until the fight is over.
+The comet, the mothership, the giants, the queen and the last boss have their own music, which repeats until the fight is over.
 Only the hangar refuels, recharges, restocks and repairs a ship. Anywhere else a landing is just a rest.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command

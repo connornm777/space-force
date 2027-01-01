@@ -503,7 +503,7 @@ class Flight:
             if craft.walker or self.world.warp and not self.world.warp.warming:
                 self.path, self.path_age = ([], None), 99
         self.play_scene()
-        self.theme = music.theme(self.world, self.theme)
+        self.theme = music.theme(self.world)
         self.speaker.update(dt, sound.flight_loops(self.world, self.cam), self.theme)
         self.speaker.play_from(self.cam, self.world.noises)
         self.world.noises.clear()
