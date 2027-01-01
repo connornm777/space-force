@@ -2830,6 +2830,36 @@ def test_wear_shows_on_the_health_of_a_big_ship():
     assert 0.9 < w.boss.hull(w) < 1
 
 
+def test_mother_ship_can_blow_up_while_its_beams_hold_the_player(monkeypatch):
+    f, screen = flying("corsair", monkeypatch, (700, 430))
+    f.start = find_mission("carrier")
+    f.restart()
+    f.world = w = visited()
+    craft = w.boss.craft(w)
+    w.player.pos, w.player.vel = craft.pos + 150 * w.boss.up, np.zeros(2)
+    w.boss.beam_wait = 0.0
+    w.step()
+    assert w.boss.grip
+    w.hurt(craft, craft.parts.index(w.boss.core), 99)
+    f.draw(screen)                                      # shot after its own turn, so the beam is still on
+    w.step()
+    f.draw(screen)
+    assert w.boss.grip is None
+
+
+def test_no_more_saucers_or_grays_come_once_the_mother_ship_is_gone():
+    w = visited()
+    craft = w.boss.craft(w)
+    w.hurt(craft, craft.parts.index(w.boss.core), 99)
+    w.step()
+    before = {id(c.command) for c in hostiles.ships(w)}
+    for _ in range(int(40 / DT)):
+        w.player.damage = 0
+        w.player.pos, w.player.vel = w.boss.body.pos + (0.0, 900.0), np.zeros(2)
+        w.step()
+        assert {id(c.command) for c in hostiles.ships(w)} <= before and not w.boss.crew
+
+
 def test_mother_ship_dies_with_its_command_module_and_takes_the_crew_along():
     w = visited()
     craft = w.boss.craft(w)

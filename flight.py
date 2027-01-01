@@ -1201,8 +1201,9 @@ class Flight:
             if c.command and c.command.saucer and c.command.saucer.beam:
                 self.draw_beam(surf, c, c.command.saucer.beam, (130, 255, 140))
         grip = getattr(self.world.boss, "grip", None)
-        if grip:
-            self.draw_beam(surf, self.world.boss.craft(self.world), grip, (130, 255, 140))
+        holder = self.world.boss.craft(self.world) if grip else None
+        if holder:                                 # it may have blown up with a beam on
+            self.draw_beam(surf, holder, grip, (130, 255, 140))
         beam, craft = self.world.tractor, self.world.player
         if beam and craft and beam.pos is not None:
             self.draw_beam(surf, craft, beam, (120, 215, 255))
@@ -1841,7 +1842,7 @@ class Flight:
         if beast or self.world.boss:
             left = beast.share if beast else self.world.boss.hull(self.world)
             pygame.draw.rect(surf, (40, 46, 62), (w - 236, 134, 220, 10))
-            pygame.draw.rect(surf, BAD, (w - 236, 134, int(220 * left), 10))
+            pygame.draw.rect(surf, BAD, (w - 236, 134, math.ceil(220 * left), 10))      # empty only when it is dead
         if self.world.boss and self.world.boss.shielded is not None:
             text(surf, "Force field up" if self.world.boss.shielded else "Force field down", (w - 16, 150), DIM, 18, "topright")
         place = run.goal.target(self.world) if run.goal.target and craft else None

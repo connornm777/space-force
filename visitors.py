@@ -107,6 +107,7 @@ class Carrier(Mothership):
                 self.wound(world, g.toughness, g)
         craft = self.craft(world)
         if craft is None or self.give_way(world, craft):
+            self.grip = None
             if self.crew:
                 world.events.append("The grays fall over without their ship")
                 for g in list(self.crew):
