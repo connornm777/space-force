@@ -17,7 +17,7 @@ from spiders import Swarm
 from twins import Twins
 from mining import Mine
 from onfoot import Farmer, Raid
-from whale import Whale
+from whale import TAME_TIME, Whale
 from world import DT, Asteroid, Body, World
 
 class Roswell(World):
@@ -116,14 +116,17 @@ class Deep(World):
         self.hostile_wait, self.swarm = math.inf, Swarm()
         self.meet_whale(craft.pos + (-1000.0, 420.0))
 
-    def meet_whale(self, pos):
+    def meet_whale(self, pos, tame=False):
         self.whale = Whale(self, pos, 0.0)
+        if tame:
+            self.whale.ridden = TAME_TIME
+            return
         for k in (3, 6):
             self.swarm.infest(self, self.whale.body[k], random.uniform(0, 2 * math.pi))
 
     def step(self):
         super().step()
-        if self.whale:
+        if self.whale and not self.queen:
             self.swarm.most = self.HUNTED if self.whale.tamed and not self.whale.dead else 0
         self.swarm.update(self, DT)
 
@@ -193,14 +196,16 @@ class Hive(Deep):
         self.events.append("Something enormous is coming")
 
     def bring_queen(self):
-        """The whale swims off, and the queen comes out."""
-        if self.whale:
-            for s in self.swarm.parasites:
-                self.swarm.remove(self, s)
+        """She comes out. The tame whale is there to help, or another one if that is dead or was never met."""
+        for s in self.swarm.parasites:
+            self.swarm.remove(self, s)
+        if self.whale and not self.whale.tamed or self.whale and self.whale.dead:
             self.asteroids = [a for a in self.asteroids if a.whale is not self.whale]
-            self.hooks = []
+            self.hooks = [h for h in self.hooks if h.catch not in self.whale.body]
             self.whale = None
-            self.events.append("The whale has left for the deep")
+        if self.whale is None:
+            self.meet_whale((self.player.pos if self.player else self.base.pos) + (-500.0, 400.0), tame=True)
+        self.events.append("The whale is with you. Harpoon it to ride it")
         self.swarm.most, self.swarm.place = 0, None
         self.queen = Queen(self, self.bodies[1], self.NEST)
 

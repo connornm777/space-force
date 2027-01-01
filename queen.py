@@ -44,7 +44,7 @@ class Queen:
         world.asteroids += self.body
         self.health, self.roar, self.warned = HEALTH, 0.0, False
         self.egg_wait, self.rock_wait, self.web_wait, self.snap_wait, self.turn_wait = 3.0, 6.5, 5.0, 0.0, TURN_TIME
-        world.swarm.HATCHED = BROOD
+        world.swarm.HATCHED, world.swarm.CROWD = BROOD, 2      # so few on the whale do not keep it from eating
         self.heave = 0.0                 # how much she sinks down when she dies
         self.blocked = 0.0               # seconds that her shell still flashes from a shot
         self.place(0.0)
