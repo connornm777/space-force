@@ -782,17 +782,17 @@ def test_there_and_back_means_landing_on_pebble_and_then_on_home():
 def test_a_lap_has_some_room_at_the_hangar():
     w = mission("lap")
     run(w, 3)
-    assert w.mission.stage == 1
+    assert w.mission.stage == 0
     put_in_orbit(w, "Home", 800)
     lap = 2 * math.pi * 800 / w.home.orbit_speed(800)
     run(w, 0.4 * lap)
     assert 0.35 < abs(w.mission.turned) / (2 * math.pi) < 0.45 and "44%" in w.mission.goal.text(w)
     w.base.place(w.player)
     run(w, 3)                                        # back at the hangar much too early
-    assert w.mission.turned == 0 and w.mission.stage == 1
+    assert w.mission.turned == 0 and w.mission.stage == 0
     put_in_orbit(w, "Home", 800)
     run(w, 0.92 * lap)                               # it comes down a little before the place where it took off
-    assert w.mission.stage == 2
+    assert w.mission.stage == 1
     w.base.place(w.player)
     run(w, 3)
     assert w.mission.done
@@ -806,7 +806,38 @@ def test_touching_the_ground_on_the_way_does_not_undo_a_lap():
     so_far = abs(w.mission.turned)
     Pad(w.home, -math.pi / 2).place(w.player)
     run(w, 4)
-    assert w.player.landed and abs(w.mission.turned) == pytest.approx(so_far, abs=0.3) and w.mission.stage == 1
+    assert w.player.landed and abs(w.mission.turned) == pytest.approx(so_far, abs=0.3) and w.mission.stage == 0
+
+
+@pytest.mark.parametrize("stands", (0.0, 3.0))
+def test_a_lap_counts_however_soon_the_ship_takes_off_and_is_saved_at_the_hangar(monkeypatch, stands):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import main
+    game = main.Game()
+    game.editor.career.win(missions.MISSIONS[0])
+    game.editor.enter_career()
+    build_first(game.editor)
+    press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
+    press(pygame.K_RETURN)
+    f = game.screen
+    w = f.world
+    for _ in range(int(stands / DT)):
+        game.frame([], DT)
+    w.populate, w.asteroids = lambda: None, []
+    put_in_orbit(w, "Home", 800)
+    run(w, 2 * math.pi * 800 / w.home.orbit_speed(800))
+    shown = []
+    real = flight.text
+    monkeypatch.setattr(flight, "text", lambda surf, line, *a, **k: (shown.append(str(line)), real(surf, line, *a, **k))[1])
+    game.frame([], DT)
+    assert w.mission.beaten and any("Mission complete" in line for line in shown)        # still in the air
+    w.base.place(w.player)
+    shown.clear()
+    for _ in range(3):
+        game.frame([], DT)
+    press(pygame.K_SPACE)
+    assert game.screen is game.editor and "lap" in career.Career().done and game.editor.start.key == "trip"
 
 
 def cleared(where, lost=False):
