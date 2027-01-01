@@ -9,6 +9,8 @@ FILE = "career.txt"                  # in the saves folder
 VERSION, OLD_MISSIONS = 2, 18        # of the saved career, and how many missions the first version had
 FIRST_SHIP = "sparrow"
 START = {"command", "gun", "thruster", "tank", "strut"}
+FREE = {"pad": "rocks", "orbit": "rocks", "roswell": "shotgun", "hive": "gold", "whale": "whale", "twins": "needle", "hole": "flyby", "kraken": "kraken"}      # which mission opens a level
+TEST = "test"                        # see levels.py
 LEFT_OUT = "droplet"                 # the ship that is only for those who beat everything
 
 # For every mission: what the win unlocks, and building advice for the mission itself.
@@ -41,7 +43,7 @@ STEPS = {
 
 
 class Career:
-    """How far the pilot has come. Kept apart from the sandbox, where every part and level is open."""
+    """How far the pilot has come. The sandbox has the same parts and levels, in any order."""
 
     def __init__(self):
         self.on, self.done, self.ship = True, set(), None    # the ship is (name, rows) as in a saved design
@@ -89,6 +91,12 @@ class Career:
         """Only the next mission can be flown, until all are won. Then the pilot can fly any of them again."""
         return self.finished or mission is self.next()
 
+    def reached(self, start):
+        """Whether the sandbox has this mission, or this level for free flight. A level opens with the first mission there."""
+        if start in FREE:
+            start = next((m for m in missions.MISSIONS if m.key == FREE[start]), None)
+        return start == TEST or start in missions.MISSIONS and (start.key in self.done or self.open(start))
+
     def win(self, mission):
         """Note a win and return the kinds of parts it unlocks."""
         if mission.key in self.done or not self.open(mission):
@@ -121,7 +129,9 @@ class Career:
         return Design.load(FIRST_SHIP, parts.DESIGN_DIR)
 
     def ships(self):
-        """The first ship, and those the pilot saved that need nothing locked."""
+        """The first ship, and those the pilot saved that need nothing locked. The sandbox has the ready-made ones too."""
+        if not self.on:
+            return [name for name in Design.names() if name == FIRST_SHIP or not self.missing(Design.load(name))]
         mine = [name for name in Design.saved() if not self.missing(Design.load(name))]
         return sorted({FIRST_SHIP, *mine} | ({LEFT_OUT} if self.finished else set()))
 

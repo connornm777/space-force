@@ -23,6 +23,7 @@ MISSILE_FIRST, MISSILE_WAIT, MISSILE_REACH = 8.0, 12.0, 900.0
 ESCORT_FIRST, ESCORT_WAIT, MOST_ESCORTS = 25.0, 45.0, 2
 SCORE = 1000
 DEATH_BLASTS, BLAST_GAP = 14, 0.22
+DOOMED = 0.35                        # with less of the ship than this left, the rest blows up
 
 
 class Mothership:
@@ -42,13 +43,21 @@ class Mothership:
         return next((c for c in world.crafts if self.core in c.parts), None)
 
     def hull(self, world):
-        """Share of its parts still attached."""
+        """Its health: 1 when whole, 0 when too much is shot off or worn down for it to hold together."""
         craft = self.craft(world)
-        return len(craft.parts) / len(self.parts) if craft else 0.0
+        left = sum(1 - p.damage for p in craft.parts) / len(self.parts) if craft else 0.0
+        return max(0.0, (left - DOOMED) / (1 - DOOMED))
+
+    def give_way(self, world, craft):
+        """Blow up the command module once too little is left. Returns whether it did."""
+        if self.hull(world) > 0:
+            return False
+        world.break_up(craft, [craft.parts.index(self.core)], ())
+        return True
 
     def update(self, world, dt):
         craft = self.craft(world)
-        if craft is None:
+        if craft is None or self.give_way(world, craft):
             self.fall_apart(world, dt)
             return
         for p in craft.parts:

@@ -16,7 +16,8 @@ In the **career** you start with a gun, a thruster, a tank and struts, and one m
 mission and unlocks parts that help with it, so rebuild your ship in between. Parts and missions you have not unlocked yet stay hidden. The hangar shows advice for the
 next mission, and **Launch** always flies that one. Win them all to get the droplet and to fly any mission again. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
 
-The **sandbox** has every part, every starter ship, every mission and the free flights. The two buttons at the top left
+The **sandbox** has the parts and missions you have reached in the career, in any order, with the ready-made ships you can build and free flights
+where you have been. Wins there do not count for the career. The two buttons at the top left
 of the hangar switch between them, and each keeps its own ship.
 
 ## Hangar
@@ -169,7 +170,7 @@ before they split. They bounce off planets and moons, but stars and black holes 
 
 **Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
 each other in the same world, a few seconds after each win. A mission is won and saved once a ship that still has an engine is back at the hangar; only the shotgun fight and the black holes end where they end. The goal is at top right, and an arrow points to it. The sandbox has
-all of them in any order. Finished missions are kept in `saves/`.
+those you have reached, in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
 slowly into the ring, and the ship is refuelled, restocked and repaired. Press `Space` there to go in and change the ship; **Launch** brings it

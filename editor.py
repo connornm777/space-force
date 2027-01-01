@@ -51,6 +51,8 @@ class Editor:
         self.open("scout")
         if self.in_career:
             self.enter_career()
+        elif self.career and self.career.missing(self.design):
+            self.open(career.FIRST_SHIP)
 
     # ------------------------------------------------------------ career and sandbox
 
@@ -74,7 +76,9 @@ class Editor:
             self.enter_career()
         else:
             design, self.start = self.parked
-            self.show(design)
+            if not self.career.reached(self.start):
+                self.start = "pad"
+            self.show(Design.load(career.FIRST_SHIP) if self.career.missing(design) else design)
 
     def put_away(self):
         """Remember the career ship as it is now."""
@@ -88,7 +92,7 @@ class Editor:
         self.start = self.career.next()
 
     def locked(self, kind):
-        return self.in_career and kind not in self.career.unlocked()
+        return self.career is not None and kind not in self.career.unlocked()
 
     def pick(self, kind):
         """A click on the parts list."""
@@ -98,7 +102,7 @@ class Editor:
             self.tool, self.selected = kind, []
 
     def list_ships(self):
-        self.names, self.saved = self.career.ships() if self.in_career else Design.names(), Design.saved()
+        self.names, self.saved = self.career.ships() if self.career else Design.names(), Design.saved()
 
     # ------------------------------------------------------------ design changes
 
@@ -114,7 +118,7 @@ class Editor:
         """The pilot is done typing the ship's name."""
         self.typing = False
         self.design.name = self.design.name.strip() or "ship"
-        if self.design.droplet and self.in_career and not self.career.finished:
+        if self.design.droplet and self.career and not self.career.finished:
             self.design.name = "angel" if self.design.angel else "drop"
         if self.design.droplet:
             self.design = Design(self.design.name)
@@ -377,12 +381,10 @@ class Editor:
 
     def go(self, start=None):
         """Launch into the chosen level, or into another one."""
-        if self.in_career:
-            missing = self.career.missing(self.design)
-            if missing:
-                self.note = "This ship has parts that you have not unlocked yet"
-                return
-            self.put_away()
+        if self.career and self.career.missing(self.design):
+            self.note = "This ship has parts that you have not unlocked yet"
+            return
+        self.put_away()
         self.speaker.play("launch")
         self.launch(self.design.flight_parts(), start or self.start)
 
