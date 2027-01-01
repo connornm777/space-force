@@ -35,7 +35,7 @@ import warp
 import whale
 import weapons
 from base import PAD
-from computer import SIDES, Computer
+from computer import SIDES, Computer, aboard
 from craft import perp
 from levels import TEST, make_world
 from parts import WEAPONS, draw_part
@@ -71,7 +71,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "start this mission again"),
         ("F2, F3 / F4", "sound options, volume down / up"), ("Space", "at the hangar: go in and change your ship"), ("Esc", "pause, with a menu"), ("F1", "close this help")]
-HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive"}      # only shown to ships that have one
+HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive", "F": "trajectory"}      # only shown to ships that have one
 
 
 def make_stars():
@@ -2148,7 +2148,7 @@ class Flight:
             if run.landing:
                 text(surf, run.landing, (w / 2, h * 0.27 + 66), INK, 24, "center")
             if self.gains:
-                text(surf, career.news(self.gains), (w / 2, h * 0.27 + 96), WARN, 28, "center")
+                text(surf, career.news(self.gains, 4), (w / 2, h * 0.27 + 96), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
         beast = self.world.queen or self.world.kraken
@@ -2182,8 +2182,8 @@ class Flight:
     def draw_flight_keys(self, surf):
         """The maneuver keys along the bottom, lit while they are on, and the keys that push and turn."""
         keys, w, h = self.controls.keys, *self.size
-        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else 'Fly to' if name == 'follow' else name.capitalize()}")
-                 for name in controls.MANEUVERS]
+        chips = [(name, f"{keys[name].upper()}  {'Balance' if name == 'steady' else 'Fly to' if name == 'follow' else name.capitalize()}")
+                 for name in controls.MANEUVERS if self.world.player and aboard(self.world.player, name)]
         x = w / 2 - 56 * len(chips)
         for name, label in chips:
             on = self.controls.steady if name == "steady" else self.computer.mode == name
