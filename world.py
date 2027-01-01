@@ -532,6 +532,9 @@ class World:
         if craft.droplet:
             return
         part = craft.parts[i]
+        if craft.owner:
+            craft.owner.wear(self, craft, amount * 1500 / part.type.crush)
+            return
         part.damage += amount * 1500 / part.type.crush / part.tough
         if part.damage >= 1:
             if craft is self.player:
@@ -540,6 +543,9 @@ class World:
 
     def break_up(self, craft, dead_parts, dead_joints, sparks=True):
         if craft.droplet:
+            return [craft]
+        if craft.owner:
+            craft.owner.wear(self, craft, len(dead_parts) + 0.5 * len(dead_joints), torn=True)
             return [craft]
         world = craft.world_parts()
         for i in dead_parts if sparks else ():

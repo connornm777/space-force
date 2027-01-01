@@ -30,7 +30,7 @@ STEPS = {
     "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with."),
     "saucers": (("harpoon",), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. A tractor beam throws "
                 "their rocks back."),
-    "carrier": (("ion",), "Rail gun slugs and missiles get through its hull best, from outside the reach of its beams. A force field takes the edge off plasma."),
+    "carrier": (("ion",), "Their heads are the weak spot. Lasers burn them well, and big ships are easy to hit. A force field takes the edge off plasma, and side thrusters help you dodge it."),
     "gold": ((), "Tractor beams hold a rock beside the ship while you fly, and two are better than one. A harpoon can tow it too. Gold is heavy, so bring "
              "strong engines."),
     "spiders": (("plasma",), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),

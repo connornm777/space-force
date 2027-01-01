@@ -45,17 +45,14 @@ def picture(key):
             pygame.draw.ellipse(s, (165, 170, 185), (x - 1.5 * k, y - 0.4 * k, 3 * k, 0.9 * k))
         disc(112, 128, 13, (130, 125, 115))
     elif key == "carrier":
-        disc(88, 330, 210, (110, 135, 95))
-        for x in (56, 88, 120):
-            pygame.draw.polygon(s, (120, 230, 150), [(x - 4, 74), (x + 4, 74), (x + 14, 120), (x - 14, 120)], 2)
-        for x in (34, 142):
-            pygame.draw.line(s, (120, 125, 140), (x, 68), (x + (x - 88) // 8, 126), 4)
-        disc(88, 42, 26, (150, 215, 230))
-        pygame.draw.ellipse(s, (165, 170, 185), (8, 40, 160, 38))
-        for x in range(28, 160, 20):
-            disc(x, 60, 4, (255, 240, 140))
-        for x in (62, 88, 112):
-            draw_gray(s, lambda u, v: (x + 11 * u, 114 - 11 * v), 0.4, 1, 0.8)
+        disc(88, 330, 190, (110, 135, 95))
+        disc(122, 30, 17, (150, 215, 230))
+        pygame.draw.ellipse(s, (165, 170, 185), (78, 26, 88, 24))
+        for x in range(90, 160, 14):
+            disc(x, 38, 3, (255, 240, 140))
+        for x, size in ((52, 46), (136, 32)):
+            draw_gray(s, lambda u, v: (x + size * u, 146 - size * (v + 0.9)), 0.4, 1, 0.8)
+        draw_cow(s, lambda u, v: (98 + 7 * u, 138 - 7 * v), 0.0)
     elif key in ("farm", "roswell"):
         disc(88, 330, 210, (110, 135, 95))
         pygame.draw.polygon(s, (120, 230, 150), [(80, 44), (112, 44), (134, 124), (58, 124)], 2)

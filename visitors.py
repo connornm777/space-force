@@ -1,42 +1,44 @@
-"""The saucer mother ship and its crew.
+"""The grays, and how they end: three of them zap themselves and one of their saucers with a ray gun until they are giants.
 
-It comes down on the farm, lets out grays with plasma guns and more saucers, and holds on to whatever comes near
-with its tractor beams. It is made of ordinary parts, so all of that can be shot off. The crew falls with the ship."""
+The giant grays walk around the planet, shoot big bolts of plasma and kick what comes too close. The giant saucer flies and
+fights just like the small ones, see saucers.py, but it stays in one piece until its health is gone."""
 import math
 import random
 
 import numpy as np
 
-import hostiles
-import tractor
+import saucers
 import weapons
 from craft import Craft, perp
-from mothership import DEATH_BLASTS, Mothership
 from parts import ENEMY_DIR, Design
-from saucers import Pilot
 from world import Asteroid
 
-TOUGHNESS, FROM, CLEARANCE = 2.6, 620.0, 3.0        # where it starts to come down, and the room under it once it stands
-PULL, REACH, HAUL = 280.0, 300.0, 30.0              # force of one beam, how far it reaches, and how fast it pulls ships in
-HOLD, REST = 4.0, 5.0                               # seconds that the beams hold on to the player, and let go
-GUN_REACH = 330.0
-SAUCER_FIRST, SAUCER_WAIT, MOST_SAUCERS = 14.0, 24.0, 2
-CREW, CREW_WAIT, LATER_WAIT = 7, 1.6, 9.0           # grays outside at once, seconds between them at first and later
-FARMING, ROOM = 130.0, 8                            # how far along the ground it takes cows from, and how many fit in
-GRAY_SCORE = 25
+GRAY_SCORE, GIANT_SCORE, SAUCER_SCORE = 25, 400, 800
+GIANT, WIDE_SAUCER = 16.0, 8.0                      # how many times their usual size they become
+PLACES, HOVER = (-55.0, 0.0, 55.0), 80.0            # where along the ground the giants stand at first, and how high the saucer is
+HEALTH, HULL = 800.0, 35.0                          # of one giant, in damage to asteroids, and of the saucer, in ordinary parts
+LOST_PART, WORST, SPARE = 2.0, 6.0, 0.25            # what an impact that would tear a part off costs the saucer, the most at once, and seconds before the next
+SAUCER_WAIT, SAUCER_REACH = 2.8, 320.0              # its own plasma gun
+CHARGING = 0.9                                      # seconds that a giant's gun glows before it fires
+KICK, KICK_WAIT, KICK_PUSH = 0.6, 0.9, 30.0
+FALLING = 1.6                                       # seconds a beaten giant takes to fall over
+# (height above the hips, radius, share of the damage it takes) of what can be hit, for a gray of size 1
+BODY = ((0.35, 0.34, 1.0), (1.1, 0.5, 2.0), (-0.45, 0.3, 0.7))
 
 
 class Gray(Asteroid):
     """One of the crew, on foot."""
     limb, toughness = True, 5.0                     # it walks where it wants to, not where gravity takes it
-    SPEED, SIGHT = 5.0, 260.0
-    BOLT, HEAT, LIFE = 85.0, 0.4, 4.0               # its plasma gun is slower and weaker than a ship's
+    SPEED, SIGHT, GAP = 5.0, 260.0, (25, 100)       # and how far away from its target it stops
+    BOLT, HEAT, LIFE, WIDE = 85.0, 0.4, 4.0, 0.5    # its plasma gun is slower and weaker than a ship's
+    PAUSE = 2.2, 3.8                                # seconds between shots
+    tall = 1.0                                      # compared with an ordinary gray
 
     def __init__(self, owner, planet, angle):
         super().__init__(np.zeros(2), np.zeros(2), 1.1)
         self.whale, self.planet, self.angle_on = owner, planet, angle
         self.health, self.mass, self.spin = self.toughness, 60.0, 0.0
-        self.gap, self.wait, self.walk, self.facing = random.uniform(25, 100), random.uniform(1.5, 3.5), 0.0, 1
+        self.gap, self.wait, self.walk, self.facing = random.uniform(*self.GAP), random.uniform(1.5, 3.5), 0.0, 1
         self.gun = 0.0                              # the way its gun points
         self.settle()
 
@@ -44,7 +46,7 @@ class Gray(Asteroid):
 
     def settle(self):
         self.up = np.array([math.cos(self.angle_on), math.sin(self.angle_on)])
-        self.pos = self.planet.pos + (self.planet.radius + 0.9) * self.up
+        self.pos = self.planet.pos + (self.planet.radius + 0.9 * self.tall) * self.up
 
     def update(self, world, dt):
         target = world.player
@@ -59,156 +61,178 @@ class Gray(Asteroid):
         self.walk += pace * dt
         self.angle_on += pace * dt / self.planet.radius
         self.settle()
-        hand = self.pos + 0.6 * self.up
+        hand = self.pos + 0.6 * self.tall * self.up
         way = target.pos - hand
         far = max(math.hypot(*way), 1e-6)
         self.gun = math.atan2(way[1], way[0])
         if self.wait <= 0 and far < self.SIGHT and way @ self.up > -self.STOOP * far:
-            self.wait = random.uniform(2.2, 3.8)
+            self.wait = random.uniform(*self.PAUSE)
             self.shoot(world, hand, way + target.vel * far / self.BOLT, far)
 
     def shoot(self, world, hand, way, far):
         """Fire in this direction, at something this far away."""
         turn = math.atan2(way[1], way[0]) + random.gauss(0, 0.06)
         bolt = weapons.Plasma(hand, self.BOLT * np.array([math.cos(turn), math.sin(turn)]), True)
-        bolt.heat, bolt.life, bolt.size = self.HEAT, self.LIFE, 0.5
-        bolt.touched.update(self.whale.crew)
+        bolt.heat, bolt.life, bolt.size = self.HEAT, self.LIFE, self.WIDE
+        bolt.touched.update(self.whale.crew, *(g.body for g in self.whale.crew if g.tall > 1))
         world.bullets.append(bolt)
         world.noise("plasma", hand, 0.5)
 
 
-class Carrier(Mothership):
-    """The mother ship. Its place is set from step to step, and the ground holds it like a building."""
+class Limb(Asteroid):
+    """What can be hit of a giant: its chest, head or legs."""
+    limb, toughness, tender, porous = True, HEALTH, 1.6, 0.06
 
-    def __init__(self, world, planet, angle):
-        parts = Design.load("carrier", ENEMY_DIR).flight_parts()
-        for p in parts:
-            p.tough, p.sturdy, p.footing = TOUGHNESS, TOUGHNESS, p.y <= 0        # or one slug would shake it to pieces
-        self.up = np.array([math.cos(angle), math.sin(angle)])
-        craft = Craft(parts, (0, 0), angle - math.pi / 2)
-        self.stand = planet.radius + CLEARANCE + 0.5 - craft.r[:, 1].min()
-        self.height, self.body, self.angle = FROM, planet, angle
-        craft.command.saucer = Pilot(True)          # so that cows and people know it for what it is
-        self.core, self.parts, self.shielded = craft.command, parts, None
-        self.put(craft)
-        world.crafts.append(craft)
-        self.crew, self.grip = [], None
-        self.crew_wait, self.saucer_wait, self.beam_wait = 1.0, SAUCER_FIRST, 3.0
-        self.blasts, self.wait = DEATH_BLASTS, 0.0
-        self.landed, self.sent = False, 0
+    def __init__(self, giant, height, radius, share):
+        super().__init__(np.zeros(2), np.zeros(2), radius * GIANT)
+        self.whale, self.giant, self.height, self.share = giant.whale, giant, height, share
+        self.mass, self.spin = 60000.0, 0.0
 
-    def put(self, craft):
-        craft.anchor = craft.pos = self.body.pos + (self.stand + self.height) * self.up
+
+class Giant(Gray):
+    SPEED, SIGHT, GAP = 11.0, 430.0, (60, 150)
+    BOLT, HEAT, LIFE, WIDE = 95.0, 0.5, 7.0, 1.5
+    PAUSE, STOOP = (3.4, 5.4), 0.6
+
+    def __init__(self, owner, planet, angle):
+        self.tall = GIANT
+        super().__init__(owner, planet, angle)
+        self.health, self.kick_wait, self.fallen = HEALTH, 0.0, 0.0
+        self.body = [Limb(self, *b) for b in BODY]
+        self.follow()
+
+    def follow(self):
+        for b in self.body:
+            b.pos, b.vel = self.pos + b.height * self.tall * self.up, self.vel
 
     def update(self, world, dt):
-        for g in list(self.crew):
-            g.update(world, dt)
-            if world.player and self.run_over(world.player, g):
-                self.wound(world, g.toughness, g)
+        if self.health <= 0:
+            self.fallen = min(1.0, self.fallen + dt / FALLING)
+            return
+        step = int(self.walk / (0.5 * self.tall))
+        super().update(world, dt)
+        if int(self.walk / (0.5 * self.tall)) != step:
+            world.noise("thud", self.pos, 0.8)
+        self.follow()
+        self.kick_wait -= dt
+        if world.player and not world.player.droplet and self.kick_wait <= 0:
+            self.kick(world, world.player)
+
+    def kick(self, world, craft):
+        spots = craft.world_parts()
+        for b in self.body:
+            gap = np.hypot(*(spots - b.pos).T)
+            i = int(gap.argmin())
+            if gap[i] < b.radius:
+                way = craft.pos - b.pos
+                self.kick_wait = KICK_WAIT
+                craft.vel = craft.vel + way / max(math.hypot(*way), 1e-6) * KICK_PUSH
+                world.noise("crunch", spots[i])
+                world.hurt(craft, i, KICK)
+                return
+
+    @property
+    def charging(self):
+        """How bright its gun glows, from 0 to 1."""
+        return max(0.0, 1 - max(self.wait, 0.0) / CHARGING) if self.health > 0 else 0.0
+
+
+class Giants:
+    """The boss of the third level: all the giants together."""
+    shielded = None
+
+    def __init__(self, world, planet, angle):
+        self.planet, self.angle = planet, angle
+        self.crew = [Giant(self, planet, angle + s / planet.radius) for s in PLACES]
+        for g in self.crew:
+            world.asteroids += g.body
+        up = np.array([math.cos(angle), math.sin(angle)])
+        craft = Craft(Design.load("saucer", ENEMY_DIR).flight_parts(), planet.pos + (planet.radius + HOVER) * up, angle - math.pi / 2)
+        world.crafts.append(craft)
+        craft.scale, craft.owner = WIDE_SAUCER, self
+        craft.command.saucer = saucers.Pilot()
+        self.core, self.health, self.spare, self.shot_wait = craft.command, HULL, 0.0, SAUCER_WAIT
+
+    def craft(self, world):
+        return next((c for c in world.crafts if self.core in c.parts), None)
+
+    @property
+    def standing(self):
+        return [g for g in self.crew if g.health > 0]
+
+    def alive(self, world):
+        return bool(self.standing) or self.craft(world) is not None
+
+    def hull(self, world):
+        """The health of all of them together, from 0 to 1."""
+        return (sum(max(0.0, g.health) for g in self.crew) / HEALTH + max(0.0, self.health) / HULL) / (len(self.crew) + 1)
+
+    def place(self, world):
+        """The nearest one that is left, for the pilot's arrow."""
         craft = self.craft(world)
-        if craft is None or self.give_way(world, craft):
-            self.grip = None
-            if self.crew:
-                world.events.append("The grays fall over without their ship")
-                for g in list(self.crew):
-                    self.drop(world, g)
-            self.fall_apart(world, dt)
+        left = [g.body[0].pos for g in self.standing] + ([craft.pos] if craft else [])
+        return min(left, key=lambda p: math.hypot(*(p - world.player.pos)), default=None) if world.player else None
+
+    def update(self, world, dt):
+        for g in self.crew:
+            g.update(world, dt)
+        self.spare -= dt
+        craft, target = self.craft(world), world.player
+        if craft is None:
             return
+        if target is None:
+            for p in craft.parts:
+                p.on = False
+            craft.command.saucer.beam = None
+            return
+        saucers.steer(world, craft, target, dt)
         for p in craft.parts:
-            p.charge = p.type.charge
-        if craft.anchor is None:                    # its feet are gone and it drops
-            self.grip = craft.command.saucer.beam = None
-            return
-        if not self.landed:
-            self.height = max(0.0, self.height - min(70.0, 0.6 * self.height + 3) * dt)
-            self.put(craft)
-            if self.height == 0:
-                self.landed = True
-                world.noise("thud", craft.pos)
-                world.events.append("It has landed. Something is coming out")
-        else:
-            self.unload(world, craft, dt)
-        target = world.player
-        gap = math.hypot(*(target.pos - craft.pos)) if target else math.inf
-        if target:
-            lead = target.pos + target.vel * gap / weapons.PLASMA_SPEED
-            craft.aim = lead + perp(lead - craft.pos) * 0.05 * math.sin(world.time * 1.9)
-        for p in craft.parts:
-            p.on = p.kind == "plasma" and gap < GUN_REACH and world.time % 5 < 1.0
-        self.use_beams(world, craft, target, gap, dt)
+            p.on = False                             # its shots are as big as it is
+        self.shot_wait -= dt
+        way = target.pos - craft.pos
+        far = math.hypot(*way)
+        if self.shot_wait <= 0 and far < SAUCER_REACH and craft.command.saucer.beam is None:
+            self.shot_wait = SAUCER_WAIT
+            way = way + (target.vel - craft.vel) * far / Giant.BOLT
+            turn = math.atan2(way[1], way[0]) + random.gauss(0, 0.05)
+            bolt = weapons.Plasma(craft.pos.copy(), craft.vel + Giant.BOLT * np.array([math.cos(turn), math.sin(turn)]), True)
+            bolt.heat, bolt.size, bolt.touched = Giant.HEAT, Giant.WIDE, {b for g in self.crew for b in g.body}
+            world.bullets.append(bolt)
+            world.noise("plasma", craft.pos)
 
-    def unload(self, world, craft, dt):
-        self.crew_wait -= dt
-        if self.crew_wait <= 0 and len(self.crew) < CREW:
-            self.sent += 1
-            self.crew_wait = CREW_WAIT if self.sent < CREW else LATER_WAIT
-            g = Gray(self, self.body, self.angle + random.uniform(-4, 4) / self.body.radius)
-            self.crew.append(g)
-            world.asteroids.append(g)
-        self.saucer_wait -= dt
-        if self.saucer_wait <= 0 and len(hostiles.ships(world)) < MOST_SAUCERS:
-            self.saucer_wait = SAUCER_WAIT
-            if hostiles.spawn(world, "saucer", craft.pos + 130.0 * self.up, np.zeros(2)):
-                world.events.append("It sends out another saucer")
-
-    def use_beams(self, world, craft, target, gap, dt):
-        """All beams grab the player's ship for a while. In between one of them picks up cows."""
-        pilot, beams = craft.command.saucer, tractor.beams(craft)
-        self.beam_wait -= dt
-        near = target and beams and gap < REACH and not target.droplet and world.warp is None
-        if self.grip and (not near or self.beam_wait <= 0):
-            self.grip, self.beam_wait = None, REST
-        if near and not self.grip and self.beam_wait <= 0:
-            self.grip, self.beam_wait = tractor.Beam(target.command), HOLD
-            world.noise("field-on", craft.pos)
-            world.events.append("Its beams have hold of you")
-        if self.grip:
-            goal = craft.pos + (craft.radius + target.radius) * self.up - target.pos
-            far = max(math.hypot(*goal), 1e-6)
-            if float((target.vel) @ goal) / far < min(HAUL, far):
-                target.vel = target.vel + goal / far * PULL * len(beams) / target.mass * dt
-            self.grip.pos, self.grip.radius, self.grip.effort, self.grip.pulling = target.pos, target.radius, 1.0, True
-        self.pick_up(world, craft, pilot, bool(beams) and self.landed and not self.grip)
-
-    def pick_up(self, world, craft, pilot, ready):
-        herd = world.herd
-        load = herd.carried(craft.command)
-        lifted = next((a for a in load if a.lifted), None)
-        if not ready:
-            if lifted:                              # it drops who is still on the way up
-                lifted.saucer, lifted.fall = None, 0.0
-            pilot.beam = None
-            return
-        if lifted is None and len(load) < ROOM:
-            prey = herd.nearest(craft.pos)
-            if prey and math.hypot(*(prey.pos - craft.pos)) < FARMING:
-                prey.saucer, lifted = craft.command, prey
-                world.noise("moo" if prey.kind == "cow" else "help", prey.pos)
-        if lifted is None:
-            pilot.beam = None
-            return
-        if pilot.beam is None or pilot.beam.thing is not lifted:
-            pilot.beam = tractor.Beam(lifted)
-        pilot.beam.pos, pilot.beam.radius, pilot.beam.effort, pilot.beam.pulling = lifted.pos, 1.6, 1.0, True
-
-    # ------------------------------------------------------------ the crew
-
-    @staticmethod
-    def run_over(craft, g):
-        return math.hypot(*(craft.pos - g.pos)) < craft.radius + 2 and bool((np.hypot(*(craft.world_parts() - g.pos).T) < 1.5).any())
-
-    def wound(self, world, amount, g):
-        """Called for a gray when anything hits it, see world.wear_down."""
-        if g not in self.crew:
-            return
-        g.health -= amount
+    def wound(self, world, amount, limb):
+        """Called for a giant gray when anything hits it, see world.wear_down."""
+        g = limb.giant
         if g.health <= 0:
-            world.score += GRAY_SCORE
-            self.drop(world, g)
+            return
+        g.health -= amount * limb.share
+        if g.health > 0:
+            return
+        for b in g.body:
+            if b in world.asteroids:
+                world.asteroids.remove(b)
+            world.burst(b.pos, np.zeros(2), 40)
+        world.score += GIANT_SCORE
+        world.noise("boom", g.pos)
+        self.count(world, "A giant gray goes down")
 
-    def drop(self, world, g):
-        self.crew.remove(g)
-        if g in world.asteroids:
-            world.asteroids.remove(g)
-        world.burst(g.pos, np.zeros(2), 14)
-        world.noise("sizzle", g.pos)
+    def wear(self, world, craft, amount, torn=False):
+        """Damage to the saucer. With `torn`, the amount is how many parts an impact would have torn off. That can go on for several steps."""
+        if torn:
+            if self.spare > 0:
+                return
+            self.spare, amount = SPARE, min(WORST, LOST_PART * amount)
+        self.health -= amount
+        if self.health > 0:
+            return
+        craft.owner = None
+        for p in craft.world_parts():
+            world.blasts.append([p, 0.0])
+            world.burst(p, craft.vel, 25)
+        world.break_up(craft, range(len(craft.parts)), ())
+        world.score += SAUCER_SCORE
+        self.count(world, "The giant saucer is destroyed")
+
+    def count(self, world, news):
+        left = len(self.standing) + (self.health > 0)
+        world.events.append(f"{news}. {left} left" if left else f"{news}. That was the last of them")

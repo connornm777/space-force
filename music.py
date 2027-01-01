@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pygame
 
-from visitors import Carrier
+from visitors import Giants
 
 FOLDER = Path(__file__).parent / "music"
 THEMES = {"base": "5-boss-rail-gun-base", "mothership": "6-boss-mothership", "saucers": "7-boss-flying-saucers",
@@ -37,8 +37,8 @@ def fight(world, now):
         return "dark"
     if world.queen and not world.queen.dead:
         return "queen"
-    if world.boss and world.boss.craft(world):
-        return "saucers" if isinstance(world.boss, Carrier) else "mothership"
+    if world.boss and world.boss.alive(world):
+        return "saucers" if isinstance(world.boss, Giants) else "mothership"
     if run and run.mission.key == "comet" and not run.beaten and not world.peril.struck:
         return "comet"
     if run and run.mission.key == "siege" and world.fort.buildings:

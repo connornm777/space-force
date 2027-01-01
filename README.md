@@ -103,7 +103,9 @@ The compass at the bottom right shows which way each push key moves the ship. Th
 
 **Sound.** `F2` opens the sound options, with a slider each for everything, level music, boss music, effects and ambience. A flight waits while they are open.
 Each level of the campaign has a calm track of its own.
-The comet, the base on Anvil, the mothership, the saucers' mother ship, the queen and the last boss have their own music, which repeats until the fight is over.
+A short scene opens each boss fight. Nothing else moves while it plays, and a click skips it.
+
+The comet, the base on Anvil, the mothership, the giants, the queen and the last boss have their own music, which repeats until the fight is over.
 Only the hangar refuels, recharges, restocks and repairs a ship. Anywhere else a landing is just a rest.
 
 **Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
@@ -212,9 +214,9 @@ Shoot a saucer down and everybody on it floats back to the ground. Lose all 24 a
 **They came from space.** Six flying saucers come, one or two at a time. They ignore inertia, fire short bursts, and use tractor
 beams to throw rocks at you or drag you in. Shooting off the beam part stops that. Every second one goes for the farms instead.
 
-**Take me to your leader.** The saucers' mother ship lands near the farms. Seven grays with plasma guns walk out and come after you, and
-more follow when you shoot them or run them over. It also sends out saucers, fires two plasma cannons, and takes cows. Its three tractor
-beams reach 300 and drag you in together, but each can be shot off. It dies with the command module in its middle, and its crew with it.
+**Ayyy lmao.** Three grays zap themselves and one of their saucers with a ray gun until they are giants. The giant grays walk around
+Roswell, shoot big slow bolts of plasma, and kick ships that get too close. Their guns glow just before they fire. Hits on the head count
+double. The giant saucer fights like the small ones, but it only breaks once its health is gone. Destroy all four.
 
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself
@@ -245,7 +247,7 @@ if you keep going as you are. A red line shows where each one aims. It turns bri
 fixed, about a second before the shot, and that is the time to change course. The planet blocks
 their view, so coming in low from behind it means facing one gun at a time.
 
-**The mothership.** It fires guns and lasers, launches homing missiles you can shoot
+**The mothership.** It belongs to the machine people: humans who left Earth long ago, turned themselves into machines, and now want Rust. It fires guns and lasers, launches homing missiles you can shoot
 down, and sends out raiders. Its force field turns away shots that are not aimed at its
 middle, but not lasers or missiles, and goes down once both generators at its edges are gone. Everything it
 fires can be shot off. It dies with the command module at its centre.
@@ -302,7 +304,8 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
 | `career.py` | What each mission unlocks, and the pilot's progress |
-| `saucers.py`, `visitors.py` | The flying saucers, their mother ship and its crew |
+| `saucers.py`, `visitors.py` | The flying saucers, the grays and the giants |
+| `intro.py` | The scenes before the boss fights |
 | `whale.py` | The space whale |
 | `herd.py`, `cattle.py` | The cows and people that saucers take, and how they are drawn |
 | `mothership.py` | The mothership boss |

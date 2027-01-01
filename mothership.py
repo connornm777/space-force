@@ -1,4 +1,4 @@
-"""The mothership: one huge hostile ship, built from ordinary parts but much tougher.
+"""The mothership of the machine people: one huge hostile ship, built from ordinary parts but much tougher.
 
 It holds its orbit, shoots with everything it has left, launches homing missiles
 and sends out raiders. Its weapons and its force field can be shot off one by one.
@@ -41,6 +41,9 @@ class Mothership:
 
     def craft(self, world):
         return next((c for c in world.crafts if self.core in c.parts), None)
+
+    def alive(self, world):
+        return self.craft(world) is not None
 
     def hull(self, world):
         """Its health: 1 when whole, 0 when too much is shot off or worn down for it to hold together."""
