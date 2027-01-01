@@ -172,6 +172,7 @@ class World:
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.peril = None          # a comet that is going to hit a planet, see comet.py
         self.doom = None           # and what happens when it does, see doom.py
+        self.wreck = None         # where the player's command module was lost, and how big the ship was
         self.base = None           # the hangar, see base.py
         self.raid = None           # grays that come on foot, see onfoot.py
         self.mine = None           # gold asteroids and where to bring them, see mining.py
@@ -226,7 +227,7 @@ class World:
         self.tractor = self.targeting = self.course = self.warp = None
         craft = Craft(parts, (0, 0))
         self.base.place(craft)
-        self.player, self.crafts = craft, [craft, *self.crafts]
+        self.player, self.crafts, self.wreck = craft, [craft, *self.crafts], None
 
     def noise(self, name, pos, loud=1.0):
         self.noises.append((name, pos, loud))
@@ -557,6 +558,7 @@ class World:
             if self.player:
                 self.player.turn, self.player.aim, self.player.push = craft.turn, craft.aim, craft.push
             else:
+                self.wreck = craft.pos.copy(), craft.radius
                 self.events.append("Command module lost")
         elif craft.command and craft.anchor is None and not any(c.command for c in pieces):
             self.count_kill(announce=not (self.boss and self.boss.core in craft.parts))

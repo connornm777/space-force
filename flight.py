@@ -32,6 +32,7 @@ import sound
 import warp
 import whale
 import weapons
+from base import PAD
 from computer import SIDES, Computer
 from craft import perp
 from levels import TEST, make_world
@@ -168,12 +169,25 @@ class Flight:
         elif self.docked and not (world.player and world.base and world.away(world.base.pos) < 200):
             self.docked = False
 
+    def bring_home(self):
+        """After a landing that won the mission, wherever that was, a whole ship waits at the hangar."""
+        self.saved = world = copy.deepcopy(self.world)
+        world.crafts = [c for c in world.crafts if c is world.player or c.command or math.hypot(*(c.pos - world.base.pos)) > PAD]
+        world.refit(self.parts_factory())
+        world.player.landed = True
+
+    @property
+    def came_down(self):
+        """Whether the mission is won and the ship, or what is left of it, still lies where it landed."""
+        run, craft = self.world.mission, self.world.player
+        return bool(run and run.done and run.landing and not self.at_hangar and (craft is None or craft.landed))
+
     def give_up(self):
         """Back to how everything was at the last landing at the hangar. Without one, the mission starts again."""
         self.paused = False
         if self.saved:
             self.world, self.saved = self.saved, None
-            self.next_wait = float(bool(self.world.mission and self.world.mission.done))          # then the next one was about to start
+            self.next_wait = float(bool(self.world.mission and (self.world.mission.done or self.world.mission.mission is not self.start)))      # then the next one was about to start
             self.zoom_before, self.warping, self.dark, self.docked = None, False, None, True
             self.cam = self.world.player.pos.copy()
         self.leave()
@@ -233,7 +247,7 @@ class Flight:
     @property
     def at_hangar(self):
         """Whether the ship can go into the hangar and come out again without losing this flight."""
-        return self.world.at_base() and not self.world.doom and not self.world.player.walker
+        return self.world.player is not None and self.world.at_base() and not self.world.doom and not self.world.player.walker
 
     def come_out(self, parts_factory):
         """Fly on with a ship that was changed in the hangar."""
@@ -264,8 +278,8 @@ class Flight:
         elif e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 self.pause()
-            elif e.key == pygame.K_SPACE and self.start != TEST and not self.help and (self.lost or self.at_hangar):
-                self.give_up() if self.lost else self.leave()
+            elif e.key == pygame.K_SPACE and self.start != TEST and not self.help and (self.lost or self.at_hangar or self.came_down):
+                self.leave() if self.at_hangar else self.give_up()
             elif e.key in (pygame.K_F5, pygame.K_BACKSPACE):
                 self.restart()
             elif e.key == pygame.K_TAB:
@@ -427,6 +441,8 @@ class Flight:
         if run and run.done and not self.recorded:
             self.recorded = True
             missions.complete(run.mission)
+            if run.landing:
+                self.bring_home()
             if self.won:
                 self.gains = self.won(run.mission)
             if self.world.player and self.world.player.walker:       # through the door of the hangar, to the ship builder
@@ -437,7 +453,7 @@ class Flight:
                 self.start, self.next_wait = self.comes_next(run), NEXT_WAIT
         self.watch_landings()
         self.flash = max(0.0, self.flash - dt)
-        if self.next_wait > 0 and self.world.player:
+        if self.next_wait > 0 and self.world.player and not self.came_down:       # from there the way is through the hangar, or up
             self.next_wait -= dt
             if self.next_wait <= 0:
                 self.go_on()
@@ -1825,17 +1841,21 @@ class Flight:
         if run.done:
             level, goes_on = missions.chapter(run.mission), self.comes_next(run) is not None
             text(surf, f"{level.name} complete" if level and missions.follows(run.mission) is None else "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
-            if goes_on and craft:
+            if self.came_down:
+                line = "Press Space to go to the hangar" + (", or take off for the next mission" if goes_on and missions.works(craft) else "")
+            elif goes_on and craft:
                 line = f"Next: {self.start.name}" + ("" if self.world.at_base() or craft.walker else ". Land at the hangar to change your ship")
             elif career.LEFT_OUT in self.gains:
                 line = "Go to the hangar, or fly on"
             else:
                 line = "Go to the hangar for the next " + ("mission" if goes_on else "level") + ("" if goes_on else ", or fly on")
-            if not (goes_on and craft):
+            if not (goes_on and craft or self.came_down):
                 line += " (Space)" if self.at_hangar else " (Esc for the menu)"
             text(surf, line, (w / 2, h * 0.27 + 38), INK, 24, "center")
+            if run.landing:
+                text(surf, run.landing, (w / 2, h * 0.27 + 70), INK, 24, "center")
             if self.gains:
-                text(surf, career.news(self.gains), (w / 2, h * 0.27 + 72), WARN, 28, "center")
+                text(surf, career.news(self.gains), (w / 2, h * 0.27 + (104 if run.landing else 72)), WARN, 28, "center")
             return
         text(surf, run.goal.text(self.world), (w - 16, 110), INK, 20, "topright")
         beast = self.world.queen or self.world.kraken
@@ -2010,7 +2030,7 @@ class Flight:
                 text(surf, k.upper(), (16, y), WARN if k in self.held else INK)
                 text(surf, ", ".join(sorted(kinds)), (76, y), DIM)
                 y += 20
-        elif not self.world.doom:
+        elif not self.world.doom and not self.came_down:
             text(surf, "They got you" if self.world.raid else "Ship lost", (w / 2, h / 2 - 60), BAD, 56, "center")
             text(surf, "Space to go back to your last hangar visit, F5 to start again", (w / 2, h / 2 - 20), INK, 26, "center")
         self.choices.clear()

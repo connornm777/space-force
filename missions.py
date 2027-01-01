@@ -1,7 +1,7 @@
 """Missions: a starting point and a list of goals to reach one after the other.
 
 The campaign has five levels of a few missions each. The missions of a level follow each other in the same world.
-Most are only won once the ship is back at a hangar, see HOME."""
+Most are only won once the ship is back on the ground of the home planet, in one piece or not, see HOME."""
 import math
 import random
 from dataclasses import dataclass, field
@@ -11,6 +11,7 @@ import numpy as np
 import hostiles
 import parts
 from arrival import Arrival
+from base import PAD
 from craft import perp
 from mothership import Mothership
 
@@ -18,6 +19,8 @@ NEED = 300.0                         # tons of gold to bring home, three whole r
 DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
 SAFE_HEIGHT = 150.0                  # an orbit counts if it never gets lower than this
 LAP = math.radians(325)              # a trip round Home counts from here on, so the ends need not meet at the hangar
+DOWN_SCORE, INTACT_SCORE, PAD_SCORE = 100, 500, 400      # for the landing that ends a mission
+LOW = 60.0                           # a ship lost this close to the ground of the home planet has crash-landed there
 STAND_TIME = 1.5                     # seconds a ship has to rest on the ground to have landed
 
 
@@ -26,6 +29,7 @@ class Goal:
     text: object                     # function of the world: what to do, with progress
     reached: object                  # function of the world
     target: object = None            # function of the world: a place to point the pilot to, or None
+    landing: bool = False            # whether the way the ship came down gets a score
 
     def __deepcopy__(self, memo):        # never changes, so a copy of the world can share it
         return self
@@ -41,7 +45,7 @@ class Mission:
     setup: object = None             # function of the world, to change the starting point
     update: object = None            # function of the world, called every step
     ships: list = field(default_factory=list)
-    home: bool = True                # whether the ship has to come back to a hangar at the end
+    home: bool = True                # whether the ship has to come back to the home planet at the end
     undone: object = None            # function of the world: whether what was reached no longer holds, so that it has to be done again
 
     def __deepcopy__(self, memo):        # never changes, so a copy of the world can share it
@@ -55,6 +59,8 @@ class Run:
         self.mission, self.stage, self.wait = mission, 0, 0.0
         self.goals = mission.goals + [HOME] * mission.home
         self.rested = 0.0            # seconds spent standing on the ground
+        self.whole = 1               # how many parts the ship had before it came down, see score_landing
+        self.landing = None          # what the landing that won the mission was worth, in words
         self.kills_before, self.broken_before = world.kills, world.broken      # the world may be older than the mission
         self.turned, self.bearing = 0.0, None      # how far round Home the ship has flown, see count_lap
         self.threads = getattr(world, "threaded", 0)       # times it had flown between the twin holes before
@@ -85,15 +91,31 @@ class Run:
             world.events.append("It is coming back! The mission is not over")
         resting = craft and craft.landed and math.hypot(*craft.vel) < 1
         self.rested = self.rested + dt if resting else 0.0
+        if craft and (world.altitude(craft.pos, world.nearest_body(craft.pos)) > craft.radius + LOW or self.whole < len(craft.parts)):
+            self.whole = len(craft.parts)
         if self.mission.update and not self.beaten:
             self.mission.update(world)
-        if craft and not self.done and self.goal.reached(world):
+        if not self.done and (craft or self.goal.landing) and self.goal.reached(world):
+            if self.goal.landing:
+                self.score_landing(world)
             self.stage += 1
-            world.noise("success" if self.done else "goal", craft.pos)
+            world.noise("success" if self.done else "goal", craft.pos if craft else world.wreck[0])
             if self.done:
                 world.peril = None               # what is left of the comet no longer matters
             if not self.done:
-                world.events.append("Now bring your ship back to the hangar" if self.goal is HOME else "Goal reached")
+                world.events.append("Now come down on the home planet" if self.goal is HOME else "Goal reached")
+
+
+    def score_landing(self, world):
+        """More for a ship in one piece, and for the landing pad."""
+        craft, base = world.player, world.base
+        spot = craft.pos if craft else world.wreck[0]
+        intact = min(1.0, sum(1 - p.damage for p in craft.parts) / self.whole) if craft else 0.0
+        on_pad = math.hypot(*(spot - base.pos)) < PAD
+        points = DOWN_SCORE + round(INTACT_SCORE * intact) + PAD_SCORE * on_pad
+        world.score += points
+        self.landing = (f"{'Landing' if intact > 0.5 else 'Crash landing'}: {points:,} points. Ship {intact:.0%} intact, "
+                        + ("on the landing pad" if on_pad else "away from the landing pad"))
 
 
 # ------------------------------------------------------------ building blocks
@@ -150,17 +172,21 @@ def to_base(world):
 
 
 def works(craft):
-    """Whether this is still a ship, and not just what is left of one."""
+    """Whether this can still fly or drive."""
     return craft is not None and craft.command is not None and any(p.type.thrust or p.kind == "wheel" for p in craft.parts)
 
 
-def way_home(world):
-    if world.at_base() and not works(world.player):
-        return "Your ship has no engine left. Press Space to rebuild it"
-    return "Return to the hangar to finish the mission"
+def down(world):
+    """Whether the ship has come down on the planet that the hangar is on. Hitting the ground too hard counts as well."""
+    planet, craft = world.base and world.base.body, world.player
+    if planet is None:
+        return False
+    if craft:
+        return world.mission.rested > STAND_TIME and world.nearest_body(craft.pos) is planet
+    return world.wreck is not None and world.altitude(world.wreck[0], planet) < world.wreck[1] + LOW
 
 
-HOME = Goal(way_home, lambda w: w.at_base() and works(w.player), to_base)
+HOME = Goal(lambda w: f"Come down anywhere on {w.base.body.name}. An intact ship and the landing pad score more", down, to_base, landing=True)
 
 
 # ------------------------------------------------------------ the missions
@@ -477,14 +503,14 @@ class Chapter:
 CHAPTERS = [
     Chapter("Level 1", "Home", [
         Mission("rocks", "Clear the sky", "Too many asteroids circle Home. Take off from the hangar and break up twenty of them. "
-                "Land at the hangar for more fuel and ammo, and when you are done.", "pad",
+                "Land at the hangar for more fuel and ammo. When you are done, come down anywhere on Home.", "pad",
                 [Goal(lambda w: f"Break asteroids: {min(broken(w), ROCKS)} of {ROCKS}", lambda w: broken(w) >= ROCKS, nearest_rock)],
                 None, scatter_rocks, ships=["scout"]),
-        Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land at the hangar again. Speed along the ground is what keeps "
+        Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land again. Speed along the ground is what keeps "
                 "you up.", "pad",
                 [land("Home", "Land on Home", to_base),
                  Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP)], sweep_rocks, count_lap, ships=["scout"]),
-        Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back to the hangar. The dashed line shows where "
+        Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back to Home. The dashed line shows where "
                 "you are heading, and the map helps.", "pad",
                 [land("Pebble", "Land on Pebble")], ships=["scout", "two-stage"]),
         Mission("comet", "Deep impact", "A comet is falling towards Home. Fly out to meet it before it gets here. Push it aside with "
@@ -495,7 +521,8 @@ CHAPTERS = [
     Chapter("Level 2", "Rust and Anvil", [
         Mission("crossing", "The long way to Rust", "Leave Home behind and fly to Rust, another planet. Get up to speed, coast across, and turn "
                 "round to brake before you get there. There is a hangar on Rust too.", "fort",
-                [Goal(lambda w: "Land at the hangar on Rust", lambda w: w.base is w.pads[1] and HOME.reached(w), lambda w: w.pads[1].pos)],
+                [Goal(lambda w: "Come down anywhere on Rust. An intact ship and the landing pad score more", lambda w: w.base is w.pads[1] and down(w),
+                      lambda w: w.pads[1].pos, landing=True)],
                 leave_home, ships=["scout", "two-stage"], home=False),
         Mission("rust", "Battle of Rust", "Hostile ships are circling Rust. Take off and destroy all five. The hangar here fixes and "
                 "refills your ship.", "fort",

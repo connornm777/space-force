@@ -809,24 +809,75 @@ def test_touching_the_ground_on_the_way_does_not_undo_a_lap():
     assert w.player.landed and abs(w.mission.turned) == pytest.approx(so_far, abs=0.3) and w.mission.stage == 1
 
 
-def test_a_mission_is_won_only_with_a_working_ship_at_the_hangar():
+def cleared(where, lost=False):
+    """Clear the sky is as good as won, and the ship stands at this angle on Home, or is shot to pieces there."""
     w = mission("rocks")
     w.broken, w.populate, w.asteroids = 20, lambda: None, []
     put_in_orbit(w, "Home", 800)
     run(w, 1)
-    assert w.mission.beaten and not w.mission.done and "Return to the hangar" in w.mission.goal.text(w)
-    Pad(w.home, 0.0).place(w.player)                 # on the ground, but far from the hangar
+    assert w.mission.beaten and not w.mission.done and "anywhere on Home" in w.mission.goal.text(w)
+    Pad(w.home, where).place(w.player)
+    before = w.score
+    if lost:
+        w.break_up(w.player, range(len(w.player.parts)), ())
     run(w, 3)
-    assert w.player.landed and not w.mission.done
-    whole = w.player.parts
-    w.player.parts = [p for p in whole if p.kind == "command"]
-    assert not missions.works(w.player)
-    w.player.parts = whole
-    w.base.place(w.player)
-    run(w, 1)
-    assert w.mission.done
+    return w, w.score - before
+
+
+def test_coming_down_anywhere_on_home_wins_and_a_better_landing_scores_more():
+    on_pad, away = cleared(math.pi / 2), cleared(0.0)
+    wreck, wreck_on_pad = cleared(0.0, True), cleared(math.pi / 2, True)
+    assert all(w.mission.done for w, _ in (on_pad, away, wreck, wreck_on_pad)) and wreck[0].player is None
+    assert (on_pad[1], away[1], wreck[1], wreck_on_pad[1]) == (1000, 600, 100, 500)
+    assert "100% intact, on the landing pad" in on_pad[0].mission.landing and "Crash landing" in wreck[0].mission.landing
     for m in missions.MISSIONS:
         assert not m.home or levels.make_world(Design.load("scout").flight_parts(), m).base.body
+
+
+def test_losing_the_ship_far_from_home_or_too_early_does_not_win():
+    w = mission("rocks")
+    w.broken, w.populate, w.asteroids = 20, lambda: None, []
+    put_in_orbit(w, "Home", 800)
+    run(w, 1)
+    w.break_up(w.player, range(len(w.player.parts)), ())
+    run(w, 3)
+    assert w.mission.beaten and not w.mission.done
+    w = mission("rocks")
+    w.break_up(w.player, range(len(w.player.parts)), ())
+    run(w, 3)
+    assert not w.mission.beaten
+
+
+def test_a_real_crash_on_home_wins_and_costs_points():
+    w = mission("rocks", "corsair")
+    w.broken, w.populate, w.asteroids = 20, lambda: None, []
+    w.player.pos, w.player.vel = w.home.pos + (w.home.radius + 300.0, 0), np.array([-90.0, 0])
+    run(w, 25)
+    assert w.mission.done and "Crash" in w.mission.landing and 100 <= w.score < 600
+
+
+@pytest.mark.parametrize("lost", (True, False))
+def test_space_after_a_landing_far_from_the_hangar_leads_to_it_and_on_to_the_next_mission(monkeypatch, lost):
+    f, screen = campaign_flight(monkeypatch, "rocks")
+    gone, w = [], f.world
+    f.leave = lambda: gone.append(f.world)
+    w.broken, w.populate, w.asteroids = 20, lambda: None, []
+    f.update(DT)
+    Pad(w.home, 0.0).place(w.player)
+    if lost:
+        w.break_up(w.player, [w.player.parts.index(w.player.command)], ())
+        assert any(not c.command for c in w.crafts)                     # with pieces lying around
+    for _ in range(60 * 10):
+        f.update(DT)
+    f.draw(screen)
+    assert f.recorded and f.came_down and f.world.mission.mission.key == "rocks"        # it waits for the pilot
+    f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=""))
+    assert gone == [f.world] and f.at_hangar and f.world.score == w.score and missions.works(f.world.player)
+    f.come_out(f.parts_factory)
+    for _ in range(120):
+        f.update(DT)
+    f.draw(screen)
+    assert f.world.mission.mission.key == "lap" and f.world.player and f.world.base.holds(f.world.player)
 
 
 def test_only_the_hangar_refuels_and_reloads():
@@ -876,7 +927,7 @@ def test_the_next_mission_of_a_level_starts_in_the_same_world(monkeypatch):
     f.update(DT)
     f.draw(screen)
     assert w.mission.beaten
-    for _ in range(60):
+    for _ in range(120):
         f.update(DT)
     f.draw(screen)
     assert w.mission.done and f.start.key == "lap"
@@ -3730,13 +3781,18 @@ def test_winning_a_career_mission_unlocks_parts_and_the_next_mission(monkeypatch
         assert game.editor.start is missions.MISSIONS[0]
     press(pygame.K_ESCAPE)
     press(pygame.K_RETURN)
-    game.screen.world.mission.stage = 1
+    w = game.screen.world
+    w.mission.stage = 1
+    w.break_up(w.player, range(len(w.player.parts)), ())         # all that is left is a wreck at Home
     for _ in range(4):
         game.frame([], DT)
     assert game.screen.gains == ("side", "ammo")
     press(pygame.K_SPACE)
     game.frame([], DT)
     assert game.screen is game.editor and game.editor.start is missions.MISSIONS[1] and not game.editor.locked("side")
+    press(pygame.K_RETURN)
+    game.frame([], DT)
+    assert game.screen.world.score == w.score > 0 and game.screen.world.mission.mission is missions.MISSIONS[1] and game.screen.world.player
 
 
 def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):

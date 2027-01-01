@@ -169,7 +169,8 @@ they break off, and a hostile is beaten when its command module goes.
 before they split. They bounce off planets and moons, but stars and black holes swallow them.
 
 **Campaign.** Twenty missions in five levels of four: Home, Rust and Anvil, the flying saucers, the hive, and the black holes. The missions of a level follow
-each other in the same world, a few seconds after each win. A mission is won and saved once a ship that still has an engine is back at the hangar; only the shotgun fight and the black holes end where they end. The goal is at top right, and an arrow points to it. The sandbox has
+each other in the same world, a few seconds after each win. A mission is won and saved once you come down anywhere on the home planet, even in pieces; only the shotgun fight and the black holes end where they end.
+The landing scores 100 points, up to 500 more for an intact ship and 400 more for the landing pad. Away from the pad, press `Space` afterwards to get to the hangar with a whole ship, or take off for the next mission. The goal is at top right, and an arrow points to it. The sandbox has
 those you have reached, in any order. Finished missions are kept in `saves/`.
 
 **The hangar.** Every level of the campaign has one: a pad on a planet, or a station in orbit among the black holes. Land on the pad, or float
