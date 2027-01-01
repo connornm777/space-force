@@ -46,7 +46,8 @@ def spawn(world, name=None, pos=None, vel=None):
     craft = Craft(parts, pos, random.uniform(0, 6.28), target.vel * world.scale(pos) if vel is None else vel)
     craft.scale = world.scale(pos)
     if name == "saucer":
-        craft.command.saucer, craft.angle = saucers.Pilot(world.sends_rustler()), 0.0
+        saucers.board(craft, saucers.Pilot(world.sends_rustler()), saucers.Shell())
+        craft.angle = 0.0
     world.crafts.append(craft)
     return craft
 

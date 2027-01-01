@@ -517,7 +517,7 @@ class World:
             return
         part = craft.parts[i]
         if craft.owner:
-            craft.owner.wear(self, craft, amount * 1500 / part.type.crush)
+            craft.owner.wear(self, craft, amount * (1 if craft.owner.whole else 1500 / part.type.crush))
             return
         part.damage += amount * 1500 / part.type.crush / part.tough
         if part.damage >= 1:

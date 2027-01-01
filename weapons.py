@@ -88,6 +88,8 @@ def line_clear(spots, solid, i, way):
 
 def can_fire(craft, i):
     """Whether weapon i has a clear line of fire: missiles leave the way their launcher points, all else goes to the mouse."""
+    if craft.command and craft.command.saucer:
+        return True
     if craft.parts[i].kind == "missile":
         return line_clear(craft.r, craft.solid, i, np.array(craft.parts[i].facing, float))
     if craft.aim is None:
@@ -309,6 +311,9 @@ def burn(world, bolt, craft, parts):
     if not parts:
         return
     bolt.touched.update(parts)
+    if craft.owner and craft.owner.whole:
+        bolt.touched.update(craft.parts)
+        parts = parts[:1]
     amount = bolt.damage * bolt.heat * force_of(world, bolt.vel, craft.vel, bolt.pos, bolt.speed)
     bolt.heat *= PLASMA_COOLING ** len(parts)
     world.noise("sizzle", bolt.pos)

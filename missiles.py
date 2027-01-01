@@ -196,7 +196,7 @@ def blast(world, pos, vel, power=1.0):
         away = a.pos - pos
         if math.hypot(*away) < reach + a.radius:
             world.shatter(a, np.array([away[1], -away[0]]))
-    wounded = []
+    wounded, strongest = [], {}                    # a hull that counts as one thing is hurt once, where the blast is strongest
     for craft in world.crafts:
         if math.hypot(*(craft.pos - pos)) > craft.radius + reach:
             continue
@@ -206,8 +206,12 @@ def blast(world, pos, vel, power=1.0):
             if dist < reach and craft.solid[i]:
                 force = 1 - dist / reach
                 craft.hit(i, away / max(dist, 0.1) * BLAST_PUSH * force / len(craft.parts))
-                wounded.append((craft.parts[i], BLAST_DAMAGE * power * force * (1 if craft.field_hits is None else FIELD_BLAST)))
-    for part, amount in wounded:       # ships may come apart as we go
+                hit = (craft.parts[i], BLAST_DAMAGE * power * force * (1 if craft.field_hits is None else FIELD_BLAST))
+                if craft.owner and craft.owner.whole:
+                    strongest[id(craft)] = max(hit, strongest.get(id(craft), hit), key=lambda h: h[1])
+                else:
+                    wounded.append(hit)
+    for part, amount in wounded + list(strongest.values()):       # ships may come apart as we go
         for craft in world.crafts:
             if part in craft.parts:
                 world.hurt(craft, craft.parts.index(part), amount)

@@ -1,6 +1,9 @@
 """Flying saucers: hostile ships that ignore inertia and carry a tractor beam. They grab asteroids and throw them
 at the player, or pull the player in while their gun fires. Some leave the player alone and go for the cows
-and people on the ground instead, see herd.py."""
+and people on the ground instead, see herd.py.
+
+A saucer is not built from parts the way ships are, even though it has some inside. Nothing can be shot off it and its gun
+fires in all directions. It cracks more and more, and then breaks all at once."""
 import math
 import random
 
@@ -20,6 +23,8 @@ THROW = 40.0
 GUN_REACH = 230.0
 LIFT_FROM, CRUISE = 26.0, 60.0       # height above the ground while abducting, and on the way there
 ROOM, LIFT_WAIT = 3, 3.0             # how many fit in one saucer, and seconds between them
+HULL = 2.7                           # damage that breaks one, in ordinary parts: about 19 bullets
+TORN, WORST, SPARE = 0.9, 2.0, 0.25  # what an impact costs for each part that it would tear off a ship, the most at once, and seconds before the next
 AWAY = 450.0                         # a full saucer has got away at this height
 
 
@@ -31,6 +36,39 @@ class Pilot:
         self.angle, self.way = random.uniform(0, 2 * math.pi), random.choice((-1, 1))
         self.turn_in, self.wait = random.uniform(1, 3), FIRST_GRAB
         self.beam, self.time = None, 0.0
+
+
+class Shell:
+    """The health of one saucer. It owns the craft: all damage comes here, see World.hurt and World.break_up."""
+    whole = True                     # a hit counts the same wherever it lands, and only once however many parts it touches
+
+    def __init__(self):
+        self.health, self.hit_at = HULL, -math.inf
+
+    @property
+    def hurt(self):
+        return 1 - max(0.0, self.health) / HULL
+
+    def wear(self, world, craft, amount, torn=False):
+        """With `torn`, the amount is how many parts an impact would have torn off. That can go on for several steps."""
+        if torn:
+            if world.time - self.hit_at < SPARE:
+                return
+            self.hit_at, amount = world.time, min(WORST, TORN * amount)
+        self.health -= amount
+        if self.health > 0:
+            return
+        craft.owner = None
+        for p in craft.world_parts():
+            world.blasts.append([p, random.uniform(0, 0.15)])
+            world.burst(p, craft.vel, 12)
+        world.break_up(craft, range(len(craft.parts)), ())
+
+
+def board(craft, pilot, owner):
+    """Make a saucer out of this craft."""
+    craft.command.saucer, craft.owner = pilot, owner
+    craft.solid[:] = True            # shots do not pass over any of it
 
 
 def steer(world, c, target, dt):
