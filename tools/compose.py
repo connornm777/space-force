@@ -439,52 +439,67 @@ def picked(track, name, bars, chords, order, force=62, each=0.5, length=1.4):
 # ------------------------------------------------------------ the tracks
 
 def home():
-    """Level 1. D major, easy-going: a guitar, a flute and a horn under a big sky."""
-    t = Track("10-level-home", 84, 48, echo=2.8, seed=1)
-    t.voice("guitar", 24, -25, -0.25, 0.22, 0.10)
-    t.voice("keys", 4, -28, 0.3, 0.25, 0.25, high=5000)
-    t.voice("bass", 32, -25, 0, 0.05, high=1800)
-    t.voice("flute", 73, -23.5, 0.1, 0.4, 0.2, swell=50, high=7000)
-    t.voice("horn", 60, -25, -0.15, 0.5, swell=20)
-    t.voice("strings", 48, -27, 0.1, 0.45, swell=10, high=6000)
-    t.voice("stars", 9, -34, 0.4, 0.6, 0.5)
-    t.voice("kit", 40, -27, 0, 0.12, drums=True, high=9000)
-    A = ["D3 A3 E4 F#4", "D3 B3 E4 G#4", "G2 D3 B3 F#4", "D3 A3 D4 F#4", "B2 F#3 A3 D4", "F#2 C#3 A3 E4", "G2 D3 B3 D4", "A2 E3 A3 D4"]
-    B = ["G2 D3 B3 F#4", "A2 E3 C#4 E4", "F#2 C#3 A3 E4", "B2 F#3 A3 D4", "E2 B2 G3 D4", "A2 E3 G3 C#4", "D3 A3 E4 F#4", "D3 A3 D4 F#4"]
-    low = {"A": "D2 D2 G1 D2 B1 F#1 G1 A1", "B": "G1 A1 F#1 B1 E1 A1 D2 D2"}
-    plan = "AAABBA"
-    for part, form in enumerate(plan):
-        first, chords = part * 8, A if form == "A" else B
-        bars = range(first, first + 8)
-        picked(t, "guitar", bars, chords, (0, 1, 2, 3, 2, 1, 3, 2), 62 if part != 4 else 50)
-        t.pad([(b * 4, 4, " ".join(c.split()[1:])) for b, c in zip(bars, chords)], -29.5, bright=3, wet=0.4, high=3500) if part == 0 else None
-        if part:
-            for b, key in zip(bars, low[form].split()):
-                t.note("bass", b * 4, key, 2.3, 78)
-                if part != 4:
-                    t.note("bass", b * 4 + 2.5, key, 0.9, 62)
-                    t.note("bass", b * 4 + 3.5, pitch(key) + 7, 0.45, 52)
-        if part in (1, 2, 3, 5):
-            t.beatbox("kit", bars, {KICK: "o.....o.........".replace(".", " "), SNARE: "    .       .  .", HAT: ". . o . . . o . "})
-            for b, c in zip(bars, chords):                      # electric piano between the beats
-                for key in c.split()[1:]:
-                    t.note("keys", b * 4 + 1.5, pitch(key) + 12 if pitch(key) < 57 else key, 1.2, 50)
-    t.pad([(b * 4, 4, " ".join((A if plan[b // 8] == "A" else B)[b % 8].split()[1:])) for b in range(8, 48)], -30.5, bright=2.5, wet=0.4, high=3000)
+    """Level 1. D major, floating: Home seen from above, at night, with its lights on. Warm slow chords, a soft piano, stars that echo,
+    and a tune that is in no hurry. The comet's music brings the same tune back."""
+    t = Track("10-level-home", 72, 48, echo=6.5, dark=4200, seed=1)
+    t.voice("piano", 0, -25.5, -0.15, 0.5, 0.2, high=2600)
+    t.voice("keys", 4, -29, 0.25, 0.45, 0.45, high=3500)
+    t.voice("choir", 52, -29, 0, 0.7, high=2800)
+    t.voice("strings", 49, -27, 0.1, 0.6, swell=10, high=4000)
+    t.voice("horn", 60, -28, -0.25, 0.7, swell=12, high=2200)
+    t.voice("stars", 10, -29.5, 0.45, 0.8, 0.6, high=12000)
+    t.voice("glass", 98, -32, -0.4, 0.8, 0.5, high=7000)
+    t.voice("bass", 39, -22.5, 0, 0.1, high=600)
+    t.voice("heart", 116, -33, 0, 0.3, low=35, high=300)
+    A = [("D2", "D3 A3 E4 F#4 C#5"), ("D2", "D3 B3 E4 G#4 B4"), ("G1", "D3 B3 D4 F#4 A4"), ("F#1", "D3 A3 D4 F#4 A4"),
+         ("B1", "D3 A3 D4 F#4 A4"), ("F#1", "C#3 A3 C#4 E4 A4"), ("G1", "D3 B3 D4 G4 A4"), ("A1", "E3 A3 B3 D4 E4")]
+    B = [("G1", "D3 B3 D4 F#4 A4"), ("A1", "E3 A3 C#4 E4 B4"), ("F#1", "C#3 A3 C#4 E4 A4"), ("B1", "D3 A3 D4 F#4 A4"),
+         ("E2", "D3 B3 D4 G4 B4"), ("A1", "E3 A3 D4 E4 B4"), ("D2", "D3 A3 E4 F#4 C#5"), ("D2", "D3 A3 D4 F#4 A4")]
+    #       0 lights below, 1 tune, 2 tune with voices, 3 further out, 4 weightless, 5 tune, on the way back
+    plan = [A, A, A, B, A, A]
+    warm, glow = [], []
+    for part, row in enumerate(plan):
+        for i, (low, keys) in enumerate(row):
+            bar, root, notes = part * 8 + i, pitch(low), keys.split()
+            at = bar * 4
+            warm.append((at, 4, " ".join(notes[:4])))
+            if part in (2, 3, 4):
+                glow.append((at, 4, " ".join(f"{k[:-1]}{int(k[-1]) + 1}" for k in notes[2:4])))
+            t.note("bass", at, root + 12 if root < 33 else root, 3.9, 66)
+            if part not in (0, 4):
+                t.note("heart", at, 40, 1, 70)
+                t.note("heart", at + 0.55, 38, 1, 46)
+                for k, n in enumerate((1, 2, 4, 3, 2, 3) if part != 3 else (1, 3, 2, 4, 3, 2)):        # waves of six over four beats
+                    t.note("piano", at + k * 2 / 3, notes[n], 2.5, 58 - 3 * k if k else 64)
+                for k in range(8):                                                              # a slow pulse, like a light on a wing
+                    t.synth("pulse", at + k / 2, notes[1 + (k % 2) * 2], 0.4, 1 if k % 4 == 0 else 0.55, hollow=True, top=900, rest=300, fall=0.12, ring=1.2)
+            else:
+                for k, n in ((0, 1), (1.5, 3), (2.5, 4)):
+                    t.note("keys", at + k, pitch(notes[n]) + (12 if part == 4 else 0), 3, 54 - 5 * k)
+            if part in (2, 4, 5):
+                for key in notes[2:]:
+                    t.note("choir", at, pitch(key) + (12 if part == 4 else 0), 3.9, 52)
+            if i % 2 == 1:
+                for k, n in enumerate((4, 2, 3) if i % 4 == 1 else (2, 4)):
+                    t.note("stars", at + 1 + k * 0.75, pitch(notes[n]) + 24, 2, 56 - 8 * k)
+            if i % 4 == 2:
+                t.note("glass", at + 2, pitch(notes[3]) + 12, 3, 50)
+    t.pad(warm, -22.5, bright=3.5, attack=2.0, drift=0.005, wet=0.5, high=1500)
+    t.pad(glow, -31, bright=2, attack=2.5, drift=0.006, wet=0.9, high=3500)
+    t.wind(-42, 250, 900, wet=0.4)
     tune = ("D4:1 A4:1 E5:2 | E5:1 D5:1 B4:2 | B4:1 D5:1 F#5:2 | E5:1 D5:1 A4:2 | D5:1 F#5:1 A5:2 | E5:1.5 C#5:.5 A4:2 | "
             "B4:1 D5:1 G5:1.5 F#5:.5 | E5:3 r:1")
-    t.line("flute", 8, tune, 78)
-    t.line("flute", 16, "r:4 | r:2 G#4:1 B4:1 | F#5:3 r:1 | r:4 | r:2 F#5:1 D5:1 | C#5:3 r:1 | r:4 | D5:1 C#5:1 A4:1 r:1", 66)
-    t.line("horn", 16, "D3:1 A3:1 E4:2 | E4:1 D4:1 B3:2 | B3:1 D4:1 F#4:2 | E4:1 D4:1 A3:2 | D4:1 F#4:1 A4:2 | E4:1.5 C#4:.5 A3:2 | "
-                       "B3:1 D4:1 G4:1.5 F#4:.5 | E4:3 r:1", 70)
-    t.line("strings", 24, "B4:3 D5:1 | C#5:2 E5:2 | A5:3 F#5:1 | D5:4 | G5:2 F#5:1 E5:1 | C#5:2 E5:2 | F#5:4 | A5:3 r:1", 72)
-    t.line("strings", 24, "D4:4 | A4:4 | C#5:4 | A4:4 | B4:4 | G4:4 | A4:4 | D5:3 r:1", 58)
-    t.line("horn", 32, "D4:2 A4:2 | E5:4 | r:4 | D5:2 A4:2 | B4:4 | r:4 | F#4:2 E4:2 | D4:4", 60)
-    t.line("flute", 40, tune.replace("E5:3 r:1", "E5:2 A4:1 r:1"), 72)
-    t.line("strings", 40, "F#4:4 | G#4:4 | F#4:4 | F#4:4 | F#4:4 | E4:4 | D4:4 | E4:3 r:1", 50)
-    for bar, keys in ((1, "B5 E6"), (3, "F#5 D6"), (5, "E6 A5"), (7, "A5 D6"), (15, "E6 A6"), (23, "E6 A6"), (33, "F#6 D6 A5"), (35, "E6 D6 A5"),
-                      (37, "D6 B5 G5"), (39, "A5 E6 A6"), (47, "A5 E6")):
-        for i, key in enumerate(keys.split()):
-            t.note("stars", bar * 4 + 1 + i * 0.75, key, 2, 55)
+    soft = dict(glide=0.06, depth=0.14, tone=(1, 0.28, 0.07, 0.03), strings=0.25, wet=0.6, delay=0.3, high=3500)
+    t.ondes(0, "r:4 | r:4 | r:2 D5:1 F#5:1 | E5:4 | r:4 | r:4 | r:2 D5:1 B4:1 | A4:3 r:1", -29, pan=0.2, **soft)
+    for bar, level in ((8, -23), (16, -23.5), (40, -23)):
+        t.ondes(bar, tune, level, **soft)
+    t.ondes(16, tune, -32, up=12, pan=0.4, **{**soft, "wet": 1.2})                              # its reflection
+    t.ondes(32, "A5:4 | G#5:4 | F#5:4 | A5:2 D6:2 | C#6:4 | A5:4 | B5:2 A5:2 | E5:3 r:1", -28, pan=-0.2, **{**soft, "wet": 1.0})
+    t.line("horn", 16, "F#3:4 | G#3:4 | A3:4 | F#3:4 | A3:4 | A3:4 | B3:4 | A3:3 r:1", 60)
+    t.line("strings", 24, "B4:3 D5:1 | C#5:2 E5:2 | A5:3 F#5:1 | D5:4 | G5:2 F#5:1 E5:1 | E5:2 B4:2 | F#5:4 | A4:3 r:1", 70)
+    t.line("strings", 24, "D4:4 | A4:4 | C#5:4 | A4:4 | B4:4 | A4:4 | A4:4 | F#4:3 r:1", 54)
+    t.line("horn", 40, "D4:4 | B3:4 | D4:4 | A3:4 | F#4:4 | C#4:4 | D4:4 | B3:3 r:1", 56)
+    t.settle("pulse", -33, 0.1, wet=0.35, delay=0.35, high=2500)
     return t
 
 
