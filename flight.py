@@ -20,7 +20,6 @@ import cattle
 import droplet
 import ending
 import harpoon
-import hostiles
 import intro
 import lightning
 import tractor
@@ -2004,10 +2003,8 @@ class Flight:
 
     def draw_craft(self, surf, craft):
         if craft.angel and archangel.RADIUS * self.shown_zoom * craft.scale > 12:
-            others = [c.pos for c in hostiles.enemies(self.world)] + [a.pos for a in self.world.asteroids if a.size > 3]      # what its eyes follow
-            seen = min(others, key=lambda p: math.hypot(*(p - craft.pos)), default=None)
             archangel.draw(surf, *self.px(craft.pos), archangel.RADIUS * self.shown_zoom * craft.scale, craft.angle + self.turn, self.world.time,
-                           pygame.mouse.get_pos() if seen is None else self.px(seen), craft.command.firing)
+                           pygame.mouse.get_pos(), craft.command.firing)      # its eyes follow the mouse
             return
         if self.shown_zoom * craft.scale < ICON_ZOOM:
             x, y = self.px(craft.pos)

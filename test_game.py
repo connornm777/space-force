@@ -3552,6 +3552,17 @@ def test_lightning_smites_ships_rocks_and_big_beasts(monkeypatch):
     assert arm.health == before - kraken.HIT_MOST
 
 
+def test_the_archangels_eyes_follow_the_mouse_and_not_what_is_near(monkeypatch):
+    f, screen = flying("archangel", monkeypatch, (900, 300))
+    f.world.asteroids = [Asteroid(f.world.player.pos + (90.0, 0), (0, 0), 6.0)]
+    looks = []
+    monkeypatch.setattr(archangel, "draw", lambda *a: looks.append(a[6]))
+    for spot in ((900, 300), (100, 500)):
+        monkeypatch.setattr(pygame.mouse, "get_pos", lambda spot=spot: spot)
+        f.draw(screen)
+    assert looks == [(900, 300), (100, 500)]
+
+
 def test_lightning_stops_at_the_ground():
     w = levels.make_world(Design("Archangel").flight_parts(), "orbit")
     w.asteroids = []
