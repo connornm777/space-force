@@ -462,11 +462,20 @@ def awaken(world):
 
 def thrown(world):
     k = world.kraken
-    if k.phase != "throw" or not k.left:
-        return "It is falling apart"
+    if not k.left:
+        return "That was the last one"
     if world.player and k.gap(world.player) > k.THROW_AT:
         return "It waits for you. Go back towards it"
     return f"Dodge the black holes it throws: {k.left} to come"
+
+
+def beam_state(world):
+    k = world.kraken
+    if k.phase == "fade":
+        return "It is falling apart"
+    if world.player and k.gap(world.player) > 650:
+        return "It only peeks out for somebody close. Go back towards it"
+    return "Shoot its eye NOW" if k.looking > 0 else "Keep out of its beams, and shoot its eye when it peeks out"
 
 
 def queen_state(world):
@@ -585,10 +594,11 @@ CHAPTERS = [
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
                 lambda w: w.sleep(), ships=["scout", "two-stage"], flows=True),
         Mission("kraken", "The hungry dark", "Somebody has moved into the black hole, and it has opened an eye. Shots go through its arms until "
-                "you hit that eye, and it only opens when you come close. Then cut off all six.", "kraken",
+                "you hit that eye, and it only opens when you come close. Then cut off all six. That is only the beginning.", "kraken",
                 [Goal(arm_state, lambda w: w.kraken and w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
-                 Goal(thrown, lambda w: w.kraken.phase in ("man", "judged", "dead")),
+                 Goal(thrown, lambda w: w.kraken.phase not in ("swell", "throw")),
+                 Goal(beam_state, lambda w: w.kraken.phase in ("man", "judged", "dead"), lambda w: w.kraken.hole.pos),
                  Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
                 awaken, ships=["corsair", "longbow"]),
     ]),

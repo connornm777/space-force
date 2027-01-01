@@ -190,13 +190,15 @@ Small rocks that come in fast burn up. The dashed path takes the air into accoun
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
 air, but each big piece is a new danger. If one hits, a tidal wave of rock and wreckage runs around Home, the planet burns, and the mission is lost.
 
-**The hungry dark.** After the close pass a ship of black magic flies into the hole, and the hole opens an eye. Its six arms go up to 520
+**The hungry dark.** After the close pass a pirate on a ship of black magic sells his soul to a cursed treasure and flies into the hole, and the hole opens an eye. Its six arms go up to 520
 from the hole for rocks and ships, hold on and pull them in, and now and then one lunges further. They are only darkness, and shots go right
 through them. Come within 540 and the eye opens: hit it until it shuts, and every arm lets go and can be hurt for 16 seconds. Then they are
 darkness again, so go back for the eye. An arm that is hurt comes after you. You can also pull away with strong engines. In free flight they grow back.
 Once all six are off, the hole swells to 16 times its size within 13 seconds, so get away at once. Then it throws eleven small black
-holes at you, one after the other, and shrinks with each. They cannot be shot, only dodged. It waits if you go too far away. When it has
-nothing left it evaporates, and what it was becomes clear.
+holes at you, one after the other, and shrinks with each. They cannot be shot, only dodged. It waits if you go too far away. After
+that it is as small as at the start, keeps its eye shut in fear and shoots beams of radiation in all directions. A beam is a harmless thread for
+1.5 seconds, so get out of its way before it swells. Between the beams the eye peeks out for a moment if you are within 650. Shoot it then. It shrinks
+with every beam and every hit, but only hits can finish it. Then it evaporates, and what it was becomes clear.
 
 **Driving.** The starter car `buggy` has wheels. On the ground `A` and `D` drive it and `S` or `X` brakes. `W` fires its thruster
 to jump. While auto-balance is on it keeps its wheels down in the air, and rolls back onto them if it tips over.

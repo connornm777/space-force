@@ -124,6 +124,7 @@ def make_effects(rng):
         "help": 0.25 * fade(tone(0.5, 520, 900) + 0.4 * tone(0.5, 1040, 1800), 0.25, 0.04),
         "beamed-up": 0.3 * join(*[fade(tone(0.08, p), 0.06) for p in (520, 700, 940, 1260)]),
         "deny": 0.35 * join(fade(tone(0.1, 230), 0.08), fade(tone(0.18, 170), 0.1)),
+        "beam": 0.3 * np.tanh(2 * fade(tone(1.2, 900, 120) + 0.7 * tone(1.2, 61), 0.5, 0.02)) + 0.3 * fade(n(1.2, 400, 6000), 0.45, 0.02),
         "alarm": 0.4 * np.tanh(2 * join(fade(tone(0.55, 420, 840), 2.0, 0.03), fade(tone(0.55, 420, 840), 2.0, 0.03))),
         "zap": 0.35 * np.tanh(2 * fade(tone(1.3, 180, 1500) * (0.6 + 0.4 * tone(1.3, 38)), 0.8, 0.03)) + 0.15 * fade(n(1.3, 1500, 8000), 0.5, 0.02),
         "ayy": 0.3 * join(fade(np.tanh(2 * (tone(0.75, 150, 215) + 0.6 * tone(0.75, 600, 430) + 0.35 * tone(0.75, 1800, 2400))), 0.8, 0.06),
@@ -340,7 +341,7 @@ def flight_loops(world, ear):
     if world.kraken:
         near = min((math.hypot(*(ear - j.pos)) - j.radius for a in world.kraken.arms if a.alive for j in a.joints), default=math.inf)
         beast = world.kraken
-        if beast.phase in ("swell", "throw"):
+        if beast.phase in ("swell", "throw", "beams"):
             near = math.hypot(*(ear - beast.hole.pos)) - beast.hole.radius
         loops["dread"] = 1 / (1 + (max(0.0, near) / (130 if beast.phase == "arms" else 500)) ** 2)
     beasts = [b.head for b in world.bugs if b.out and not b.dead] + [q.body[2].pos for q in (world.queen,) if q and not q.dead]

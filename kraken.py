@@ -1,7 +1,8 @@
 """Something that lives in a black hole. Its arms reach out, take hold of ships and asteroids, and drag them in.
 
 Its arms are only darkness, and shots go right through them until its eye has been hit. It only opens the eye for ships that come close. Once all its arms are off, the hole swells and the pilot has to outrun it. Then it throws small black holes, each one
-a piece of itself, until nothing is left of the dark. Inside was an ordinary man with an eye patch.
+a piece of itself, until it is back to its first size. Then it is afraid: it keeps its eye shut, shoots beams of radiation in
+all directions, and only peeks out to see where the pilot is. Hurt in those moments, it shrinks until nothing is left of the dark. Inside was an ordinary man with an eye patch.
 How he got in there is in arrival.py."""
 import math
 import random
@@ -39,6 +40,13 @@ SWOLLEN, SWELL_PULL = 650.0, 1.6e6    # radius it grows to, and how strongly it 
 THROWS, THROW_WAIT = 11, (3.4, 1.7) # small black holes, and seconds between them: at first, and at the end
 SPAWN_RADIUS, SPAWN_REACH, SPAWN_PULL, SPAWN_SPEED, SPAWN_TIME = 10.0, 95.0, 42000.0, 150.0, 16.0
 THROW_AT = 1700.0                   # it waits until the ship is this close
+WILL, PEEK_MOST = 900.0, 150.0       # hurt its eye takes before the dark falls apart, and how much of that in one look
+LOOKS, LOOKS_AT = 2.4, 650.0        # seconds it peeks out, and how close a ship has to be for that
+TRICKLE, GUSH, DRY = 1.5, 0.9, 0.35  # seconds a beam is thin and harmless, at full strength, and fading
+BEAM, BEAM_LONG, BEAM_BURN = 9.0, 2600.0, 1.5    # half its width, its length, and damage to an ordinary part in a second
+SALVO, BETWEEN = (4, 8), 0.45       # beams between two looks, at first and at the end, and seconds between them
+SHED, KEPT = 0.008, 0.3             # share of itself that it loses with every beam, but never below the second
+SMALLEST = 0.35                     # how small the hole gets, compared with the start
 FADE = 3.0                          # seconds in which the last of the dark evaporates
 MAN, MAN_HEALTH, PADDLE = 1.4, 60.0, 9.0     # who was in there: his size, health, and speed when he swims away
 MAN_SCORE = 5000
@@ -89,6 +97,24 @@ class Pupil(Flesh):
         self.pos = owner.hole.pos.copy()
 
 
+class Beam:
+    """Radiation that shoots out of the hole, a harmless trickle at first."""
+
+    def __init__(self, angle):
+        self.way, self.age = direction(angle), 0.0
+
+    @property
+    def hot(self):
+        return TRICKLE <= self.age < TRICKLE + GUSH
+
+    @property
+    def strength(self):
+        """How much of its full width it has, from 0 to 1."""
+        if self.age < TRICKLE:
+            return 0.0
+        return min(1.0, (self.age - TRICKLE) / 0.08, max(0.0, (TRICKLE + GUSH + DRY - self.age) / DRY))
+
+
 class Arm:
     def __init__(self, owner, k):
         self.slot = 2 * math.pi * k / ARMS       # where on the horizon it grows
@@ -114,11 +140,14 @@ class Kraken:
         self.arms = [Arm(self, k) for k in range(ARMS)]
         self.severed = []           # [points, radii, velocity, age] of arms that were cut off
         self.cut, self.roar, self.lunge = 0, 0.0, LUNGE[0]
-        self.phase, self.time = "arms", 0.0      # then swell, throw, fade, man, judged and dead; and seconds in it
+        self.phase, self.time = "arms", 0.0      # then swell, throw, beams, fade, man, judged and dead; and seconds in it
         self.small, self.left, self.wait = [], THROWS, 0.0           # [body, velocity, age] of thrown holes, and how many are to come
         self.pupil, self.lid = Pupil(self), 0.0  # the eye, and how far it is open
         self.spare = HIT_MOST                    # hurt the arms can still take right now
         self.sore, self.weak = 0.0, 0.0          # hurt of the eye, and seconds the arms stay weak
+        self.beams, self.to_come = [], 0         # the beams there are now, and how many more before it looks again
+        self.will, self.looking, self.taken = WILL, 0.0, 0.0          # what is left of it, seconds it still looks, and hurt during this look
+        self.seen = None                         # where it saw the ship
         self.start = hole.radius                 # its radius when it began to swell
         self.eye, self.health = None, MAN_HEALTH
         for arm in self.arms:
@@ -139,7 +168,7 @@ class Kraken:
                 world.ending = ending.Ending(world, self)
             return
         if piece is self.pupil:
-            self.sting(world, amount)
+            (self.blind if self.phase == "beams" else self.sting)(world, amount)
             return
         arm = piece.arm
         if not arm.alive:
@@ -178,6 +207,17 @@ class Kraken:
         world.burst(self.hole.pos, np.zeros(2), 40)
         self.call(world, self.hole.pos)
         world.events.append("You hit its eye! Shoot the arms now")
+
+    def blind(self, world, amount):
+        """It is hurt while it peeks out. It can only take so much of that before it shuts the eye again."""
+        amount = min(amount, PEEK_MOST - self.taken)
+        self.will, self.taken = self.will - amount, self.taken + amount
+        self.pupil.glow = 1.0
+        if self.taken >= PEEK_MOST or self.will <= 0:
+            self.looking = 0.0
+            self.show_eye(world, False)
+            world.burst(self.hole.pos, np.zeros(2), 40)
+            self.call(world, self.hole.pos)
 
     def show_eye(self, world, there):
         if there != (self.pupil in world.asteroids):
@@ -229,6 +269,8 @@ class Kraken:
         """How much is left of what the pilot has to get through now, from 1 to 0."""
         if self.phase == "arms":
             return sum(max(0.0, a.health) for a in self.arms if a.alive) / HEALTH / ARMS
+        if self.phase in ("beams", "fade"):
+            return max(0.0, self.will / WILL)
         return max(0.0, self.health / MAN_HEALTH) if self.phase in ("man", "judged", "dead") else self.left / THROWS
 
     def call(self, world, pos):
@@ -299,7 +341,7 @@ class Kraken:
         self.time += dt
         self.move_small(world, dt)
         if self.phase != "arms":
-            {"swell": self.swell, "throw": self.throw, "fade": self.fade, "man": self.hunt, "judged": lambda *_: None, "dead": lambda *_: None}[self.phase](world, dt)
+            {"swell": self.swell, "throw": self.throw, "beams": self.radiate, "fade": self.fade, "man": self.hunt, "judged": lambda *_: None, "dead": lambda *_: None}[self.phase](world, dt)
             return
         self.look(world, dt)
         self.spare = min(HIT_MOST, self.spare + HEAL * dt)
@@ -345,9 +387,10 @@ class Kraken:
         if self.wait > 0 or world.player is None:
             return
         if not self.left:
-            self.enter("fade")
-            world.events.append("The dark is falling apart")
-            self.start = self.hole.radius
+            self.enter("beams")
+            self.to_come, self.wait = SALVO[0], 1.0
+            self.call(world, self.hole.pos)
+            world.events.append("It is small again, and afraid. Watch out for its beams")
             return
         if self.gap(world.player) > THROW_AT:
             return
@@ -362,11 +405,74 @@ class Kraken:
         for _ in range(4):                       # where the ship will be if it keeps going
             time = math.hypot(*(rel + vel * time)) / SPAWN_SPEED
         way = rel + vel * min(time, 6.0)
-        body = Dark("Small black hole", start, SPAWN_RADIUS, SPAWN_PULL / SPAWN_RADIUS ** 2, SPAWN_REACH, (0, 0, 0), deadly=True, hole=True)
+        body = Dark("", start, SPAWN_RADIUS, SPAWN_PULL / SPAWN_RADIUS ** 2, SPAWN_REACH, (0, 0, 0), deadly=True, hole=True)
         self.small.append([body, way / max(math.hypot(*way), 1e-6) * SPAWN_SPEED, 0.0])
         world.bodies.insert(0, body)             # close by, only its own pull counts
         world.noise("hole-go", start)
         self.roar = 0.8
+
+    def radiate(self, world, dt):
+        """Blind, it shoots in all directions. Then it opens its eye for a moment, and the next beam goes where it saw the ship."""
+        craft = world.player
+        self.wait -= dt
+        for beam in list(self.beams):
+            before = beam.hot
+            beam.age += dt
+            if beam.hot:
+                if not before:
+                    world.noise("beam", craft.pos if craft else self.hole.pos)
+                self.burn(world, beam, dt)
+            elif beam.age > TRICKLE + GUSH + DRY:
+                self.beams.remove(beam)
+        if self.looking > 0:
+            self.looking -= dt
+            if craft:
+                self.seen = craft.pos.copy()
+        elif self.to_come:
+            if self.wait <= 0:
+                angle = random.uniform(0, 2 * math.pi)
+                if self.seen is not None:
+                    angle, self.seen = math.atan2(*(self.seen - self.hole.pos)[::-1]), None
+                self.beams.append(Beam(angle))
+                self.to_come, self.wait = self.to_come - 1, BETWEEN
+                self.will = max(min(self.will, KEPT * WILL), self.will - SHED * WILL)
+        elif not self.beams and not self.lid:
+            left = max(0.0, self.will / WILL)
+            if craft and self.gap(craft) < LOOKS_AT:
+                self.looking, self.taken = LOOKS, 0.0
+                world.noise("gnaw", self.hole.pos)
+            self.to_come, self.wait = round(SALVO[1] + (SALVO[0] - SALVO[1]) * left), 0.5
+        self.lid = max(0.0, min(1.0, self.lid + (5 if self.looking > 0 else -6) * dt))
+        goal = self.start * (SMALLEST + (1 - SMALLEST) * max(0.0, self.will / WILL))
+        self.resize(max(goal, self.hole.radius - 12 * dt), SWELL_PULL * 0.3)
+        self.pupil.pos, self.pupil.vel, self.pupil.radius = self.hole.pos.copy(), np.zeros(2), self.hole.radius * 1.03
+        self.pupil.glow = max(0.0, self.pupil.glow - 3 * dt)
+        self.show_eye(world, self.lid > 0.5 and self.looking > 0)
+        if self.will <= 0:
+            self.show_eye(world, False)
+            self.beams, self.start = [], self.hole.radius
+            self.enter("fade")
+            world.events.append("The dark is falling apart")
+
+    def burn(self, world, beam, dt):
+        """Everything in the beam is damaged, and a force field takes the edge off."""
+        def inside(points, room):
+            rel = points - self.hole.pos
+            ahead, aside = rel @ beam.way, np.abs(rel @ perp(beam.way))
+            return (ahead > 0) & (ahead < BEAM_LONG) & (aside < BEAM + room)
+        craft = world.player
+        if craft and not craft.droplet:
+            share = 0.4 if craft.field_hits is not None else 1.0
+            for part in [craft.parts[i] for i in np.flatnonzero(inside(craft.world_parts(), 0.5))]:
+                craft = world.player                 # it is rebuilt when it loses a part
+                if craft and part in craft.parts:
+                    world.hurt(craft, craft.parts.index(part), share * BEAM_BURN * dt)
+            if world.player and random.random() < 8 * dt and inside(world.player.pos[None], 0.5)[0]:
+                world.burst(world.player.pos, world.player.vel, 4)
+        rocks = [a for a in world.asteroids if not a.whale]
+        if rocks:
+            for k in np.flatnonzero(inside(np.array([a.pos for a in rocks]), 2.0)):
+                world.wear_down(rocks[k], 40 * dt, beam.way * 10, False)
 
     def move_small(self, world, dt):
         for entry in list(self.small):
