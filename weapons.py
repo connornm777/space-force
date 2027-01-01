@@ -116,7 +116,7 @@ def fire(world, dt):
                     shine(world, craft, i, share * dt)
 
 
-def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
+def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED, life=BULLET_LIFE):
     """Where to point a gun at `start`, moving at `vel`, so its bullet meets the thing.
 
     Bullets keep the gun's own speed, and both they and the target fall under gravity.
@@ -127,7 +127,7 @@ def intercept(world, start, vel, thing, bullet_speed=BULLET_SPEED):
     straight = vel + aim / max(math.hypot(*aim), 1e-6) * bullet_speed
     shot = SimpleNamespace(pos=start.copy(), vel=straight)         # shows how far a bullet falls on the way
     before = math.hypot(*aim)                      # how far the bullet still trails the target
-    while t < BULLET_LIFE:
+    while t < life:
         world.coast(ghost, step)
         t += step
         world.coast(shot, step)

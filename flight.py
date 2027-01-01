@@ -29,6 +29,7 @@ import mining
 import missions
 import music
 import rail
+import sights
 import sound
 import warp
 import whale
@@ -40,7 +41,7 @@ from levels import TEST, make_world
 from parts import WEAPONS, draw_part
 from queen import PIECES
 from spiders import Egg, Thread, Weaver, Web
-from ui import ACCENT, BAD, INK, WARN, Buttons, load_color, text
+from ui import ACCENT, BAD, INK, WARN, Buttons, draw_claws, draw_cross, draw_ring, load_color, text
 from world import DT
 
 SMOOTH = pygame.BLEND_ALPHA_SDL2      # for see-through pictures: looks the same as without, but is four times as fast in a browser
@@ -57,6 +58,8 @@ ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a mar
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
         ("Left mouse", "fire the chosen weapons at the mouse"),
         ("Weapon keys", "choose which weapons the mouse fires"),
+        ("Red mark", "point there and the shot meets its target, if neither of you changes course"),
+        ("F", "fly to what the mouse is on and stay with it (default key)"),
         ("Missiles", "hold the click on a target to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
@@ -126,6 +129,7 @@ class Flight:
         self.world = make_world(self.parts_factory(), self.start)
         self.intro = intro.begin(self.world)       # the scene before a boss fight
         self.computer = Computer(self.controls)
+        self.sight = sights.Sight()
         self.held, self.trigger, self.smiting = set(), False, False
         self.zoom_before = None                    # the pilot's own zoom, while the ending is played
         self.shown_zoom = self.zoom = self.world.zoom
@@ -287,6 +291,7 @@ class Flight:
             self.next_wait = 0.0
             self.go_on()
         self.computer = Computer(self.controls)
+        self.sight = sights.Sight()
         self.held.clear()
         self.trigger = self.smiting = self.map = False
         self.pan, self.path_age = np.zeros(2), 99
@@ -380,12 +385,31 @@ class Flight:
         if self.world.player and self.world.player.walker:
             return
         if action in controls.MANEUVERS:
-            self.computer.choose(self.world, action)
+            self.computer.choose(self.world, action, self.under_mouse() if action == "follow" else None)
             self.speaker.play("click")
         elif action in SIDES and self.world.player and self.computer.mode != "hover":
             drives = action != "forward" and self.world.player.wheels.any() and self.world.player.landed
             if not drives and self.computer.able(self.world, self.world.player)[action] == 0:
                 self.world.events.append(f"No working automatic engine pushes {action}")
+
+    def under_mouse(self):
+        """What the mouse is on or near: a ship or rock, as radar.token, or a planet."""
+        self.set_pick_radius()
+        aim, reach = self.pointer(), self.world.pick_radius
+        track = self.world.radar.pick(aim, reach)
+        planet = min(self.world.bodies, key=lambda b: math.hypot(*(b.pos - aim)) - b.radius)
+        if track is None and math.hypot(*(planet.pos - aim)) < planet.radius + reach:
+            return planet
+        return track and track.token
+
+    @property
+    def weapon(self):
+        """The kind of weapon the mouse aims now, for its pointer and marks."""
+        craft = self.world.player
+        if craft is None or craft.droplet or craft.angel or self.map or self.world.warp:
+            return None
+        key = self.chosen_weapons()
+        return sights.kind_of({p.kind for p in craft.parts if p.weapon and key in p.keys})
 
     def weapon_groups(self):
         """The keys that select weapons, and the kinds of weapon each one selects."""
@@ -483,6 +507,7 @@ class Flight:
                 self.speaker.play_from(self.cam, self.world.noises)
                 self.leave()
                 return
+        self.sight.update(self.world, self.weapon, self.chosen_weapons(), self.pointer(), self.world.pick_radius, dt)
         self.watch_landings()
         self.flash = max(0.0, self.flash - dt)
         if self.next_wait > 0 and self.world.player and run.mission.flows:        # otherwise it starts from the hangar
@@ -691,6 +716,8 @@ class Flight:
         self.draw_warnings(surf)
         self.draw_hud(surf)
         self.draw_arming(surf)
+        self.draw_mark(surf)
+        self.draw_goal(surf)
         self.draw_targeting(surf)
         if self.flash > 0:
             veil = pygame.Surface(self.size)
@@ -1322,10 +1349,51 @@ class Flight:
                 pygame.draw.aaline(surf, (120, 170, 205), a, b)
         armed = max(p.armed for p in self.world.player.parts)
         x, y = pygame.mouse.get_pos()
-        color = BAD if armed >= 1 else (170, 220, 255)
+        color = INK if armed >= 1 else (130, 175, 210)
         pygame.draw.circle(surf, (50, 60, 80), (x, y), 20, 3)
         pygame.draw.arc(surf, color, (x - 20, y - 20, 40, 40), math.pi / 2, math.pi / 2 + 2 * math.pi * armed, 3)
         text(surf, "ARMED" if armed >= 1 else f"Speed {rail.TOP_SPEED * armed:.0f}", (x, y + 26), color, 18, "midtop")
+
+    def draw_mark(self, surf):
+        """Where to point so that the shot meets the target, with a line to that target."""
+        sight = self.sight
+        if sight.mark is None or sight.kind != self.weapon:
+            return
+        (x, y), (tx, ty) = self.px(sight.mark), self.px(sight.thing.pos)
+        if max(map(abs, (x, y, tx, ty))) > 20000:
+            return
+        far, ahead = math.hypot(tx - x, ty - y), sight.thing.radius * self.shown_zoom
+        if sight.kind == "plasma":
+            time = self.world.time
+            for k in range(1, int(far / 9)):              # a string of drifting beads instead of a line
+                share = (k + time * 2 % 1) * 9 / far
+                sway = 3 * math.sin(share * far / 11 - 5 * time)
+                spot = (x + (tx - x) * share - (ty - y) / far * sway, y + (ty - y) * share + (tx - x) / far * sway)
+                pygame.draw.circle(surf, (190, 50, 130), spot, 1.5)
+            draw_claws(surf, (255, 60, 120), x, y, 1.5 * time, 12 + 1.5 * math.sin(6 * time))
+            return
+        if far > ahead + 12:
+            a, b = 12 / far, 1 - ahead / far
+            pygame.draw.aaline(surf, (225, 80, 72), (x + (tx - x) * a, y + (ty - y) * a), (x + (tx - x) * b, y + (ty - y) * b))
+        (draw_ring if sight.kind == "rail" else draw_cross)(surf, BAD, x, y, 2)
+
+    def draw_goal(self, surf):
+        """Corners around what the flight computer is flying to."""
+        computer, craft = self.computer, self.world.player
+        if computer.mode != "follow" or craft is None:
+            return
+        goal = computer.goal
+        thing = goal if hasattr(goal, "surface_gravity") else getattr(self.world.radar.tracks.get(id(goal)), "thing", None)
+        if thing is None:
+            return
+        (x, y), k = self.px(thing.pos), max(12, 1.15 * thing.radius * self.shown_zoom)
+        if not (-k < x < self.size[0] + k and -k < y < self.size[1] + k):
+            return
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                pygame.draw.lines(surf, ACCENT, False, [(x + sx * k * 0.6, y + sy * k), (x + sx * k, y + sy * k), (x + sx * k, y + sy * k * 0.6)], 2)
+        gap = max(0.0, math.hypot(*(thing.pos - craft.pos)) - thing.radius - craft.radius)
+        text(surf, "Staying with it" if computer.there else f"Flying there, {gap:,.0f}", (x, y + k + 6), ACCENT, 18, "midtop")
 
     def draw_targeting(self, surf):
         """Brackets that close in on the target under the mouse and turn red once it is locked."""
@@ -2114,7 +2182,7 @@ class Flight:
     def draw_flight_keys(self, surf):
         """The maneuver keys along the bottom, lit while they are on, and the keys that push and turn."""
         keys, w, h = self.controls.keys, *self.size
-        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else name.capitalize()}")
+        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else 'Fly to' if name == 'follow' else name.capitalize()}")
                  for name in controls.MANEUVERS]
         x = w / 2 - 56 * len(chips)
         for name, label in chips:

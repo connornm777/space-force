@@ -16,6 +16,9 @@ LEAN = 0.45                          # most sideways push while hovering, as a s
 NUDGE = 3.0                          # or this acceleration where gravity is weak
 CLIMB, SLIDE = 8.0, 8.0              # speeds while hovering, with a key held
 WHEELS_DOWN = 30.0                   # below this height, auto-balance keeps the wheels of a car pointing down
+BESIDE, ORBIT, PASS = 12.0, 80.0, 60.0         # gaps kept to what it flies to, to a planet it flies to, and to planets on the way
+LOW = 40.0                           # things below this height are met from above
+FASTEST, BRAKING, FLIP = 150.0, 0.5, 2.5       # top speed on the way, share of the engines planned for braking, seconds to turn round
 REFRESH = 1.0                        # seconds between looks at what the ship can do
 
 
@@ -26,8 +29,10 @@ def wrap(angle):
 class Computer:
     def __init__(self, controls=None):
         self.controls = controls or Controls()     # holds the auto-balance switch
-        self.mode = None             # "stop", "along", "against" or "hover"
+        self.mode = None             # "along", "against", "hover" or "follow"
         self.heading = None          # the angle being held
+        self.goal = None             # what "follow" flies to: a planet, or radar.token of a ship or rock
+        self.there = False           # whether it has got there
         self.known, self.looked = None, -1e9
 
     def able(self, world, craft):
@@ -36,8 +41,8 @@ class Computer:
             self.known, self.craft, self.looked = craft.abilities(), craft, world.time
         return self.known
 
-    def choose(self, world, name):
-        """A maneuver key was pressed: switch it on, or off if it was on."""
+    def choose(self, world, name, goal=None):
+        """A maneuver key was pressed: switch it on, or off if it was on. `goal` is what the mouse is on, for "follow"."""
         craft = world.player
         if craft is None:
             return
@@ -47,10 +52,16 @@ class Computer:
             world.events.append("Auto-balance on" if self.controls.steady else "Auto-balance off, the ship can spin freely")
             return
         self.mode, self.heading = None if self.mode == name else name, None
-        if self.mode in ("stop", "hover"):
+        if self.mode == "follow":
+            self.goal, self.there = goal, False
+            if goal is None or getattr(goal, "deadly", False):
+                self.mode = None
+                world.events.append("Put the mouse on something to fly to" if goal is None else f"Not into {goal.name}")
+                return
+        if self.mode in ("hover", "follow"):
             force = max(self.able(world, craft)[side] for side in SIDES)
             pull = math.hypot(*world.gravity(craft.pos[None])[0]) * craft.mass
-            if name == "stop" and craft.rolling:
+            if name == "hover" and craft.rolling:
                 pass                          # the wheels brake
             elif force == 0:
                 self.mode = None
@@ -69,19 +80,19 @@ class Computer:
         self.able(world, craft)
         push = np.array([("right" in stick) - ("left" in stick), ("forward" in stick) - ("back" in stick)], float)
         turning = ("turn left" in stick) - ("turn right" in stick)
-        craft.drive, craft.brake = int(push[0]), "back" in stick or self.mode == "stop"
-        if craft.rolling and self.mode != "hover":           # it is a car now: the wheels do this, not the engines
+        craft.drive, craft.brake = int(push[0]), "back" in stick or self.mode == "hover" and not push[1] > 0
+        if craft.rolling and self.mode != "follow" and not (self.mode == "hover" and push[1] > 0):           # it is a car now: the wheels do this, not the engines
             stick = set(stick) - {"left", "right", "back"}
             push = np.array([0.0, max(0.0, push[1])])
-            if self.mode == "stop":
+            if self.mode == "hover":
                 if math.hypot(*craft.vel) > STOPPED and not craft.drive and not push[1] and not turning:
                     return (0.0, 0.0), None
                 self.mode = None
         moving = push.any()
-        if self.mode in ("along", "against") and turning or self.mode == "stop" and (turning or moving):
+        if self.mode in ("along", "against") and turning or self.mode == "follow" and (turning or moving):
             self.mode = None                  # the pilot takes over
-        if self.mode == "stop":
-            return self.stop(world, craft)
+        if self.mode == "follow":
+            return self.follow(world, craft)
         if self.mode == "hover":
             return self.hover(world, craft, push, turning)
         able = self.able(world, craft)
@@ -126,13 +137,61 @@ class Computer:
 
     # ------------------------------------------------------------ holding a speed
 
-    def stop(self, world, craft):
-        still = world.still(craft.pos)
-        if math.hypot(*(craft.vel - still)) < STOPPED:
+    def follow(self, world, craft):
+        """Fly to the goal, stop beside it and keep its speed from then on."""
+        planet = hasattr(self.goal, "surface_gravity")
+        thing = self.goal if planet else getattr(world.radar.tracks.get(id(self.goal)), "thing", None)
+        if thing is None:
             self.mode = None
-            world.events.append("Stopped")
+            world.events.append("Lost what you were flying to")
             return (0.0, 0.0), self.attitude(world, craft, 0)
-        return self.hold_speed(world, craft, still)
+        vel = np.zeros(2) if planet else thing.vel
+        rel = craft.pos - thing.pos
+        out = rel / max(math.hypot(*rel), 1e-6)
+        body = world.nearest_body(thing.pos)
+        up = thing.pos - body.pos
+        low = not planet and math.hypot(*up) - body.radius < LOW
+        if low:                               # on the ground or close to it: stay above it
+            out = up / max(math.hypot(*up), 1e-6)
+        place = thing.pos + out * (thing.radius + craft.radius + (ORBIT if planet else BESIDE + 0.3 * thing.radius))
+        place = self.around(world, craft, place)
+        way = place - craft.pos
+        gap = math.hypot(*way)
+        if gap < 6 and math.hypot(*(craft.vel - vel)) < 2 and not self.there:
+            self.there = True
+            world.events.append("There. Holding still over it" if planet else "There. Matching its speed")
+            if planet:
+                self.mode = "hover"
+        able = self.able(world, craft)
+        pull = world.gravity(craft.pos[None])[0]
+        loose = not planet and not low and not getattr(thing, "whale", None)
+        # Beside it both fall, so only the difference costs fuel. Further away the ship has to hold itself up
+        fall = world.gravity(thing.pos[None])[0] * max(0.0, min(1.0, 2 - gap / 150)) if loose else np.zeros(2)
+        power = max(0.2, BRAKING * (0.95 * max(able[s] for s in SIDES) / craft.mass - math.hypot(*(fall - pull))))
+        speed = min(FASTEST, power * (math.sqrt(FLIP ** 2 + 2 * gap / power) - FLIP), 0.6 * gap)     # leaves time to turn round and brake
+        wanted = vel + way / max(gap, 1e-6) * speed
+        ground = world.nearest_body(craft.pos)
+        rise = craft.pos - ground.pos
+        high = math.hypot(*rise) - ground.radius - craft.radius
+        rise = rise / max(math.hypot(*rise), 1e-6)
+        least = CLIMB if craft.landed else -math.sqrt(2 * power * max(0.0, high - 5))     # never into the ground
+        wanted = wanted + rise * max(0.0, least - float(wanted @ rise))
+        return self.hold_speed(world, craft, wanted, fall)
+
+    def around(self, world, craft, place):
+        """The place itself or, with a planet in the way, a point beside that planet."""
+        way = place - craft.pos
+        for body in world.bodies:
+            share = float((body.pos - craft.pos) @ way) / max(float(way @ way), 1e-9)
+            if not 0 < share < 1:
+                continue
+            off = craft.pos + share * way - body.pos
+            room = body.radius * (4 if body.hole else 1) + PASS
+            safe = 0.98 * min(room, math.hypot(*(craft.pos - body.pos)), math.hypot(*(place - body.pos)))
+            if math.hypot(*off) < safe:
+                side = off / math.hypot(*off) if math.hypot(*off) > 1e-3 else perp(way) / math.hypot(*way)
+                return body.pos + side * 1.3 * room
+        return place
 
     def hover(self, world, craft, push, turning):
         body = world.nearest_body(craft.pos)
@@ -149,15 +208,16 @@ class Computer:
         if push[1] < 0 and height < 20 and drift > 1.5:
             push = push * (1, 0)              # lose the sideways speed before touching down
         climb = CLIMB if push[1] > 0 else -min(CLIMB, 1.0 + 0.25 * height) if push[1] < 0 else 0.0
-        return self.hold_speed(world, craft, up * climb - perp(up) * push[0] * SLIDE)
+        return self.hold_speed(world, craft, world.still(craft.pos) + up * climb - perp(up) * push[0] * SLIDE)
 
-    def hold_speed(self, world, craft, wanted):
-        """Aim the strongest engines and burn until the ship moves at this speed, holding it up meanwhile."""
+    def hold_speed(self, world, craft, wanted, fall=0.0):
+        """Aim the strongest engines and burn until the ship moves at this speed, holding it up meanwhile,
+        or letting it fall with this acceleration."""
         able = self.able(world, craft)
         side = max(SIDES, key=lambda s: able[s])
         axis = np.array(SIDES[side], float)
         most = 0.95 * able[side] / craft.mass
-        lift = -world.gravity(craft.pos[None])[0]
+        lift = fall - world.gravity(craft.pos[None])[0]
         change = wanted - craft.vel
         share = 1.0                           # holding the ship up comes first, the rest goes to the change
         while share > 0.02 and math.hypot(*(lift + change * share)) > most:

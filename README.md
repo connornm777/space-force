@@ -73,9 +73,9 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | `W` `S` `A` `D` | Push forward, back, left, right |
 | `Q` `E` | Turn |
 | `Z` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
-| `X` Stop | Turns and burns until the ship stands still |
+| `X` Hover | Stops and holds still, also over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
 | `C` Along path | Points the nose along your path |
-| `F` Hover | Holds still over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `F` Fly to | Flies to the ship, rock or planet the mouse is on, then stays beside it at its speed. Goes around planets, but not around rocks. Pushing or turning ends it |
 | `A` `D` `S` with wheels on the ground | Drive left, drive right, brake |
 | `V` Against path | Points the nose backward along your path |
 
@@ -95,6 +95,9 @@ that; *Automatic* gives it a number again.
 **Weapons.** Guns, lasers, missiles, rail guns, harpoons, tractor beams and plasma cannons are all fired with the left mouse button. Their
 keys only choose which ones: parts that share a key form a group, pressing the key
 selects it, and the mouse then fires that group. The groups are listed at top left.
+
+**Aiming.** Each kind of weapon has its own mouse pointer. Near a target, guns and plasma cannons show a red mark joined to it
+by a line: a shot at the mark hits if neither of you changes course. Rail guns show theirs once they are fully armed.
 
 The mouse wheel zooms, out to about 1,000 from your ship.  
 The compass at the bottom right shows which way each push key moves the ship. The arrows on its rim point to the planets and black holes; put the mouse on it for their names and distances. The button under it turns the view with the ship, so that forward is always up; the compass then shows a big arrow towards the original up. The map never turns.  
@@ -157,7 +160,7 @@ short of the ship. Let go and the beam keeps holding it beside you, also after y
 else to throw it there. If the ship is in the way it swings around first, and a throw at an enemy ship leads it. Right click
 lets go gently, or holds a thing where it is when the beam is empty.
 It pushes the ship as hard as the catch, so a big rock moves you more. Each beam uses 12 charge a second to pull and 6 to
-hold, and several on one ship add up. It cannot grip planets or anything bolted to one.
+hold, and several on one ship add up. It cannot grip planets, anything bolted to one, or huge things like the whale, the comet and the mothership.
 
 **Battering ram.** Put it at the very front and fly into things. It takes hard knocks and passes on only a tenth of them, so the ship you hit
 breaks and yours holds. Asteroids crack or split. Hitting at 30 or so works well; much faster gets risky, because the wreckage can hit

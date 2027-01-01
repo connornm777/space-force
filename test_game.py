@@ -44,6 +44,7 @@ import radar
 import rail
 import ui
 import saucers
+import sights
 import sound
 import tractor
 import visitors
@@ -1295,12 +1296,12 @@ def test_auto_balance_can_be_switched_and_is_remembered():
 
 
 @pytest.mark.parametrize("name", SHIPS)
-def test_stop_brings_any_starter_ship_to_a_standstill(name):
+def test_hover_brings_any_starter_ship_to_a_standstill(name):
     w = in_space(name, vel=(14, 6), spin=0.6)
     n, c = len(w.player.parts), Computer()
-    c.choose(w, "stop")
+    c.choose(w, "hover")
     pilot(w, 40, computer=c)
-    assert np.hypot(*w.player.vel) < 1 and c.mode is None and len(w.player.parts) == n
+    assert np.hypot(*w.player.vel) < 1 and c.mode == "hover" and len(w.player.parts) == n
 
 
 def test_point_along_and_against_the_path():
@@ -1431,10 +1432,10 @@ def test_every_usual_key_is_under_the_left_hand():
 
 def test_usual_key_taken_by_another_action_is_left_out():
     c = Controls()
-    c.change("steady", "f")
+    c.change("steady", "x")
     text = (parts.SAVE_DIR / "controls.txt").read_text()
     (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("hover")))
-    assert Controls().keys["hover"] == "" and Controls().action("f") == "steady"
+    assert Controls().keys["hover"] == "" and Controls().action("x") == "steady"
 
 
 def test_auto_balance_fires_thrusters_against_a_spin():
@@ -1664,10 +1665,13 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     parts.SAVE_DIR.mkdir(exist_ok=True)
     (parts.SAVE_DIR / "controls.txt").write_text("steady = 1\nstop = 2\nalong = 3\nagainst = g\nhover = 5\nslower = z\nfaster = c\n")
     keys = Controls().keys
-    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["z", "x", "c", "f", "g"]
+    assert [keys[k] for k in ("steady", "hover", "along", "follow", "against")] == ["z", "x", "c", "f", "g"]
     (parts.SAVE_DIR / "controls.txt").write_text("stop = b\nhover = 1\nagainst = 2\nlayout = 2\n")
     keys = Controls().keys
-    assert [keys[k] for k in ("stop", "hover", "against")] == ["b", "f", "v"]
+    assert [keys[k] for k in ("hover", "follow", "against")] == ["x", "f", "v"]
+    (parts.SAVE_DIR / "controls.txt").write_text("stop = x\nhover = f\nalong = b\nlayout = 3\n")
+    keys = Controls().keys
+    assert [keys[k] for k in ("hover", "follow", "along")] == ["x", "f", "b"]
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
             for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
     (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
@@ -2803,10 +2807,10 @@ def test_car_rolls_back_onto_its_wheels():
     assert w.player.rolling and lean(w) < 0.1
 
 
-def test_stop_key_brakes_a_car():
+def test_hover_key_brakes_a_car():
     w, computer = buggy()
     pilot(w, 4, "right", computer)
-    computer.choose(w, "stop")
+    computer.choose(w, "hover")
     pilot(w, 4, "", computer)
     assert np.hypot(*w.player.vel) < 0.3 and computer.mode is None
 
@@ -4147,7 +4151,7 @@ def test_pointer_is_a_crosshair_only_while_flying(monkeypatch):
     game.frame([], DT)
     game.land()
     game.frame([], DT)
-    assert shown == [game.pointers[True], game.pointers[False]] and shown[0].type == "color"
+    assert shown == [game.pointers["gun"], game.pointers["menu"]] and shown[0].type == "color"
 
 
 # ------------------------------------------------------------ the compass and the turning view
@@ -4470,3 +4474,104 @@ def test_sound_options_pause_the_flight_and_set_the_music(monkeypatch):
     for _ in range(150):
         game.frame([], DT)
     assert game.screen is flight and flight.world.time > time and game.speaker.music.playing == "home"
+
+
+# ------------------------------------------------------------ smart targeting and flying to things
+
+@pytest.mark.parametrize("kind, key", [("gun", "4"), ("plasma", "4"), ("rail", "4")])
+def test_shot_at_the_red_mark_hits_what_it_belongs_to(kind, key):
+    store = {"gun": "ammo", "rail": "slugs", "plasma": "battery"}[kind]
+    w = armed(Part(kind, 1, 0, keys=[key]), Part(store, -1, 0))
+    w.player.vel = np.array([12.0, -5.0])
+    rock = Asteroid(w.player.pos + (110, 60), (-9, 16), 3.0)
+    w.asteroids = [rock]
+    w.step()
+    sight, gun = sights.Sight(), next(p for p in w.player.parts if p.kind == kind)
+    sight.update(w, kind, key, rock.pos, 10, DT)
+    if kind == "rail":
+        assert sight.mark is None                      # not armed yet
+        gun.armed = 1.0
+        sight.update(w, kind, key, rock.pos, 10, DT)
+    assert math.hypot(*(sight.mark - rock.pos)) > 2
+    sight.update(w, kind, key, sight.mark, 10, DT)     # the mouse goes to the mark, and the target stays
+    assert sight.thing is rock
+    aim, start = sight.mark, rock.vel.copy()
+    if kind == "rail":
+        w.hold(set(), 0, aim, None)
+        w.step()
+    else:
+        run(w, DT, turn=0, aim=aim - w.player.pos, fire=key)
+    w.hold(set(), 0, None, None)
+    for _ in range(int(4 / DT)):
+        w.step()
+        if rock not in w.asteroids or rock.damage or (rock.vel != start).any():
+            break
+    else:
+        assert False, "missed"
+
+
+def test_tractor_beam_leaves_giant_things_alone():
+    w = armed(Part("tractor", 1, 0, keys=["6"]), Part("battery", -1, 0))
+    whale_piece = Asteroid(w.player.pos + (0, 60), (0, 0), 30.0)
+    w.asteroids = [whale_piece]
+    w.step()
+    run(w, 0.5, turn=0, aim=(0, 60), fire="6")
+    assert w.tractor is None and tractor.HUGE in w.events
+    gold = mining.Gold(w.player.pos + (0, 40), (0, 0), mining.WHOLE)
+    w.asteroids = [gold]
+    run(w, 0.1, turn=0)
+    run(w, 0.5, turn=0, aim=(0, 40), fire="6")
+    assert w.tractor.thing is gold
+
+
+@pytest.mark.parametrize("name", ["sparrow", "scout", "corsair", "heavy-lifter"])
+def test_flies_to_a_moving_rock_and_stays_with_it(name):
+    w = in_space(name, vel=(-5, 3))
+    n, rock, c = len(w.player.parts), Asteroid(w.player.pos + (250, 400), (9, -4), 4.0), Computer()
+    w.asteroids = [rock]
+    w.step()
+    c.choose(w, "follow", rock)
+    pilot(w, 90, computer=c)
+    near = math.hypot(*(rock.pos - w.player.pos)) - rock.radius - w.player.radius
+    assert c.there and 3 < near < 25 and math.hypot(*(rock.vel - w.player.vel)) < 2 and len(w.player.parts) == n
+    pilot(w, 0.1, "left", c)
+    assert c.mode is None
+
+
+def test_flies_around_a_planet_to_a_rock_in_orbit_and_to_the_planet_itself():
+    w = World(Design.load("scout").flight_parts())
+    w.populate, w.hostile_wait = (lambda: None), math.inf
+    home = w.home
+    r, up = home.radius + 200, np.array([0.0, 1.0])
+    w.player.pos, w.player.vel = home.pos + up * r, np.array([home.orbit_speed(r), 0.0])
+    way = np.array([math.sin(1.25), math.cos(1.25)])
+    rock = Asteroid(home.pos + way * r, np.array([way[1], -way[0]]) * home.orbit_speed(r), 3.0)
+    w.asteroids = [rock]
+    w.step()
+    n, c, low = len(w.player.parts), Computer(), math.inf
+    c.choose(w, "follow", rock)
+    for _ in range(120):
+        pilot(w, 1, computer=c)
+        low = min(low, altitude(w))
+    assert c.there and math.hypot(*(rock.pos - w.player.pos)) < 40 and low > 20 and len(w.player.parts) == n
+    c.choose(w, "follow")                              # off again
+    assert c.mode is None
+    c.choose(w, "follow", home)
+    pilot(w, 60, computer=c)
+    assert c.mode == "hover" and 50 < altitude(w) < 110 and math.hypot(*w.player.vel) < 2
+
+
+def test_fly_to_key_takes_what_the_mouse_is_on(monkeypatch):
+    f, surf = flying("scout", monkeypatch, (900, 430))
+    w = f.world
+    f.update(DT)
+    f.fly_key("follow")
+    assert f.computer.mode is None and "Put the mouse on something to fly to" in w.events
+    rock = Asteroid(f.pointer(), w.player.vel, 2.0)
+    w.asteroids = [rock]
+    f.update(DT)
+    f.fly_key("follow")
+    assert f.computer.goal is rock and f.weapon == "gun"
+    f.update(DT)
+    f.draw(surf)
+    assert f.sight.thing is rock
