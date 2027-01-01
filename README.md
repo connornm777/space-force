@@ -302,7 +302,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `harpoon.py`, `tractor.py` | The harpoon and its chain, and the tractor beam |
 | `rail.py` | The rail gun and what its slugs do |
 | `music.py`, `music/`, `soundmenu.py` | The music, its files, and the sound options |
-| `tools/compose.py` | Makes the music of the levels, the comet and the queen. Only needed to change it |
+| `tools/compose.py` | Makes most of the music. Only needed to change it |
 | `sound.py` | All sound effects and the background ambience, made in code |
 | `hostiles.py` | Hostile ships and how they fly |
 | `missions.py` | The missions and their goals |
