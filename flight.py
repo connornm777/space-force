@@ -657,10 +657,12 @@ class Flight:
         scene = self.scene if not self.help else None
         if self.scene and self.scene is world.arrival:
             self.draw_black_ship(surf, world.arrival)
+            self.draw_greed(surf, world.arrival)
         elif self.scene and self.scene is world.ending:
-            burning = ending.smooth(1 - abs(self.scene.time - ending.SMITE) / 1.5)
+            burning = ending.smooth(1 - min(abs(self.scene.time - t) for t in (ending.CURSE, ending.SMITE)) / 1.2)
+            self.draw_curse(surf, self.scene)
             archangel.draw(surf, *self.px(self.scene.pos), archangel.RADIUS * self.shown_zoom, self.turn, world.time,
-                           self.px(self.scene.man.pos if not self.scene.struck or not world.player else world.player.pos), burning)
+                           self.px(self.scene.target if self.scene.target is not None else world.player.pos if world.player else self.scene.place), burning)
         for bolt in world.bolts:
             self.draw_bolt(surf, bolt)
         for hook in world.hooks:
@@ -805,7 +807,7 @@ class Flight:
         last = scene is self.world.ending
         if scene is self.intro:
             intro.draw(surf, scene, self)
-        flash = 0.0 if scene is self.intro or scene is self.world.sting else 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
+        flash = 0.0 if scene is self.intro or scene is self.world.sting else 1 - (scene.time - ((ending.SMITE if scene.struck > 1 else ending.CURSE) if last else arrival.WAKES)) / 0.7
         if 0 < flash <= 1:
             surf.fill((int(190 * flash),) * 3 if last else (int(120 * flash), 0, int(170 * flash)), special_flags=pygame.BLEND_ADD)
         if scene.words:
@@ -818,7 +820,7 @@ class Flight:
 
     def draw_black_ship(self, surf, scene):
         """A galleon of black magic: torn sails, violet fire at the stern, and the pirate on deck."""
-        if scene.inside:
+        if scene.gone:
             return
         time, z = scene.time, self.shown_zoom * scene.size
         x, y = self.px(scene.pos)
@@ -853,39 +855,126 @@ class Flight:
         for k in range(6):                                             # runes along the side
             glow = 0.55 + 0.45 * math.sin(6 * time - k)
             pygame.draw.circle(surf, tuple(int(v * glow) for v in (120, 255, 170)), at(-0.6 + 0.22 * k, -0.06), max(1, 0.04 * z))
-        man = lambda u, v: at(-0.75 + 0.2 * u, 0.55 + 0.2 * v)
-        cattle.draw_person(surf, man, 0.4, 1, 1, True, patch=True)
-        self.draw_chest(surf, scene, lambda u, v: at(-0.5 + 0.2 * u, 0.13 + 0.2 * v))
-        spot = self.size[0] - 150, 260                                 # a close-up of him and his treasure in a corner
-        size, sold = 122, scene.time > arrival.SOLD
+        fallen, jumped = time >= arrival.DROPS, time >= arrival.JUMPS
+        glee = 0.12 * abs(math.sin(7 * time)) * (arrival.OPENS < time < arrival.DROPS - 0.4)       # he dances around his gold
+        if not jumped:
+            cattle.draw_person(surf, lambda u, v: at(-0.75 + 0.15 * (1 if fallen else 0) + 0.2 * u, 0.55 + glee + 0.2 * v), 3 * time if glee or fallen else 0.4, 1, 1, True, patch=True)
+        if not fallen:
+            self.draw_chest(surf, scene, lambda u, v: at(-0.4 + 0.2 * u, 0.13 + 0.2 * v))
+        if jumped:
+            return
+        spot, size = (self.size[0] - 150, 260), 122                    # a close-up of him and his treasure in a corner
         pygame.draw.circle(surf, (26, 12, 40), spot, size)
-        if sold:                                                       # the dark he was paid with
-            for k in range(7):
-                a = 1.3 * time + 0.9 * k
-                pygame.draw.circle(surf, (70, 20, 110), (spot[0] - 40 + 36 * math.cos(a), spot[1] - 4 + 58 * math.sin(a)), 13 + 4 * math.sin(3 * time + k))
-        here = lambda u, v: (spot[0] - 40 + 62 * u, spot[1] + 42 - 62 * v)
+        shake = 3 * math.sin(40 * time) if fallen else 0
+        here = lambda u, v: (spot[0] - (12 if fallen else 40) + shake + 62 * u, spot[1] + 42 - 62 * (v + 2 * glee))
         cattle.draw_person(surf, here, 3 * time, 1, 1, True, patch=True)
-        if sold:
-            pygame.draw.circle(surf, (120, 255, 170), here(0.15, 0.92), 4 + 1.5 * math.sin(9 * time))
-        self.draw_chest(surf, scene, lambda u, v: (spot[0] + 48 + 50 * u, spot[1] + 50 - 50 * v))
-        if 0 < scene.soul < 1:                                         # a pale copy of him, drawn out of his chest and into the other one
-            k = scene.soul
-            ghost = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
-            gx, gy = size - 40 + 88 * k, size + 42 - 46 * math.sin(math.pi * k) + 4 * k
-            small = 60 * (1 - 0.75 * k)
-            for n in range(9):
-                u = n / 8
-                pygame.draw.circle(ghost, (150, 255, 205, 130), (gx - 26 * u * math.sin(math.pi * k) + 4 * math.sin(8 * time + 5 * u), gy - small * (1.3 - 1.3 * u)), max(1, small * (0.27 - 0.2 * u)))
-            for side in (-1, 1):
-                pygame.draw.circle(ghost, (10, 40, 30, 220), (gx + side * small * 0.1, gy - small * 1.35), max(1, small * 0.06))
-            surf.blit(ghost, (spot[0] - size, spot[1] - size))
+        slide = max(0.0, time - arrival.DROPS + 0.4)
+        if slide < 0.75:
+            tilt, off = 0.8 * slide, 260 * slide ** 2
+            ct, st = math.cos(tilt), math.sin(tilt)
+            part = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
+            self.draw_chest(part, scene, lambda u, v: (size + 48 + off + 50 * (u * ct + v * st), size + 50 + off * 0.5 - 50 * (v * ct - u * st)))
+            mask = pygame.Surface(part.get_size(), pygame.SRCALPHA)
+            pygame.draw.circle(mask, (255, 255, 255, 255), (size, size), size)
+            part.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            surf.blit(part, (spot[0] - size, spot[1] - size))
         pygame.draw.circle(surf, rim, spot, size, 3)
+
+    def draw_greed(self, surf, scene):
+        """The treasure and the pirate on their way down, and the hole that gets a taste for it: coins that circle in, golden cracks and a heartbeat."""
+        time, z, hole = scene.time, self.shown_zoom, scene.hole
+        x, y = self.px(hole.pos)
+        r = hole.radius * z
+        def falling(pos, big):
+            """Points around something that falls. It tumbles, and close to the hole it is pulled long and thin."""
+            rel = hole.pos - pos
+            far = max(math.hypot(*rel), 1e-6)
+            px, py = self.px(pos)
+            down = self.turned(rel) / far
+            near = max(0.0, 1 - far / 190)
+            small, long, a = big * (1 - 0.6 * near), 1 + 2.6 * near ** 1.5, 2.3 * time
+            c, s = math.cos(a), math.sin(a)
+            def at(u, v):
+                p = np.array([u * c - v * s, u * s + v * c])
+                p = (p + down * (p @ down) * (long - 1)) * small * z
+                return px + p[0], py - p[1]
+            return at
+        gold = lambda k, glow: tuple(int(c * glow) for c in ((255, 205, 80) if k % 4 else (190, 90, 255)))
+        for k in range(24):                                            # coins that fall out of the chest and come after it
+            pos = scene.fall(arrival.DROPS, arrival.SUNK, (-30.0 + 9 * math.sin(5 * k), 12.0 + 7 * math.sin(3 * k)), 0.12 + 0.05 * k)
+            if pos is not None:
+                pygame.draw.circle(surf, gold(k, 1), self.px(pos), max(1, 1.3 * z))
+        for k in range(26):                                            # and others, drawn in from all around
+            t = (time - arrival.ENTERS - 0.16 * k) / 2.4
+            if 0 < t < 1:
+                for n in range(5):
+                    a, far = 2.4 * k - 3.2 * t * t + 0.05 * n * (0.4 + t), (hole.radius + 240 * (1 - t ** 1.8)) * (1 + 0.012 * n)
+                    pygame.draw.circle(surf, gold(k, (1 - n / 5) * min(1.0, 5 * t)), self.px(hole.pos + far * np.array([math.cos(a), math.sin(a)])), max(1, (1.5 - 0.2 * n) * z))
+        if scene.chest is not None:
+            self.draw_chest(surf, scene, falling(scene.chest, 17.0))
+        if scene.man is not None:
+            at = falling(scene.man, 17.0)
+            cattle.draw_person(surf, at, 9 * time, 1, 1, True, patch=True)
+        greed, beat = scene.greed, scene.beat
+        if not greed or time > arrival.LOOKS + 1:
+            return
+        fading = 1 - ending.smooth((time - arrival.WAKES - 0.6) / 1.5)
+        reach = hole.radius * (1.25 + 1.6 * greed + 1.2 * beat) * z
+        light = pygame.Surface((int(2 * reach) + 4,) * 2, pygame.SRCALPHA)
+        mid = int(reach) + 2
+        for k in range(10, 0, -1):                                     # a glow behind its edge
+            pygame.draw.circle(light, (int(190 + 60 * beat), 130, 40, int(fading * (5 + 16 * greed * (0.4 + beat)) * (11 - k) / 6)), (mid, mid), r + (reach - r) * k / 10)
+        pygame.draw.circle(light, (0, 0, 0, 0), (mid, mid), r)
+        surf.blit(light, (x - mid, y - mid), special_flags=SMOOTH)
+        crack = ending.smooth((time - arrival.BEATS[0]) / (arrival.WAKES - arrival.BEATS[0]))
+        if crack and fading:                                           # the dark splits open
+            for k in range(11):
+                a, points = 2 * math.pi * k / 11 + 0.3 * math.sin(5.0 * k), []
+                for n in range(8):
+                    f = hole.radius * (1.0 - crack * (0.9 - 0.25 * math.sin(3.0 * k) ** 2) * n / 7)
+                    b = a + (0.14 * math.sin(2.2 * n + 2.3 * k) + 0.1 * math.sin(4.3 * n + k)) * (n > 0)
+                    points.append((x + f * z * math.cos(b), y - f * z * math.sin(b)))
+                for wide, color in ((0.1, (110, 50, 20)), (0.05, (235, 150, 45)), (0.02, (255, 240, 180))):
+                    bright = fading * (0.55 + 0.45 * max(beat, abs(math.sin(4 * time + k))))
+                    pygame.draw.lines(surf, tuple(int(c * bright) for c in color), False, points, max(1, int(wide * r)))
+        for b in (arrival.SUNK, arrival.ENTERS, *arrival.BEATS, arrival.WAKES):         # every beat sends out a ring
+            t = (time - b) / (1.6 if b == arrival.WAKES else 0.9)
+            if 0 < t < 1:
+                color = (255, 190, 80) if b != arrival.SUNK else (190, 90, 255)
+                pygame.draw.circle(surf, tuple(int(c * (1 - t) ** 1.5) for c in color), (x, y), r + (520 if b == arrival.WAKES else 110) * z * t, max(1, int(3 * (1 - t) * z)))
+
+    def draw_curse(self, surf, scene):
+        """The treasure that the archangel pulls out of the hole, and what flies out of it when it breaks."""
+        z, since = self.shown_zoom, scene.time - ending.CURSE
+        x, y = self.px(scene.chest)
+        if scene.chest_out:
+            hx, hy = self.px(scene.place)
+            for k in range(9):                                         # the dark does not want to let go
+                t = k / 8
+                pygame.draw.circle(surf, (70, 25, 110), (hx + (x - hx) * t, hy + (y - hy) * t + 3 * z * math.sin(6 * scene.time + 5 * t) * t * (1 - t) * 4), max(1, z * (2.2 - 1.6 * t)))
+            size = int(19 * z)
+            light = pygame.Surface((2 * size, 2 * size), pygame.SRCALPHA)
+            for k in range(8, 0, -1):                                  # it is held in light from above
+                pygame.draw.circle(light, (255, 225, 140, 14 * (9 - k)), (size, size), size * k / 8)
+            surf.blit(light, (x - size, y - 4 * z - size), special_flags=SMOOTH)
+            swing = 0.12 * math.sin(3 * scene.time)
+            c, s = math.cos(swing), math.sin(swing)
+            self.draw_chest(surf, scene, lambda u, v: (x + 15 * z * (u * c - v * s), y - 15 * z * (u * s + v * c)))
+        elif 0 <= since < 1.8:
+            k = since / 1.8
+            pygame.draw.circle(surf, tuple(int(c * (1 - 0.6 * k)) for c in (210, 120, 255)), (x, y), 90 * z * (1 - (1 - k) ** 3), max(1, int(3 * (1 - k) * z)))
+            for n in range(40):                                        # coins, and the curse that leaves them
+                a, fast = 2.4 * n, 18 + 11 * (n * 7 % 5)
+                out = fast * (1 - math.exp(-1.6 * since))
+                color = (255, 205, 80) if n % 3 else (190, 90, 255)
+                spot = x + out * math.cos(a) * z, y - (out * math.sin(a) + (12 * since if n % 3 == 0 else 0)) * z
+                pygame.draw.circle(surf, color, spot, max(1, (0.9 if n % 3 else 1.8) * (1 - k) * z))
 
     def draw_chest(self, surf, scene, at):
         """A chest of cursed gold. It is a box from (-0.6, 0) to (0.6, 0.55), with a lid that swings open."""
         wood, iron, time = (74, 42, 26), (150, 120, 60), scene.time
         if scene.lid:
-            light = (120, 255, 150) if scene.time < arrival.SOLD else (200, 90, 255)
+            light = (190, 90, 255)
             for k in range(5):
                 u = -0.5 + 0.25 * k
                 tall = scene.lid * (0.9 + 0.35 * math.sin(5 * time + 1.7 * k))
@@ -903,21 +992,6 @@ class Flight:
         pygame.draw.polygon(surf, iron, top, 1)
         x, y = at(0, 0.3)
         pygame.draw.circle(surf, (225, 225, 205), (x, y), max(1, abs(at(0.13, 0)[0] - x)))       # a skull for a lock
-
-    def draw_man(self, surf, man):
-        """The man from the hole, as large as life, and a close-up of him in a corner."""
-        lean, paddle = 0.25 * math.sin(self.world.time), 5 * self.world.time
-        def frame(x, y, z, angle=lean):
-            c, s = math.cos(angle), math.sin(angle)
-            return lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
-        x, y = self.px(man.pos)
-        if self.visible(man.pos, 5):
-            cattle.draw_person(surf, frame(x, y, self.shown_zoom, lean + self.turn), paddle, 1, 1, True, patch=True)
-            pygame.draw.circle(surf, WARN, (x, y), max(12, 3 * self.shown_zoom), 1)
-        spot = self.size[0] - 90, 230
-        pygame.draw.circle(surf, (16, 20, 34), spot, 62)
-        cattle.draw_person(surf, frame(spot[0], spot[1] + 14, 44), paddle, 1, 1, True, patch=True)
-        pygame.draw.circle(surf, WARN, spot, 62, 2)
 
     def draw_web(self, surf, web, at):
         """A net on the ship or in the air, and the strand that leads back to the queen."""
@@ -1427,7 +1501,7 @@ class Flight:
     def draw_dread(self, surf):
         """The dark closes in from the edges when the whale, or an arm of the thing in the black hole, is near."""
         q, arms, here = self.world.whale, self.world.kraken, self.world.player
-        if arms and arms.phase in ("man", "judged", "dead"):
+        if arms and arms.phase in ("judged", "fade", "dead"):
             return
         if here is None or not arms and (q is None or q.dead or q.tamed):
             return
@@ -1535,9 +1609,7 @@ class Flight:
         """Darkness that reaches out of the hole: one black shape, with the light around the hole running out along its edge."""
         z, time, craft = self.shown_zoom, self.world.time, self.world.player
         hole = beast.hole
-        if beast.eye:
-            if beast.phase in ("man", "judged"):
-                self.draw_man(surf, beast.eye)
+        if beast.phase == "dead":
             return
         self.draw_gloom(surf, hole.pos, 620.0 + 2 * (hole.radius - kraken.HORIZON))
         if beast.phase == "swell" and craft:                          # how far it is going to reach

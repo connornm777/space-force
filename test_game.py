@@ -26,6 +26,7 @@ import levels
 import lightning
 import air
 import archangel
+import arrival
 import career
 import comet
 import doom
@@ -993,7 +994,7 @@ def test_the_last_boss_takes_the_place_of_the_two_holes(monkeypatch):
     win(f)
     f.go_on()                                                   # the same hole, and now it wakes up
     assert f.world is quiet and f.scene is quiet.arrival and not quiet.kraken
-    for n in range(60 * 22):
+    for n in range(60 * 28):
         f.update(DT)
         if n % 40 == 0:
             f.draw(screen)
@@ -1005,6 +1006,10 @@ def test_a_black_ship_wakes_the_hole_and_can_be_skipped():
     for _ in range(60 * 2):
         w.step()
     assert w.kraken is None and w.arrival.words and not w.mission.done
+    run(w, arrival.DROPS - 1.5)
+    assert w.arrival.chest is not None and w.arrival.man is None        # first the gold, and then he goes after it
+    run(w, arrival.JUMPS - arrival.DROPS)
+    assert w.arrival.chest is None and w.arrival.man is not None and not w.arrival.inside
     w.arrival.skip(w)
     w.step()
     assert w.kraken and w.arrival.inside and w.player
@@ -3373,7 +3378,7 @@ def test_hole_swells_and_swallows_whoever_stays():
     assert far.kraken.hole.radius == pytest.approx(kraken.SWOLLEN)
 
 
-def test_hole_throws_small_ones_until_only_a_man_is_left():
+def test_hole_throws_small_ones_until_it_is_small_again():
     random.seed(2)
     w = armless(1500.0)
     k, sizes, most = w.kraken, [], 0
@@ -3389,14 +3394,8 @@ def test_hole_throws_small_ones_until_only_a_man_is_left():
         if k.phase == "beams":
             break
     assert k.hole.radius == pytest.approx(k.start) and not w.mission.done                      # as small as before it grew
-    k.will = 0.0
-    run(w, kraken.FADE + 1)
-    assert k.phase == "man" and most > 0 and len(sizes) == kraken.THROWS + 1
+    assert most > 0 and len(sizes) == kraken.THROWS + 1
     assert all(a[1] > b[1] for a, b in zip(sizes[1:], sizes[2:]))
-    assert k.hole not in w.bodies and k.eye.radius < 2 and not w.mission.done
-    w.player.pos, w.player.vel = k.eye.pos + (0.0, 40.0), np.array([0.0, -30.0])        # fly into him
-    run(w, 4)
-    assert k.phase == "judged" and w.mission.done and k.eye in w.asteroids      # beaten, but still there
 
 
 def radiant(pos=(0.0, 330.0)):
@@ -3451,31 +3450,31 @@ def test_its_eye_can_only_be_hurt_while_it_peeks_out_and_it_shrinks():
         sizes.append(k.hole.radius)
         if k.will <= 0:
             break
-    assert 4 <= len(sizes) - 1 <= 6 and sizes == sorted(sizes, reverse=True) and k.phase == "fade"
+    assert 4 <= len(sizes) - 1 <= 6 and sizes == sorted(sizes, reverse=True) and k.phase == "judged"
 
 
 def beaten():
-    """The last boss, just after the pilot got the better of the man."""
+    """The last boss, just after the pilot got the better of it."""
     random.seed(2)
-    w = armless(1500.0)
-    k = w.kraken
-    w.asteroids = [a for a in w.asteroids if a.whale]
-    k.phase, k.time, k.start = "fade", kraken.FADE, 20.0
-    w.step()
-    assert k.phase == "man"
-    w.player.pos, w.player.vel = k.eye.pos + (0.0, 90.0), np.zeros(2)
-    w.wear_down(k.eye, 500.0, np.zeros(2))
+    w, k = radiant((0.0, 200.0))
+    k.will = 0.0
+    run(w, 0.1)
     return w
 
 
-def test_archangel_smites_the_man_and_then_speaks():
+def test_archangel_destroys_the_curse_and_the_hole_and_then_speaks():
     w = beaten()
     k, scene, parts = w.kraken, w.ending, len(w.player.parts)
-    assert scene and w.mission.goal and not scene.words and ending.SPEECH[0].startswith("Be not afraid")
-    run(w, ending.SMITE - 0.5)
-    assert k.eye in w.asteroids and k.phase == "judged" and w.mission.done
+    assert scene and w.mission.done and not scene.words and ending.SPEECH[0].startswith("Be not afraid")
+    assert k.phase == "judged" and k.hole in w.bodies and not k.beams           # beaten, but still there
+    run(w, ending.CURSE - 0.5)
+    assert scene.chest_out and not scene.struck
     run(w, 1)
-    assert k.eye not in w.asteroids and k.phase == "dead"
+    assert scene.struck == 1 and not scene.chest_out and k.phase == "judged"
+    run(w, ending.SMITE - ending.CURSE)
+    assert scene.struck == 2 and k.phase == "fade"
+    run(w, kraken.FADE)
+    assert k.phase == "dead" and k.hole not in w.bodies and not scene.words
     said = []
     for _ in range(60 * 90):
         w.step()
@@ -3483,7 +3482,8 @@ def test_archangel_smites_the_man_and_then_speaks():
             said.append(scene.words)
         if scene.over:
             break
-    assert said == list(ending.SPEECH) and scene.over and len(w.player.parts) == parts
+    assert said == list(ending.SPEECH) and any("could not be saved" in line for line in said)
+    assert scene.over and len(w.player.parts) == parts
 
 
 def test_clicks_turn_the_pages_of_the_speech_and_the_view_comes_back(monkeypatch):
@@ -3502,7 +3502,7 @@ def test_clicks_turn_the_pages_of_the_speech_and_the_view_comes_back(monkeypatch
         if w.ending.over:
             break
     f.update(DT)
-    assert n < 60 * 26 and clicks == len(ending.SPEECH)
+    assert n < 60 * 32 and clicks == len(ending.SPEECH)
     assert f.zoom == before and not f.pan.any() and not f.trigger and f.scene is None
     f.draw(screen)
 
@@ -4348,7 +4348,7 @@ def test_each_boss_has_its_theme_only_while_the_fight_lasts():
             w.peril.struck, w.mission.stage = False, 1             # turned away
             assert music.theme(w) == calm
         if key == "kraken":
-            w.kraken.phase = "man"
+            w.kraken.phase = "judged"
             assert music.theme(w) is None                          # the end is quiet
         if key == "queen":
             w.queen.health = 0
