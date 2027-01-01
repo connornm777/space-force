@@ -1,7 +1,8 @@
 """The insect queen, the boss of the fourth level. She sits on the ground of a planet that is full of ant lions.
 
 She lobs eggs that stick to ships and rocks and hatch spiders, and throws asteroids. The shell on her back soaks up nearly
-everything, so shots only hurt from the side: from low over the ground, or standing on it."""
+everything, so shots only hurt from the side: from low over the ground, or standing on it. Before the whale has bitten her
+it is closed tight, and nothing gets through, see sting.py."""
 import math
 import random
 
@@ -45,6 +46,7 @@ class Queen:
         self.health, self.roar, self.warned = HEALTH, 0.0, False
         self.egg_wait, self.rock_wait, self.web_wait, self.snap_wait, self.turn_wait = 3.0, 6.5, 5.0, 0.0, TURN_TIME
         world.swarm.HATCHED, world.swarm.CROWD = BROOD, 2      # so few on the whale do not keep it from eating
+        self.bitten, self.stab = False, (0.0, self.up)      # how far her stinger is out, and where it goes
         self.heave = 0.0                 # how much she sinks down when she dies
         self.blocked = 0.0               # seconds that her shell still flashes from a shot
         self.place(0.0)
@@ -61,6 +63,13 @@ class Queen:
         """A place given by the distance along the ground towards her head, and the height."""
         a = self.angle + self.facing * u / self.planet.radius
         return self.planet.pos + (self.planet.radius + v) * np.array([math.cos(a), math.sin(a)])
+
+    def gap(self, pos):
+        return min(math.hypot(*(b.pos - pos)) - b.radius for b in self.body)
+
+    def guarded(self, world):
+        """Whether her shell is still whole. Should the whale be dead, she can be hurt without its help."""
+        return not self.bitten and world.whale is not None and not world.whale.dead
 
     @property
     def mouth(self):
@@ -81,13 +90,14 @@ class Queen:
     def wound(self, world, amount, piece):
         if self.dead:
             return
-        share = self.openness(world.player.pos) if world.player else SHELL
+        share = 0.0 if self.guarded(world) else self.openness(world.player.pos) if world.player else SHELL
         self.health -= amount * share
         if share < 0.5:
             self.blocked = 0.2
             if not self.warned:
                 self.warned = True
-                world.events.append("Her shell stops it. Shoot her from the side, low over the ground")
+                world.events.append("Nothing gets through her shell. The whale could bite it open" if self.guarded(world)
+                                    else "Her shell stops it. Shoot her from the side, low over the ground")
         else:
             piece.glow = max(piece.glow, 0.15)
         if self.dead:
@@ -108,6 +118,8 @@ class Queen:
     def update(self, world, dt):
         self.roar, self.blocked = max(0.0, self.roar - dt), max(0.0, self.blocked - dt)
         self.place(world.time)
+        if world.sting and not world.sting.over:
+            return
         if self.dead:
             self.heave = min(1.0, self.heave + 0.6 * dt)
             return

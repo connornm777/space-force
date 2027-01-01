@@ -361,7 +361,7 @@ class Flight:
     @property
     def scene(self):
         """The scene before or after the last fight, while it is played."""
-        return next((s for s in (self.intro, self.world.doom, self.world.arrival, self.world.ending) if s and not s.over), None)
+        return next((s for s in (self.intro, self.world.doom, self.world.arrival, self.world.sting, self.world.ending) if s and not s.over), None)
 
     def play_scene(self):
         """Move the view to where the ending takes place, and back afterwards."""
@@ -805,7 +805,7 @@ class Flight:
         last = scene is self.world.ending
         if scene is self.intro:
             intro.draw(surf, scene, self)
-        flash = 0.0 if scene is self.intro else 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
+        flash = 0.0 if scene is self.intro or scene is self.world.sting else 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
         if 0 < flash <= 1:
             surf.fill((int(190 * flash),) * 3 if last else (int(120 * flash), 0, int(170 * flash)), special_flags=pygame.BLEND_ADD)
         if scene.words:
@@ -998,6 +998,17 @@ class Flight:
                 step = 0 if dead else 1.5 * math.sin(2 * time + k * 2 + near)
                 knee, foot = (u + 12 - 14 * k + 5 * near + step, 33 - 4 * k), (u + 22 - 24 * k + 6 * near + step, 0)
                 pygame.draw.lines(surf, rim if near else (84, 46, 34), False, [at(u, 14), at(*knee), at(*foot)], max(1, int((2.6 - 0.8 * (1 - near)) * z)))
+        out, victim = queen.stab                                   # her stinger: curled up behind her, or in the whale
+        rest, root = queen.at(-88, 44 if not dead else 6), queen.at(-66, 20)
+        tip = rest + (victim - rest) * out if out else rest
+        bend = (root + tip) / 2 + queen.up * (26 + 0.35 * math.hypot(*(tip - root))) * (not dead)
+        tail = [(1 - t) ** 2 * root + 2 * t * (1 - t) * bend + t * t * tip for t in np.linspace(0, 1, 13)]
+        for k, p in enumerate(tail[:-2]):
+            pygame.draw.circle(surf, rim, self.px(p), max(1, (6.5 - 0.35 * k) * z))
+            pygame.draw.circle(surf, shell, self.px(p), max(1, (5.3 - 0.35 * k) * z))
+        across = perp(tail[-1] - tail[-3])
+        across = across / max(math.hypot(*across), 1e-6) * 3.2
+        pygame.draw.polygon(surf, (150, 235, 70) if not dead else rim, [self.px(tail[-3] + across), self.px(tip), self.px(tail[-3] - across)])
         for b, (u, v, r) in reversed(list(zip(queen.body, PIECES))):
             throb = 0 if dead or u > -10 else 0.7 * math.sin(3 * time + u)
             pygame.draw.circle(surf, rim, self.px(b.pos), (r + throb + 0.8) * z)
@@ -1351,7 +1362,8 @@ class Flight:
 
     def draw_whale(self, surf):
         q, time, z = self.world.whale, self.world.time, self.shown_zoom
-        skin, rim, scar = (22, 25, 34), (62, 72, 92), (48, 54, 68)
+        sick = lambda color, ill: tuple(int(a + (b - a) * q.poison) for a, b in zip(color, ill))
+        skin, rim, scar = sick((22, 25, 34), (26, 40, 20)), sick((62, 72, 92), (88, 130, 50)), sick((48, 54, 68), (96, 150, 50))
         body, tail, *fins = ([self.px(p) for p in shape] for shape in q.outline(time))
         for shape in (*fins, tail):
             pygame.draw.polygon(surf, (15, 17, 25), shape)
@@ -1393,7 +1405,7 @@ class Flight:
                 gaze = craft.pos - place
                 gaze = self.turned(gaze / max(math.hypot(*gaze), 1e-6))
                 pygame.draw.circle(surf, (5, 5, 10), (x + gaze[0] * r * 0.4, y - gaze[1] * r * 0.4), max(1, r * 0.5))
-        if q.saddle:
+        if q.saddle and not self.scene:
             text(surf, "It swims to the mouse and swallows enemies ahead of it. Right click to jump off" if q.tamed else "Riding! Right click to jump off",
                  (self.size[0] / 2, 142), WARN, 20, "center")
 
