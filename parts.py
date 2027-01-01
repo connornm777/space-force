@@ -188,6 +188,7 @@ class Part:
     slugs: float = -1.0
     damage: float = 0.0    # destroyed at 1
     tough: float = 1.0     # divides the damage it takes
+    sturdy: float = 1.0    # how much more load than usual the welds of its ship hold
     wheel: float = 0.0     # angular momentum stored in the command module's reaction wheel or a gyroscope
     on: bool = False
     firing: float = 0.0    # throttle of an engine that is burning

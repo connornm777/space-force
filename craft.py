@@ -123,6 +123,7 @@ class Craft:
         self.xy = np.array([(p.x, p.y) for p in parts], float)
         self.dry = np.array([p.type.mass for p in parts])
         self.crush = np.array([p.type.crush for p in parts])
+        self.sturdy = max((p.sturdy for p in parts), default=1.0)
         self.jolt = np.array([p.type.jolt for p in parts])
         self.springs = {(p.x, p.y): p for p in parts if p.type.cushion}      # its shock absorbers
         self.droplet, self.angel = any(p.droplet for p in parts), any(p.angel for p in parts)
@@ -565,7 +566,7 @@ class Craft:
             hold = -(F + contact).sum(0) / footing.sum()
             F = F + footing[:, None] * hold
             T_felt = T - footing * (cross(self.r, F + contact).sum() + T.sum()) / footing.sum()
-        self.stress = self.weld_loads(F + contact, T_felt)
+        self.stress = self.weld_loads(F + contact, T_felt) / self.sturdy
         self.impact[:] = 0
 
         if self.anchor is not None:

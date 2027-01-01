@@ -108,10 +108,11 @@ NEXT_WAIT = 6.0                        # seconds between a win and the next miss
 
 
 class Flight:
-    def __init__(self, parts_factory, start, leave, speaker, keys=None, won=None):
+    def __init__(self, parts_factory, start, leave, speaker, keys=None, won=None, reached=lambda mission: True):
         self.controls = keys or controls.Controls()
         self.parts_factory, self.start, self.leave = parts_factory, start, leave
         self.speaker, self.won = speaker, won      # won(mission) returns the parts a career win unlocks
+        self.reached = reached                     # whether the pilot may fly a mission yet
         self.stars, self.clouds = make_stars(), make_clouds()
         size = [CLOUD_CELL * n for n in self.clouds.shape[:2]]
         self.cloud_tile = pygame.transform.smoothscale(pygame.surfarray.make_surface(self.clouds), size).convert()
@@ -142,6 +143,11 @@ class Flight:
         self.saved, self.docked = None, True       # the world at the last landing at the hangar, and whether the ship has stayed there since
         self.paused, self.choices = False, Buttons()       # the menu on Esc
         self.next_wait, self.flash = 0.0, 0.0      # seconds until the next mission starts, and of white light after a change of place
+
+    def comes_next(self, run):
+        """The mission that follows in the same level. In the sandbox there is none if it is still locked."""
+        m = missions.follows(run.mission)
+        return m if m and self.reached(m) else None
 
     def save_point(self):
         """Remember the world as it is now, with the ship at the hangar. Leaving anywhere else goes back to this."""
@@ -427,8 +433,8 @@ class Flight:
                 self.speaker.play_from(self.cam, self.world.noises)
                 self.leave()
                 return
-            if missions.follows(run.mission):
-                self.start, self.next_wait = missions.follows(run.mission), NEXT_WAIT
+            if self.comes_next(run):
+                self.start, self.next_wait = self.comes_next(run), NEXT_WAIT
         self.watch_landings()
         self.flash = max(0.0, self.flash - dt)
         if self.next_wait > 0 and self.world.player:
@@ -1816,8 +1822,8 @@ class Flight:
         text(surf, run.mission.name, (w - 16, 88), WARN, 22, "topright")
         craft = self.world.player
         if run.done:
-            level, goes_on = missions.chapter(run.mission), missions.follows(run.mission) is not None
-            text(surf, f"{level.name} complete" if level and not goes_on else "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
+            level, goes_on = missions.chapter(run.mission), self.comes_next(run) is not None
+            text(surf, f"{level.name} complete" if level and missions.follows(run.mission) is None else "Mission complete", (w / 2, h * 0.27), (110, 225, 140), 56, "center")
             if goes_on and craft:
                 line = f"Next: {self.start.name}" + ("" if self.world.at_base() or craft.walker else ". Land at the hangar to change your ship")
             elif career.LEFT_OUT in self.gains:

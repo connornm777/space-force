@@ -261,14 +261,15 @@ class LevelMenu:
         view = pygame.Rect(0, TOP, w, h - TOP - BOTTOM)
         surf.set_clip(view)
         y = TOP - self.scroll
-        free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free])]
+        pilot = self.editor.career
+        free = [] if progress else [("Free flight", [level for level in levels.LEVELS if level.free and (pilot is None or pilot.reached(level.key))])]
         campaign = [(f"{c.name}: {c.place}", c.missions) for c in missions.CHAPTERS]
-        if progress:                                 # what is still to come stays a surprise
-            campaign = [(title, seen) for title, items in campaign if (seen := [m for m in items if m.key in done or progress.open(m)])]
+        if pilot:                                    # what is still to come stays a surprise
+            campaign = [(title, seen) for title, items in campaign if (seen := [m for m in items if pilot.reached(m)])]
         for title, items in free + campaign:
             end = text(surf, title, (left, y + 6), INK, 26).right
             if items[0] in missions.MISSIONS:
-                text(surf, f"{sum(m.key in done for m in items)}{'' if progress and not progress.finished else f' of {len(items)}'} done", (end + 14, y + 10), DIM)
+                text(surf, f"{sum(m.key in done for m in items)}{'' if pilot and not pilot.finished else f' of {len(items)}'} done", (end + 14, y + 10), DIM)
             y += 34
             for i, item in enumerate(items):
                 x, top = left + i % columns * (CARD[0] + GAP), y + i // columns * (CARD[1] + GAP)
@@ -319,7 +320,8 @@ class LevelMenu:
                 gains = (career.LEFT_OUT,) if item is missions.MISSIONS[-1] else career.STEPS[item.key][0]
                 note = "New: " + career.named(gains) if gains else ""
             else:
-                note = "Good ships: " + ", ".join(item.ships)
+                ships = [s for s in item.ships if s in self.editor.names]
+                note = "Good ships: " + ", ".join(ships) if ships else ""
             text(surf, note, (x, rect.bottom - 9), WARN, 16, "bottomleft")
         if closed:
             veil = pygame.Surface(rect.size, pygame.SRCALPHA)

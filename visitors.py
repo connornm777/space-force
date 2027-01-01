@@ -83,7 +83,7 @@ class Carrier(Mothership):
     def __init__(self, world, planet, angle):
         parts = Design.load("carrier", ENEMY_DIR).flight_parts()
         for p in parts:
-            p.tough, p.footing = TOUGHNESS, p.y <= 0
+            p.tough, p.sturdy, p.footing = TOUGHNESS, TOUGHNESS, p.y <= 0        # or one slug would shake it to pieces
         self.up = np.array([math.cos(angle), math.sin(angle)])
         craft = Craft(parts, (0, 0), angle - math.pi / 2)
         self.stand = planet.radius + CLEARANCE + 0.5 - craft.r[:, 1].min()
@@ -106,7 +106,7 @@ class Carrier(Mothership):
             if world.player and self.run_over(world.player, g):
                 self.wound(world, g.toughness, g)
         craft = self.craft(world)
-        if craft is None:
+        if craft is None or self.give_way(world, craft):
             if self.crew:
                 world.events.append("The grays fall over without their ship")
                 for g in list(self.crew):

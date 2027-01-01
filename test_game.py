@@ -957,6 +957,7 @@ def test_a_ship_changed_in_the_hangar_comes_out_into_the_same_world(monkeypatch)
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import main
     game = main.Game()
+    game.editor.career.done = set(career.STEPS)                 # everything is unlocked
     game.editor.switch(False)
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
     def pick(n):                                                # from the pause menu
@@ -1420,6 +1421,7 @@ def test_level_menu_chooses_and_launches(monkeypatch):
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import main
     game = main.Game()
+    game.editor.career.done = set(career.STEPS)                 # everything is unlocked
     game.editor.switch(False)
     press = lambda key: game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], DT)
     press(pygame.K_TAB)
@@ -2801,6 +2803,33 @@ def test_mother_ship_beams_drag_the_player_in_until_they_are_shot_off():
     assert w.boss.grip is None
 
 
+@pytest.mark.parametrize("key", ["carrier", "mothership"])
+def test_a_big_ship_with_hardly_anything_left_blows_up(key):
+    w = mission(key, "longbow")
+    w.player.pos = w.player.pos + (0.0, 3000.0)
+    for _ in range(60 * 60):
+        w.step()
+        if key == "mothership" or w.boss.landed:
+            break
+    last = 1.0
+    for _ in range(80):
+        craft = w.boss.craft(w)
+        if craft is None:
+            break
+        far = max((i for i in range(len(craft.parts)) if craft.parts[i] is not w.boss.core), key=lambda i: np.hypot(*craft.r[i]))
+        w.hurt(craft, far, 99)                          # from the outside in, and never the command module
+        assert w.boss.hull(w) <= last
+        last = w.boss.hull(w)
+        w.step()
+    assert w.boss.craft(w) is None and w.mission.beaten
+
+
+def test_wear_shows_on_the_health_of_a_big_ship():
+    w = mission("mothership", "longbow")
+    w.boss.craft(w).parts[3].damage = 0.5
+    assert 0.9 < w.boss.hull(w) < 1
+
+
 def test_mother_ship_dies_with_its_command_module_and_takes_the_crew_along():
     w = visited()
     craft = w.boss.craft(w)
@@ -3556,26 +3585,49 @@ def test_career_starts_small_and_remembers_progress_and_the_ship():
     assert "career" not in Design.names() and not Design.saved()
 
 
-def test_locked_parts_cannot_be_flown_in_the_career_but_the_sandbox_has_them_all():
+def test_locked_parts_cannot_be_flown_in_the_career_or_the_sandbox():
     flown = []
     e = career_editor()
     e.launch = lambda *a: flown.append(a)
     first = len(e.design.parts)
-    e.design.place("laser", 1, 0)
-    e.go()
-    assert not flown and "not unlocked" in e.note
-    e.switch(False)
-    assert e.design.name == "scout" and e.start == "pad" and not e.locked("laser") and "corsair" in e.names
+    for on in (True, False):
+        e.switch(on)
+        e.design.place("laser", 1, 0)
+        e.go()
+        assert not flown and "not unlocked" in e.note
+        assert e.locked("laser") and "corsair" not in e.names and "sparrow" in e.names
+        e.design.name = "droplet"
+        e.named()
+        assert not e.design.droplet
+    assert e.start == "pad"
+    e.career.done = set(career.STEPS)
     e.open("corsair")
     e.go()
-    assert len(flown) == 1
+    assert len(flown) == 1 and not e.locked("laser") and "droplet" not in e.design.name
+    e.restart_career()
+    e.switch(True)
+    e.switch(False)                                             # what was parked may be locked now
+    assert e.design.name == "sparrow"
     e.switch(True)
     assert len(e.design.parts) == first and e.start is missions.MISSIONS[0]
-    e.design.name = "droplet"
-    e.named()
-    assert not e.design.droplet
-    e.switch(False)
-    assert e.design.name == "corsair"
+
+
+def test_sandbox_levels_open_with_the_missions_there():
+    c = career.Career()
+    free = {level.key for level in levels.LEVELS if level.free and level.key != levels.TEST}
+    assert free == set(career.FREE) and {level for level in free if c.reached(level)} == {"pad", "orbit"}
+    c.done = {m.key for m in missions.MISSIONS[:8]}
+    assert c.reached("roswell") and c.reached(find_mission("shotgun")) and not c.reached("hive") and not c.reached(find_mission("farm"))
+    c.done = set(career.STEPS)
+    assert all(c.reached(x) for x in [*free, *missions.MISSIONS])
+
+
+def test_sandbox_does_not_run_on_into_a_locked_mission(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "rocks")
+    f.reached = lambda m: m.key == "rocks"
+    win(f)
+    f.draw(screen)
+    assert f.recorded and f.start.key == "rocks" and not f.next_wait
 
 
 def test_the_career_hides_what_is_still_locked(monkeypatch):

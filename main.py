@@ -48,7 +48,7 @@ class Game:
             return
         if start != TEST:
             self.parked = None
-        self.screen = Flight(factory, start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None)
+        self.screen = Flight(factory, start, self.land, self.speaker, self.editor.controls, self.editor.career.win if self.editor.career.on else None, self.editor.career.reached)
 
     def land(self):
         """Back to the hangar. A finished mission makes way for the next one, and a flight at the hangar waits there."""
@@ -60,6 +60,8 @@ class Game:
         if run:
             if not career.on:
                 self.editor.start = missions.after(run.mission) if run.done else flight.start
+                if not career.reached(self.editor.start):
+                    self.editor.start = flight.start
             elif not career.finished:
                 self.editor.start = career.next()
             else:
