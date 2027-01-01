@@ -17,7 +17,7 @@ LEFT_OUT = "droplet"                 # the ship that is only for those who beat 
 # For every mission: what the win unlocks, and building advice for the mission itself.
 STEPS = {
     "rocks": (("side", "ammo"), "One thruster under a tank is enough to lift off. A second gun breaks rocks twice as fast. Land at the hangar when you run low."),
-    "lap": (("shock", "gyro"), "Put side thrusters on both flanks, so you can steer without turning. To land, press the hover key (F) and then hold back (S)."),
+    "lap": (("shock", "gyro"), "Put side thrusters on both flanks, so you can steer without turning. To land, press the hover key (X) and then hold back (S)."),
     "trip": (("laser", "battery", "solar", "ram"), "Shock absorbers underneath save a rough landing. Short, wide ships do not tip over."),
     "comet": (("missile", "rack", "armor"), "A battering ram on the nose lets you push the comet without breaking your ship. A laser melts ice well; it needs a "
               "battery, and a solar panel to refill it."),

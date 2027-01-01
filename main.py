@@ -12,7 +12,7 @@ from levels import TEST
 from menu import LevelMenu
 from sound import Sound
 from soundmenu import SoundMenu
-from ui import INK, crosshair, text
+from ui import INK, pointers, text
 
 SIZE = (1400, 860)
 FPS = 60
@@ -29,8 +29,8 @@ class Game:
         self.editor = Editor(self.launch, self.speaker, self.choose_level, Career())
         self.menu = LevelMenu(self.editor, self.back, self.speaker)
         self.screen = self.editor
-        self.pointers = {True: crosshair(), False: pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)}
-        self.aiming = False          # whether the pointer is the crosshair
+        self.pointers = {**pointers(), "menu": pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)}
+        self.aiming = "menu"         # which of these is shown
         self.parked = None           # a flight that goes on when the pilot launches again, see land
 
     def choose_level(self):
@@ -86,8 +86,10 @@ class Game:
             self.sounds.update(dt, getattr(self.screen, "theme", None))
         else:
             self.screen.update(dt)
-        if self.aiming != (isinstance(self.screen, Flight) and not self.screen.paused and not self.speaker.options):
-            self.aiming = not self.aiming
+        flying = isinstance(self.screen, Flight) and not self.screen.paused and not self.speaker.options
+        wanted = self.screen.weapon if flying else "menu"
+        if self.aiming != wanted:
+            self.aiming = wanted
             try:
                 pygame.mouse.set_cursor(self.pointers[self.aiming])
             except pygame.error:             # some systems cannot change it

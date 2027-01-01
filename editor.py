@@ -694,13 +694,13 @@ class Editor:
             return f"{fires}  ({self.able[name] / self.craft.mass / level.gravity:.1f}x weight)", False
         if name in ("turn left", "turn right"):
             return "reaction wheel" + (f", {fires}" if fires else ""), False
-        if name == "stop" and best == 0:
+        if name == "follow" and best == 0:
             return "Needs an engine on automatic", True
         if name == "hover" and best < 1.05 * self.craft.mass * level.gravity:
             return f"Too weak to hover at {level.name if level.grounded else 'Home'}. May work on small moons" if best else "Needs an engine on automatic", True
-        return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "stop": "Turns the ship and burns until it stands still",
+        return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "follow": "Put the mouse on a ship, rock or planet first. Ends when you push or turn",
                 "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
-                "hover": "Then forward climbs, back lands softly, sideways drifts"}[name], False
+                "hover": "Stops and holds still. Then forward climbs, back lands softly, sideways drifts"}[name], False
 
     def draw_flight_keys(self, surf):
         """Every flight key, what it does on this ship, and a button to change it."""

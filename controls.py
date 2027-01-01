@@ -7,14 +7,14 @@ ACTIONS = {                          # name: (what it does, usual key)
     "left": ("Slide left", "a"), "right": ("Slide right", "d"),
     "turn left": ("Turn left", "q"), "turn right": ("Turn right", "e"),
     "steady": ("Auto-balance: thrusters stop any spin", "z"),
-    "stop": ("Stop: slow to a standstill", "x"),
+    "hover": ("Hover: stop and hold still", "x"),
     "along": ("Point along your path", "c"),
-    "hover": ("Hover: hold still over the ground", "f"),
+    "follow": ("Fly to what the mouse is on, and stay with it", "f"),
     "against": ("Point against your path", "v"),
 }
-MANEUVERS = ("steady", "stop", "along", "hover", "against")
-LAYOUT = "3"                         # saved with the keys. Usual keys of older layouts move to the new ones
-OLD_KEYS = {"1": {"steady": "1", "stop": "2", "along": "3", "against": "4", "hover": "5"}, "2": {"hover": "1", "against": "2"}}
+MANEUVERS = ("steady", "hover", "along", "follow", "against")
+LAYOUT = "4"                         # saved with the keys. Usual keys of older layouts move to the new ones
+OLD_KEYS = {"1": {"steady": "1", "along": "3", "against": "4", "hover": "5"}, "2": {"hover": "1", "against": "2"}, "3": {"hover": "f"}}
 PUSH_AND_TURN = tuple(ACTIONS)[:6]
 ARROWS = {"up": "forward", "down": "back", "left": "turn left", "right": "turn right"}      # always work too
 

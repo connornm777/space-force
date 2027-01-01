@@ -13,9 +13,11 @@ import weapons
 
 REACH = 200.0                        # how far it can catch something; it loses its grip a little further out
 GRIP = 1.15
+BIGGEST, HEAVIEST = 7.5, 600.0        # size and mass of the most it can get hold of: any rock or small ship, no giant beasts
 STRENGTH = 600.0                     # hardest push or pull of one beam
 SPEED, BRAKE = 35.0, 1.5             # how fast things are pulled in, and how gently they are stopped at the ship
 DT = 1 / 60
+HUGE = "Far too big for the tractor beam"
 ROOM = 2.0                           # gap left between the ship and what it has pulled in
 THROW, IMPULSE, THROW_COST = 70.0, 800.0, 10.0       # speed of what it throws, the most push one beam gives it, and the charge
 SWING = 2.5                          # how fast it is brought around to the side it is thrown from, in radians per second
@@ -43,14 +45,18 @@ def beams(craft):
     return [p for p in craft.parts if p.kind == "tractor"] if craft else []
 
 
-def pick(world, point):
-    """What a beam aimed at this point would catch."""
+def too_big(body):
+    return body.size > BIGGEST or body.mass > HEAVIEST
+
+
+def pick(world, point, big=False):
+    """What a beam aimed at this point would catch, or with `big` the thing there that is too big for it."""
     craft, best, found = world.player, 0.0, None
     things = [(a, a) for a in world.asteroids] + [(c, c.command or c.parts[0]) for c in world.crafts
                                                  if c is not craft and c.anchor is None and c.parts]
     for body, thing in things:
         off = math.hypot(*(body.pos - point)) - body.radius - world.pick_radius
-        if off < best and in_reach(world, craft, body, REACH):
+        if off < best and too_big(body) == big and in_reach(world, craft, body, REACH):
             best, found = off, thing
     return found
 
@@ -82,7 +88,7 @@ def hold(world, point):
     why = why_not(world)
     thing = None if why else pick(world, point)
     if thing is None:
-        refuse(world, why or f"Nothing there to hold within {REACH:.0f}")
+        refuse(world, why or (HUGE if pick(world, point, big=True) else f"Nothing there to hold within {REACH:.0f}"))
         return
     world.noise("field-on", craft.pos)
     world.tractor = beam = Beam(thing)
@@ -164,8 +170,8 @@ def update(world, dt):
             beam = world.tractor = Beam(thing)
             beam.pulling, body = True, beam.body(world)
             world.noise("field-on", craft.pos)
-        elif why and pressed:
-            refuse(world, why)
+        elif pressed and (why or pick(world, craft.aim, big=True)):
+            refuse(world, why or HUGE)
     world.threw = world.threw and on
     if beam is None:
         return
