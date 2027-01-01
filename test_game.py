@@ -271,11 +271,45 @@ def test_orbits_are_stable_far_out_and_not_inside_three_radii():
         assert (rock not in w.asteroids) == falls
 
 
-def test_time_runs_faster_far_away_as_seen_from_near_the_hole():
+def test_time_runs_the_same_everywhere_near_a_hole():
+    for level in ("hole", "twins"):
+        ways = []
+        for near in (1.3, 8.0):
+            w = World(Design.load("scout").flight_parts(), level) if level == "hole" else levels.make_world(Design.load("scout").flight_parts(), level)
+            w.populate, w.hostile_wait = (lambda: None), math.inf
+            hole = w.bodies[0]
+            w.player.pos = hole.pos + (0, near * hole.radius)       # how close the pilot is makes no difference to a rock
+            rock = Asteroid((1500.0, 0), (0, 20.0), 3)
+            w.asteroids = [rock]
+            for _ in range(30):
+                w.step()
+            ways.append(rock.pos)
+        assert ways[0] == pytest.approx(ways[1], abs=0.5)
+        assert ways[0][1] == pytest.approx(20 * 30 * DT, abs=1)
+
+
+@pytest.mark.parametrize("weapon", ["1", "4"])
+def test_aiming_at_the_eye_of_the_last_boss(weapon):
+    """The eye sits exactly at the middle of its hole, and predicting its way once divided by that distance, 0."""
+    w = lair()
+    eye = w.kraken.pupil
+    w.kraken.lid = 1.0
+    w.kraken.look(w, DT)
+    assert eye in w.asteroids
+    sight = sights.Sight()
+    w.radar.update(w, DT)
+    sight.update(w, "gun" if weapon == "1" else "plasma", weapon, eye.pos, 30.0, DT)
+    assert sight.thing is not None and sight.mark is not None
+    ghost = radar.Contact(eye)
+    w.coast(ghost, DT)
+    assert np.isfinite(ghost.pos).all()
+
+
+def test_a_laser_inside_a_hole_can_be_drawn():
     w, hole = quiet_hole_level()
-    w.player.pos = hole.pos + (0, 1.5 * hole.radius)
-    assert w.clock_ratio(w.player.pos) == pytest.approx(1)
-    assert w.clock_ratio(hole.pos + (3000.0, 0)) > 1.6
+    for world in (w, levels.make_world(Design.load("scout").flight_parts(), "twins")):
+        points = weapons.light_path(world, world.bodies[0].pos + (1.0, 0), np.array([1.0, 0.0]))
+        assert len(points) == 2
 
 
 def test_ship_falling_in_is_torn_up_and_lost():
@@ -617,7 +651,9 @@ def test_hostile_ships_shoot_at_missiles_that_get_close():
     m = missiles.Missile(foe.pos + (60.0, 0), foe.vel.copy(), 0.0, None)
     m.age = 1.0
     w.missiles = [m]
-    run(w, 3)
+    for _ in range(300):
+        m.pos = foe.pos + (60.0, 0)                                # it stays that close
+        w.step()
     assert not w.missiles and foe in w.crafts
 
 

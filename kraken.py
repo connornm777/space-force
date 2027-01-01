@@ -68,9 +68,6 @@ class Dark(Body):
     """A black hole that is alive. It does not slow ships far away from it, however large it gets."""
     light_speed = 400.0
 
-    def clock(self, r):
-        return max(0.5, super().clock(r))
-
 
 class Flesh(Asteroid):
     """A joint of an arm."""
@@ -693,7 +690,7 @@ class Lair(World):
         for a in lumps:
             rel = a.pos - hole.pos
             r = max(math.hypot(*rel), 1e-6)
-            if r < hole.radius + a.radius:
+            if r < hole.radius + a.radius + math.hypot(*a.vel) * dt:      # before it falls in like an ordinary rock and feeds the hole
                 self.asteroids.remove(a)
                 self.burst(a.pos, a.vel * 0.2, 12)
                 self.noise("coins", a.pos)

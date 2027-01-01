@@ -35,7 +35,6 @@ BOUNCE, GRIP = 0.5, 0.85   # speed an asteroid keeps when it hits the ground: up
 
 HOLE_GROWTH = 0.006        # horizon radius gained per unit of mass swallowed
 HOLE_ASTEROIDS, HOLE_SPAWN_DELAY = 45, 0.9
-MIN_CLOCK, MAX_CLOCK_RATIO = 0.1, 5.0
 
 
 @dataclass(eq=False)
@@ -70,9 +69,9 @@ class Body:
     def light_speed(self):
         return math.sqrt(2 * self.mu / self.radius) if self.hole else math.inf
 
-    def clock(self, r):
-        """How fast time passes at distance r compared with far away."""
-        return max(MIN_CLOCK, math.sqrt(max(0.0, 1 - self.radius / r))) if self.hole else 1.0
+    def dimming(self, r):
+        """How much of its light something at distance r keeps: climbing out of a hole takes the rest. For drawing only."""
+        return math.sqrt(max(0.01, 1 - self.radius / max(r, self.radius))) if self.hole else 1.0
 
     def feed(self, mass):
         """Swallow mass. The horizon grows in step with it, as a real one does."""
@@ -278,19 +277,6 @@ class World:
         r = np.maximum(np.sqrt((rel ** 2).sum(-1, keepdims=True)), 1e-6)
         return -b.pull(r) * rel / r
 
-    def clock_at(self, pos):
-        """How fast time passes there compared with far away from everything."""
-        b = self.nearest_body(pos)
-        return b.clock(math.hypot(*(pos - b.pos))) if b.hole else 1.0
-
-    def clock_ratio(self, pos):
-        """Time passing at pos for each second on the pilot's own clock."""
-        b = self.nearest_body(pos)
-        if not b.hole or self.player is None:
-            return 1.0
-        here = b.clock(math.hypot(*(self.player.pos - b.pos)))
-        return min(MAX_CLOCK_RATIO, b.clock(math.hypot(*(pos - b.pos))) / here)
-
     def limit_speed(self, thing):
         """Nothing near a black hole outruns light."""
         top, speed = self.nearest_body(thing.pos).light_speed, math.hypot(*thing.vel)
@@ -299,8 +285,8 @@ class World:
 
     def fall_all(self, things, pos, vel, ahead):
         """What moves many things at once if none uses its engines, for radar. `ahead` is how many seconds
-        from now that is. Returns their accelerations, how fast their clocks run, and which are inside a body."""
-        pull, clock = np.zeros_like(pos), np.ones(len(pos))
+        from now that is. Returns their accelerations, and which are inside a body."""
+        pull = np.zeros_like(pos)
         inside, left = np.zeros(len(pos), bool), np.ones(len(pos), bool)
         for b in self.bodies:
             rel = pos - b.pos
@@ -310,12 +296,10 @@ class World:
                 far = np.maximum(r[here], 1e-6)
                 pull[here] = -(b.pull(far) / far)[:, None] * rel[here]
                 inside |= here & (r < b.radius)
-                if b.hole:
-                    clock[here] = np.maximum(MIN_CLOCK, np.sqrt(np.maximum(0.0, 1 - b.radius / far)))
                 left &= ~here
                 if not left.any():
                     break
-        return pull, clock, inside
+        return pull, inside
 
     def move_bullets(self, dt):
         """Bullets fall like everything else."""
@@ -451,9 +435,8 @@ class World:
             if craft is self.player and self.warp and not self.warp.warming:
                 self.warp.move(self, craft, dt)
                 continue
-            local = dt if craft is self.player else dt * self.clock_ratio(craft.pos)
             airborne, speed = not craft.landed, math.hypot(*craft.vel)
-            crushed, broken = craft.step(self, local)
+            crushed, broken = craft.step(self, dt)
             if airborne and craft.landed and speed > 1:
                 self.noise("thud", craft.pos, min(1.0, speed / 8))
             self.limit_speed(craft)
@@ -626,25 +609,24 @@ class World:
         return []
 
     def coast(self, thing, dt):
-        """Move something under gravity alone. Returns the time that passed for it."""
+        """Move something under gravity alone."""
         if getattr(thing, "anchored", False):
-            return dt
-        local = dt * self.clock_ratio(thing.pos)
+            return
         b = self.nearest_body(thing.pos)
         rel = thing.pos - b.pos
         r = max(math.hypot(*rel), 1e-6)
-        thing.vel = thing.vel - rel * (b.pull(r) / r * local)
+        thing.vel = thing.vel - rel * (b.pull(r) / r * dt)
         if b.air:
             air.slow(self, thing, dt)
         self.limit_speed(thing)
-        thing.pos = thing.pos + thing.vel * local
-        return local
+        thing.pos = thing.pos + thing.vel * dt
 
     def move_asteroids(self, dt):
         for a in list(self.asteroids):
             if a.limb:
                 continue
-            a.angle += a.spin * self.coast(a, dt)
+            self.coast(a, dt)
+            a.angle += a.spin * dt
             if air.burn(self, a, dt):
                 self.asteroids.remove(a)
                 continue

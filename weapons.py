@@ -195,6 +195,8 @@ def light_path(world, start, ray):
         vx, vy = vx + pull * x * step / 2, vy + pull * y * step / 2
         points.append((x + bx, y + by))
         travelled += length
+    if len(points) < 2:                          # it starts inside the hole, and light does not get out
+        points.append((x + bx, y + by))
     return np.array(points)
 
 

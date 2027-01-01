@@ -600,8 +600,8 @@ CHAPTERS = [
         Mission("feed", "Feeding time", "Throw asteroids into the two holes. Every one brings them closer together, until they fall into each "
                 "other. A tractor beam or harpoon can throw, or just push. Aim near a hole and it does the rest. Then keep your distance.", "twins",
                 [Goal(feed_state, lambda w: w.merged and w.ripple > 2, hole_place)], lambda w: w.feed_them(), ships=["whaler"], flows=True),
-        Mission("flyby", "Close pass", "The two holes have become one. Swing past it, close enough to feel it, and come back out. Your clock runs slow "
-                "down there. It is only a black hole. Nothing lives in those.", "kraken",
+        Mission("flyby", "Close pass", "The two holes have become one. Swing past it, close enough to feel it, and come back out. "
+                "It is only a black hole. Nothing lives in those.", "kraken",
                 [Goal(lambda w: f"Get within {CLOSE:.0f} of a black hole's centre ({nearest_hole(w)[0]:.0f} now)",
                       lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
