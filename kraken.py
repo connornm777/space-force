@@ -12,6 +12,7 @@ import numpy as np
 import ending
 from base import Station
 from craft import perp
+from mining import Gold
 from world import DT, HOLE_SPAWN_DELAY, Asteroid, Body, World
 
 HORIZON, SURFACE_GRAVITY = 40.0, 900.0
@@ -33,6 +34,9 @@ EYE_OPENS, EYE_SHUTS = 540.0, 600.0  # how close a ship has to come before it lo
 EYE_HEALTH, WEAK = 90.0, 16.0       # hurt the open eye takes, and seconds in which the arms can be hurt after that
 STUN = 5.0                          # seconds the arms hang limp once the eye is hit
 SCORE = 150
+GOLD, GOLD_RING, GOLD_SIZE = 18, (190.0, 420.0), (2.0, 3.8)     # lumps of gold around the hole, how far out, and how big
+GOLD_DELAY, GOLD_FROM = 1.6, 330.0   # seconds between new ones once it eats them, and how far outside the hole they come from
+HUNGER = 9.0                        # speed at which it draws them in
 ROCKS, ROCK_DELAY = 32, 2.5 * HOLE_SPAWN_DELAY
 
 WARNING, SWELL_TIME, CALM = 4.0, 13.0, 3.0       # seconds before it swells, while it does, and before it throws
@@ -137,6 +141,7 @@ class Kraken:
         self.sore, self.weak = 0.0, 0.0          # hurt of the eye, and seconds the arms stay weak
         self.beams, self.to_come = [], 0         # the beams there are now, and how many more before it looks again
         self.will, self.looking, self.taken = WILL, 0.0, 0.0          # what is left of it, seconds it still looks, and hurt during this look
+        self.gulp = 0.0                          # flares up when it swallows gold, from 1 to 0
         self.seen = None                         # where it saw the ship
         self.start = hole.radius                 # its radius when it began to swell
         for arm in self.arms:
@@ -296,7 +301,7 @@ class Kraken:
         for a in world.asteroids:
             if a.whale or a in taken or self.gap(a) > REACH:
                 continue
-            far = math.hypot(*(a.pos - arm.tip))
+            far = math.hypot(*(a.pos - arm.tip)) - 120 * a.gold          # it is greedy
             if far < min(least, 380):
                 best, least = (a, None), far
         return best
@@ -310,6 +315,7 @@ class Kraken:
 
     def update(self, world, dt):
         self.roar = max(0.0, self.roar - dt)
+        self.gulp = max(0.0, self.gulp - 1.4 * dt)
         for old in self.severed:
             old[0] = old[0] + old[2] * dt - (old[0] - self.hole.pos) * 0.12 * old[3] * dt
             old[3] += dt
@@ -645,6 +651,8 @@ class Lair(World):
         self.wake()
         self.base = Station(START, hole.orbit_speed(START))
         self.hostile_wait = 15.0
+        self.greedy, self.gold_wait, self.haul = False, 0.0, None      # whether there is gold, and the lump that the pirate reels in
+        self.gild()
         for _ in range(ROCKS // 2):
             self.add_rock(random.uniform(350, 1000))
 
@@ -662,7 +670,43 @@ class Lair(World):
         """An ordinary black hole, as far as anyone can tell."""
         self.kraken, self.hostile_wait = None, math.inf
         self.bodies[0].name = "The one"
-        self.asteroids = [a for a in self.asteroids if not a.whale]
+        self.asteroids = [a for a in self.asteroids if not a.whale and not a.gold]
+        self.greedy = False
+
+    def gild(self):
+        """A ring of gold around the hole. It is what brings the pirate here, and what the hole eats once it is awake."""
+        self.greedy = True
+        for k in range(GOLD):
+            self.add_gold(random.uniform(*GOLD_RING), 2 * math.pi * (k + random.uniform(0.1, 0.9)) / GOLD)
+        self.haul = Gold((0, 0), (0, 0), 7.0)
+
+    def add_gold(self, r, a):
+        hole, out = self.bodies[0], direction(a)
+        pos = hole.pos + out * r
+        if self.player is None or math.hypot(*(pos - self.player.pos)) > 120:
+            self.asteroids.append(Gold(pos, -perp(out) * hole.orbit_speed(r), random.uniform(*GOLD_SIZE)))
+
+    def hoard(self, dt):
+        """Gold spirals into the hole, and more of it comes from farther out. It never has enough."""
+        hole, beast = self.bodies[0], self.kraken
+        lumps = [a for a in self.asteroids if a.gold]
+        for a in lumps:
+            rel = a.pos - hole.pos
+            r = max(math.hypot(*rel), 1e-6)
+            if r < hole.radius + a.radius:
+                self.asteroids.remove(a)
+                self.burst(a.pos, a.vel * 0.2, 12)
+                self.noise("coins", a.pos)
+                self.noise("swallow", a.pos)
+                if beast:
+                    beast.gulp = 1.0
+            else:                                    # always on a circle, which gets smaller and smaller
+                want = perp(rel / r) * math.copysign(hole.orbit_speed(r), float(perp(rel) @ a.vel)) - rel / r * HUNGER * (1 + 260 / r)
+                a.vel = a.vel + (want - a.vel) * min(1.0, 0.8 * dt)
+        self.gold_wait -= dt
+        if self.gold_wait <= 0 and len(lumps) < GOLD:
+            self.gold_wait = GOLD_DELAY
+            self.add_gold(hole.radius + GOLD_FROM * random.uniform(0.8, 1.3), random.uniform(0, 2 * math.pi))
 
     def join(self, old):
         """Take over from the world of the two holes, now that they are one: everything around the hole stays as it is."""
@@ -676,6 +720,8 @@ class Lair(World):
         super().step()
         if self.arrival:
             self.arrival.update(self, DT)
+        if self.greedy and (self.arrival.inside if self.arrival else self.kraken) and not (self.kraken and self.kraken.phase in ("judged", "fade", "dead")):
+            self.hoard(DT)
         if self.kraken is None:
             return
         if not self.arrival or self.arrival.over:
@@ -688,6 +734,6 @@ class Lair(World):
             return
         self.asteroids = [a for a in self.asteroids if a.whale or math.hypot(*a.pos) < 2500]
         self.spawn_wait -= DT
-        if self.spawn_wait <= 0 and sum(not a.whale for a in self.asteroids) < ROCKS:
+        if self.spawn_wait <= 0 and sum(not a.whale and not a.gold for a in self.asteroids) < ROCKS:
             self.spawn_wait = ROCK_DELAY
             self.add_rock(random.uniform(900, 1300))

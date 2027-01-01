@@ -912,6 +912,14 @@ class Flight:
                     pygame.draw.circle(surf, gold(k, (1 - n / 5) * min(1.0, 5 * t)), self.px(hole.pos + far * np.array([math.cos(a), math.sin(a)])), max(1, (1.5 - 0.2 * n) * z))
         if scene.chest is not None:
             self.draw_chest(surf, scene, falling(scene.chest, 17.0))
+        if scene.lump is not None:                                     # the gold he came for, on a chain
+            lump = scene.haul
+            lump.pos, lump.angle = scene.lump, 0.8 * time
+            if time < arrival.KNOCKS:
+                links = [scene.pos + (lump.pos - scene.pos) * t for t in np.linspace(0, 1, 14)]
+                for k, (p, q) in enumerate(zip(links, links[1:])):
+                    pygame.draw.line(surf, (190, 170, 210) if k % 2 else (110, 90, 130), self.px(p), self.px(q), max(1, int(0.9 * z)))
+            self.draw_asteroid(surf, lump)
         if scene.man is not None:
             at = falling(scene.man, 17.0)
             cattle.draw_person(surf, at, 9 * time, 1, 1, True, patch=True)
@@ -937,6 +945,27 @@ class Flight:
                 for wide, color in ((0.1, (110, 50, 20)), (0.05, (235, 150, 45)), (0.02, (255, 240, 180))):
                     bright = fading * (0.55 + 0.45 * max(beat, abs(math.sin(4 * time + k))))
                     pygame.draw.lines(surf, tuple(int(c * bright) for c in color), False, points, max(1, int(wide * r)))
+        if scene.soul and fading:                                      # his soul sinks to the bottom, and becomes the heart of the dark
+            far, a = scene.soul
+            sx, sy, heart = x + far * r * math.cos(a), y - far * r * math.sin(a), 1 - min(1.0, far / 0.8)
+            size, leave = r * (0.17 + 0.1 * beat * heart), 1 - min(1.0, max(0.0, time - arrival.WAKES) / 0.5)
+            layer = pygame.Surface((int(2 * r) + 4,) * 2, pygame.SRCALPHA)
+            ox, oy = sx - r - 2, sy - r - 2
+            for k in range(7, 0, -1):
+                pygame.draw.circle(layer, (255, 190, 70, int(leave * 20)), (r + 2, r + 2), size * (0.9 + 0.35 * k))
+            for n in range(12, -1, -1):                                # a wisp with a tail that trails behind on its spiral
+                u = n / 12
+                f, b = far + 0.3 * u * (1 - heart), a + 1.1 * u * (1 - heart)
+                px, py = x + f * r * math.cos(b) - ox, y - f * r * math.sin(b) - oy - heart * u * size * 1.9 + 0.25 * size * math.sin(9 * time + 6 * u) * u
+                pygame.draw.circle(layer, (255, int(225 - 60 * u), int(150 - 90 * u), int(leave * (235 - 150 * u))), (px, py), max(1, size * (1 - 0.8 * u)))
+            mx, my = r + 2, r + 2
+            ink = (60, 22, 0, int(255 * leave))
+            pygame.draw.circle(layer, ink, (mx - 0.36 * size, my - 0.1 * size), max(1, 0.24 * size))              # one eye, and a patch over the other
+            pygame.draw.line(layer, ink, (mx - 0.95 * size, my - 0.55 * size), (mx + 0.9 * size, my + 0.1 * size), max(1, int(0.12 * size)))
+            pygame.draw.circle(layer, (255, 250, 210, int(255 * leave)), (mx + 0.38 * size, my - 0.12 * size), max(1, 0.24 * size))
+            pygame.draw.circle(layer, ink, (mx + 0.42 * size, my - 0.1 * size), max(1, 0.12 * size))
+            pygame.draw.ellipse(layer, ink, (mx - 0.3 * size, my + 0.28 * size, 0.6 * size, (0.3 + 0.25 * beat) * size))
+            surf.blit(layer, (ox, oy), special_flags=SMOOTH)
         for b in (arrival.SUNK, arrival.ENTERS, *arrival.BEATS, arrival.WAKES):         # every beat sends out a ring
             t = (time - b) / (1.6 if b == arrival.WAKES else 0.9)
             if 0 < t < 1:
@@ -1657,6 +1686,9 @@ class Flight:
                         shade = np.minimum(shade + (np.array(color) - shade) * max(0.0, (lit - 0.45) / 0.55), 255)
                     pygame.draw.polygon(surf, shade, shape)
                     pygame.draw.circle(surf, shade, ((a[m][0] + b[m][0]) / 2, (a[m][1] + b[m][1]) / 2), math.hypot(a[m][0] - b[m][0], a[m][1] - b[m][1]) / 2)
+        if beast.gulp and r > 2:                                     # gold went in
+            k = beast.gulp
+            pygame.draw.circle(surf, tuple(int(c * k) for c in (255, 200, 80)), (x, y), r + (4 + 26 * (1 - k)) * z, max(1, int(3 * k * z)))
         for beam in beast.beams:
             self.draw_radiation(surf, hole, beam)
         awake = beast.phase not in ("arms", "beams")

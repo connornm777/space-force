@@ -1,20 +1,21 @@
-"""How the last fight begins: a ship of black magic comes by, with the pirate and his cursed treasure on deck. He drops the treasure
-into the hole and jumps in after it out of greed. That is what wakes the hole up."""
+"""How the last fight begins: a ship of black magic comes by, with a pirate who is after the gold around the hole. The lump he
+reels in knocks his chest of cursed treasure overboard. It falls into the hole, and he jumps in after it. His greedy soul is what wakes the hole up."""
 import math
 
 import numpy as np
 
 from ending import smooth
 
-LINES = ((1.2, "Something is coming, and it is not on any chart."), (4.4, "\"Arr! All the cursed gold in the sky, and all of it MINE!\""),
-         (7.7, "\"No! No, no, no! Me treasure!\""), (11.7, "The hole swallows the gold, and the curse with it."), (13.4, "\"That be MY gold! Give it BACK!\""),
-         (17.6, "Now the dark has tasted greed."), (20.9, "It wants more."), (23.6, "It wants everything."))
+LINES = ((1.0, "Gold circles the black hole. And gold brings pirates."), (4.0, "\"Arr! Every last lump of it goes in me cursed chest!\""),
+         (7.7, "\"No! No, no, no! Me treasure!\""), (11.7, "The hole swallows the chest, and the curse with it."), (13.4, "\"That be MY gold! Give it BACK!\""),
+         (16.9, "Nothing is left of him but a greedy soul."), (18.9, "And now the dark has one."), (20.9, "It wants more."), (23.6, "It wants everything."))
 OPENS, DROPS, SUNK = 4.2, 7.5, 11.5        # seconds until the chest opens, slides off the deck, and is in the hole
 JUMPS, ENTERS = 13.2, 16.4                 # until he jumps after it, and is in there as well
 WAKES, GROWN, LOOKS, LASTS = 20.6, 23.2, 22.8, 27.0       # the arms burst out, are as long as they get, the eye opens, and the pilot has the view back
 BEATS = (17.4, 18.6, 19.5, 20.1, 20.4)     # of its heart, faster and faster
 FAR, NEAR, TURNS = 620.0, 330.0, 0.45      # how far out it appears and stays, and how much of a circle it flies in between
 SIZE = 75.0                                # half the length of its hull
+HAULS, KNOCKS = 1.8, DROPS - 0.4           # he harpoons a lump of gold, and it hits the hull
 SINKS = 15.0                               # when the empty ship begins to fall in, too
 ARMS_FROM = 20.0                           # length of the arms when they burst out
 CLEAR = 200.0                              # rocks this close to the pilot's ship turn to dust
@@ -22,6 +23,7 @@ CLEAR = 200.0                              # rocks this close to the pilot's shi
 
 class Arrival:
     def __init__(self, world):
+        self.haul = world.haul                     # the lump of gold he reels in
         self.hole, self.time, self.woken, self.inside = world.bodies[0], 0.0, False, False
         craft = world.player
         self.side = math.atan2(*(craft.pos - self.hole.pos)[::-1]) if craft else 0.0
@@ -107,6 +109,20 @@ class Arrival:
         return self.fall(DROPS, SUNK, (-30.0, 12.0))
 
     @property
+    def lump(self):
+        """Where the lump of gold is that he reels in. It swings into the hull, and falls into the hole as well."""
+        if HAULS < self.time < KNOCKS:
+            k = (self.time - HAULS) / (KNOCKS - HAULS)
+            return self.pos + np.array([0.0, -25.0]) + (1 - k ** 2.5) * (self.hole.pos - self.pos) * 0.62 + 45 * math.sin(math.pi * k) * np.array([1.0, 0.3])
+        return self.fall(KNOCKS, SUNK + 0.6, (0.0, -25.0)) if self.time >= KNOCKS else None
+
+    @property
+    def soul(self):
+        """His soul on its way from the edge of the hole to its heart: (distance from the middle as a share of the radius, angle), or None."""
+        k = (self.time - ENTERS) / 1.9
+        return ((1 - smooth(k)) * 0.8, self.side + 2.0 - 7 * smooth(k)) if k >= 0 and self.time < WAKES + 0.5 else None
+
+    @property
     def man(self):
         return self.fall(JUMPS, ENTERS, (-45.0, 45.0))
 
@@ -128,7 +144,7 @@ class Arrival:
         if self.over:
             return
         before, self.time = self.time, self.time + dt
-        for moment, sound in ((OPENS, "coins"), (OPENS + 1.2, "coins"), (DROPS - 0.4, "clank"), (DROPS, "help"), (JUMPS, "help"), (SUNK, "swallow"), (SUNK, "hole-go"),
+        for moment, sound in ((HAULS, "harpoon"), (KNOCKS, "thud"), (KNOCKS, "rock-small"), (ENTERS + 0.4, "voice"), (OPENS, "coins"), (OPENS + 1.2, "coins"), (DROPS - 0.4, "clank"), (DROPS, "help"), (JUMPS, "help"), (SUNK, "swallow"), (SUNK, "hole-go"),
                               *((b, "thud") for b in BEATS), (LOOKS, "gnaw")):
             if before < moment <= self.time:
                 world.noise(sound, self.hole.pos if moment >= SUNK else self.pos)
