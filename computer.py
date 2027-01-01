@@ -7,8 +7,9 @@ import math
 
 import numpy as np
 
-from controls import Controls
+from controls import NEEDS, Controls
 from craft import TURN_SPEED, perp
+from parts import PART_TYPES
 
 SIDES = {"forward": (0, 1), "back": (0, -1), "left": (-1, 0), "right": (1, 0)}    # as seen on the ship
 STOPPED = 0.6                        # speed that counts as standing still
@@ -19,6 +20,7 @@ WHEELS_DOWN = 30.0                   # below this height, auto-balance keeps the
 BESIDE, ORBIT, PASS = 12.0, 80.0, 60.0         # gaps kept to what it flies to, to a planet it flies to, and to planets on the way
 LOW = 40.0                           # things below this height are met from above
 FASTEST, BRAKING, FLIP = 150.0, 0.5, 2.5       # top speed on the way, share of the engines planned for braking, seconds to turn round
+SWING = 6.0                          # most acceleration at the ends of the ship while it turns by itself; long ships break otherwise
 REFRESH = 1.0                        # seconds between looks at what the ship can do
 
 
@@ -26,11 +28,17 @@ def wrap(angle):
     return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
+def aboard(craft, maneuver):
+    """Whether the ship has the flight computer for this. The hidden ships can do everything."""
+    return craft.droplet or any(p.kind == NEEDS[maneuver] for p in craft.parts)
+
+
 class Computer:
     def __init__(self, controls=None):
         self.controls = controls or Controls()     # holds the auto-balance switch
-        self.mode = None             # "along", "against", "hover" or "follow"
+        self.mode = None             # "hover" or "follow"
         self.heading = None          # the angle being held
+        self.caught = 0              # the turn key that is stopping a spin by hand, 1 for left and -1 for right
         self.goal = None             # what "follow" flies to: a planet, or radar.token of a ship or rock
         self.there = False           # whether it has got there
         self.known, self.looked = None, -1e9
@@ -45,6 +53,9 @@ class Computer:
         """A maneuver key was pressed: switch it on, or off if it was on. `goal` is what the mouse is on, for "follow"."""
         craft = world.player
         if craft is None:
+            return
+        if not aboard(craft, name):
+            world.events.append(f"That needs a {PART_TYPES[NEEDS[name]].name.lower()} on the ship")
             return
         if name == "steady":
             self.controls.steady, self.heading = not self.controls.steady, None
@@ -78,6 +89,8 @@ class Computer:
         if craft is None:
             return (0.0, 0.0), None
         self.able(world, craft)
+        if self.mode and not aboard(craft, self.mode):           # it was shot off
+            self.mode = None
         push = np.array([("right" in stick) - ("left" in stick), ("forward" in stick) - ("back" in stick)], float)
         turning = ("turn left" in stick) - ("turn right" in stick)
         craft.drive, craft.brake = int(push[0]), "back" in stick or self.mode == "hover" and not push[1] > 0
@@ -89,7 +102,7 @@ class Computer:
                     return (0.0, 0.0), None
                 self.mode = None
         moving = push.any()
-        if self.mode in ("along", "against") and turning or self.mode == "follow" and (turning or moving):
+        if self.mode == "follow" and (turning or moving):
             self.mode = None                  # the pilot takes over
         if self.mode == "follow":
             return self.follow(world, craft)
@@ -102,20 +115,21 @@ class Computer:
     # ------------------------------------------------------------ pointing
 
     def attitude(self, world, craft, turning):
-        if turning:
+        steady = self.controls.steady and aboard(craft, "steady")
+        if not turning:
+            self.caught = 0
+        else:
             self.heading = None
-            return turning
-        speed = math.hypot(*craft.vel)
-        if self.mode in ("along", "against") and speed > 1:
-            way = craft.vel if self.mode == "along" else -craft.vel
-            return self.point(craft, way, (0, 1))
-        if self.controls.steady and craft.wheels.any():
+            if not steady:                     # by hand, turning against a spin stops it. Press again to turn the other way
+                self.caught = turning if craft.spin * turning < -0.03 or self.caught == turning else 0
+            return 0 if self.caught else turning
+        if steady and craft.wheels.any():
             body = world.nearest_body(craft.pos)
             tilted = float(craft.rotation()[:, 1] @ (craft.pos - body.pos)) < 0.8 * math.hypot(*(craft.pos - body.pos))
             if (tilted or not craft.rolling) and world.altitude(craft.pos, body) < WHEELS_DOWN and not body.deadly:
                 self.heading = None
                 return self.point(craft, craft.pos - body.pos, (0, 1))      # a car lands on its wheels, and rolls back onto them
-        if not self.controls.steady or craft.landed:
+        if not steady or craft.landed:
             self.heading = None
             return None
         if self.heading is None:
@@ -132,7 +146,7 @@ class Computer:
         """Spin towards an angle, slowing down in time to stop there."""
         off = wrap(angle - craft.angle)
         torque = max(self.known["turn"] if self.known else 0.0, 0.3 * craft.wheel_torque)
-        spin = min(0.95 * TURN_SPEED, math.sqrt(0.8 * torque / craft.inertia * abs(off)), 2.5 * abs(off))
+        spin = min(0.95 * TURN_SPEED, math.sqrt(SWING / craft.radius), math.sqrt(0.8 * torque / craft.inertia * abs(off)), 2.5 * abs(off))
         return math.copysign(spin, off) / TURN_SPEED
 
     # ------------------------------------------------------------ holding a speed
@@ -174,8 +188,10 @@ class Computer:
         rise = craft.pos - ground.pos
         high = math.hypot(*rise) - ground.radius - craft.radius
         rise = rise / max(math.hypot(*rise), 1e-6)
-        least = CLIMB if craft.landed else -math.sqrt(2 * power * max(0.0, high - 5))     # never into the ground
+        least = CLIMB if craft.landed else -math.sqrt(2 * power * max(0.0, high - (5 if low else 25)))     # never into the ground
         wanted = wanted + rise * max(0.0, least - float(wanted @ rise))
+        if float(craft.vel @ rise) < 1.1 * least - 1:          # falling too fast: everything else can wait
+            wanted = craft.vel + rise * (CLIMB - float(craft.vel @ rise))
         return self.hold_speed(world, craft, wanted, fall)
 
     def around(self, world, craft, place):

@@ -9,8 +9,9 @@ import career
 import levels
 import missions
 import warp
-from controls import ACTIONS, MANEUVERS, Controls
+from controls import ACTIONS, MANEUVERS, NEEDS, Controls
 from craft import full_thrust_stress
+from computer import aboard
 from parts import DIRS, ENGINES, PART_TYPES, SECTIONS, Design, Part, draw_part
 from ui import (ACCENT, BAD, DIM, INK, LINE, PANEL, RESERVED, WARN, Buttons, load_color, text, wrapped)
 
@@ -48,6 +49,7 @@ class Editor:
         self.doomed = None                 # the saved ship waiting for a yes before it is deleted
         self.scroll = 0                    # first ship shown in the list
         self.note = ""
+        self.briefing = 100                # height of the box with the next mission
         self.career = career               # None where there is only the sandbox
         self.parked = None                 # the sandbox's ship and level, while in the career
         self.open("scout")
@@ -503,7 +505,7 @@ class Editor:
     def draw_briefing(self, surf, area):
         """The next mission, how to build for it, and what the last win unlocked. Returns the y below it."""
         m, fresh = self.start, self.career.fresh
-        box = pygame.Rect(0, 10, min(620, area.width - 20), 100 if fresh else 78)
+        box = pygame.Rect(0, 10, min(620, area.width - 20), self.briefing)
         box.centerx = area.centerx
         pygame.draw.rect(surf, PANEL, box, border_radius=8)
         pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
@@ -513,7 +515,8 @@ class Editor:
             text(surf, "done", (box.right - 14, y + 2), GOOD, 20, "topright")
         y = wrapped(surf, career.STEPS[m.key][1], (x, y + 22), box.width - 28, DIM, 19)
         if fresh:
-            text(surf, career.news(fresh), (x, box.bottom - 24), WARN, 20)
+            y = wrapped(surf, career.news(fresh), (x, y + 4), box.width - 28, WARN, 19)
+        self.briefing = y + 8 - box.y              # its height, for the next frame
         return box.bottom + 8
 
     def draw_left(self, surf):
@@ -536,7 +539,7 @@ class Editor:
             text(surf, title, (14, y), DIM, 17)
             y += 13
             for kind in kinds:
-                r = self.buttons.add(surf, (12, y, LEFT - 24, row - 1), f"       {PART_TYPES[kind].name}",
+                r = self.buttons.add(surf, (12, y, LEFT - 24, row - 1), f"       {PART_TYPES[kind].name.removesuffix(' flight computer')}",
                                      lambda kind=kind: self.pick(kind), self.tool == kind, INK, "left")
                 draw_part(surf, Part(kind, 0, 0), cell_mapper((r.x + 20, r.centery), 16, self.rot if self.tool == kind else 0))
                 if self.in_career and kind in self.career.fresh:
@@ -664,8 +667,11 @@ class Editor:
             if r.collidepoint(pygame.mouse.get_pos()):
                 self.peek = name
         y += 83
-        on = self.controls.steady
-        self.buttons.add(surf, (x, y, wide, 26), f"Auto-balance: {'on' if on else 'off'}", self.flip_balance, on)
+        if self.locked("balance"):
+            return y
+        fitted = aboard(self.craft, "steady")
+        on = self.controls.steady and fitted
+        self.buttons.add(surf, (x, y, wide, 26), f"Auto-balance: {'on' if on else 'off' if fitted else 'no computer for it'}", self.flip_balance, on)
         return y + 36
 
     def flip_balance(self):
@@ -694,18 +700,20 @@ class Editor:
             return f"{fires}  ({self.able[name] / self.craft.mass / level.gravity:.1f}x weight)", False
         if name in ("turn left", "turn right"):
             return "reaction wheel" + (f", {fires}" if fires else ""), False
+        if name in NEEDS and not aboard(self.craft, name):
+            return f"Needs a {PART_TYPES[NEEDS[name]].name.lower()} on the ship", True
         if name == "follow" and best == 0:
             return "Needs an engine on automatic", True
         if name == "hover" and best < 1.05 * self.craft.mass * level.gravity:
             return f"Too weak to hover at {level.name if level.grounded else 'Home'}. May work on small moons" if best else "Needs an engine on automatic", True
         return {"steady": f"Now {'on' if self.controls.steady else 'off'}. Stops the ship turning whenever you are not", "follow": "Put the mouse on a ship, rock or planet first. Ends when you push or turn",
-                "along": "Nose forward along your path", "against": "Nose backward, ready to brake",
                 "hover": "Stops and holds still. Then forward climbs, back lands softly, sideways drifts"}[name], False
 
     def draw_flight_keys(self, surf):
         """Every flight key, what it does on this ship, and a button to change it."""
         area, row = self.grid_area(), 46
-        box = pygame.Rect(0, 0, min(640, area.width - 20), 104 + row * len(ACTIONS))
+        names = [name for name in ACTIONS if not (name in NEEDS and self.locked(NEEDS[name]))]      # no spoilers
+        box = pygame.Rect(0, 0, min(640, area.width - 20), 104 + row * len(names))
         box.center = area.center
         pygame.draw.rect(surf, PANEL, box, border_radius=8)
         pygame.draw.rect(surf, LINE, box, 1, border_radius=8)
@@ -713,7 +721,7 @@ class Editor:
         self.buttons.add(surf, (box.right - 150, box.y + 12, 130, 28), "Usual keys", self.controls.reset)
         below = wrapped(surf, "The flight computer fires whichever engines can do what you ask. Give an engine its own key "
                         "to run it by hand instead. Click a key to change it.", (box.x + 20, box.y + 46), box.width - 40)
-        for i, name in enumerate(ACTIONS):
+        for i, name in enumerate(names):
             y = below + 10 + row * i
             waiting = self.rebinding == name
             self.buttons.add(surf, (box.x + 20, y, 110, 34), "Press a key" if waiting else self.controls.keys[name].upper() or "none",

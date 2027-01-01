@@ -278,7 +278,7 @@ class LevelMenu:
 
         text(surf, "Career" if progress else "Choose a level", (left, 20), INK, 36)
         if progress:
-            text(surf, "Every mission is open again" if progress.finished else "Win a mission to open the next one and unlock new parts", (left + 100, 31), DIM)
+            text(surf, "Every mission is open again" if progress.finished else "Win a mission to open the next one. Every level you beat unlocks new parts", (left + 100, 31), DIM)
             self.buttons.add(surf, (w - left - 260, 20, 150, 28), "Lose all progress?" if self.sure else "Start over", self.start_over,
                              color=WARN if self.sure else INK)
         chosen = levels.title(self.editor.start)
@@ -315,7 +315,7 @@ class LevelMenu:
                 note = ""
             elif progress:
                 gains = (career.LEFT_OUT,) if item is missions.MISSIONS[-1] else career.STEPS[item.key][0]
-                note = "New: " + career.named(gains) if gains else ""
+                note = "New: " + career.named(gains, 2) if gains else ""
             else:
                 ships = [s for s in item.ships if s in self.editor.names]
                 note = "Good ships: " + ", ".join(ships) if ships else ""

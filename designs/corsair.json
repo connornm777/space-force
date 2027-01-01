@@ -29,5 +29,7 @@
   {"kind": "solar", "x": 3, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 7},
   {"kind": "solar", "x": 3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 7},
   {"kind": "solar", "x": -3, "y": -1, "rot": 0, "keys": [], "toggle": false, "layout": 7},
-  {"kind": "solar", "x": -3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 7}
+  {"kind": "solar", "x": -3, "y": -2, "rot": 0, "keys": [], "toggle": false, "layout": 7},
+  {"kind": "balance", "x": 0, "y": 3, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "hover", "x": 0, "y": 4, "rot": 0, "keys": [], "toggle": false, "layout": 8}
 ]

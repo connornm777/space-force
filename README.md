@@ -13,7 +13,7 @@ Or play it in the browser at https://connornm777.github.io/space-force/
 ## Career and sandbox
 
 In the **career** you start in the hangar with just a command module. Build your first ship from guns, thrusters, tanks and struts, and fly the first mission. Each win opens the next
-mission and unlocks parts that help with it, so rebuild your ship in between. Parts and missions you have not unlocked yet stay hidden. The hangar shows advice for the
+mission, and beating a level unlocks a set of new parts (two bosses give you what you need just before them), so rebuild your ship in between. Parts and missions you have not unlocked yet stay hidden. The hangar shows advice for the
 next mission, and **Launch** always flies that one. Win them all to get the droplet and to fly any mission again. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
 
 The **sandbox** has the parts and missions you have reached in the career, in any order, with the ready-made ships you can build and free flights
@@ -43,6 +43,9 @@ of the hangar switch between them, and each keeps its own ship.
 | Side thruster | For turning, sliding and braking. Burns a quarter of the fuel for the same push. |
 | Ion thruster | Gentle, burns no fuel. One solar panel makes enough power to run one without stopping. |
 | Wheel | Drives and brakes on the ground, with springs for bumps and landings. Needs no fuel or battery. |
+| Balance flight computer | Stops any spin when you are not turning. Unlocks after level 1. |
+| Hover flight computer | Stops the ship and holds it in the air. Unlocks after level 2. |
+| Trajectory flight computer | Flies to what the mouse is on and stays with it. Unlocks after level 3. |
 | Gyroscope | Takes up the ship's spin, so it turns harder and stays steady without burning fuel. |
 | Stage separator | Cuts the weld on its yellow side and pushes the halves apart. |
 | Strut, armor | Bracing, and protection from knocks. |
@@ -72,14 +75,12 @@ so the ship goes straight even if it is lopsided. The same keys fly every ship:
 | --- | --- |
 | `W` `S` `A` `D` | Push forward, back, left, right |
 | `Q` `E` | Turn |
-| `Z` Auto-balance | On from the start. Thrusters stop any spin and hold the heading whenever you are not turning. Press to switch it off or on; also in the hangar |
-| `X` Hover | Stops and holds still, also over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
-| `C` Along path | Points the nose along your path |
-| `F` Fly to | Flies to the ship, rock or planet the mouse is on, then stays beside it at its speed. Goes around planets, but not around rocks. Pushing or turning ends it |
+| `Z` Balance | Needs a balance flight computer. Stops any spin and holds the heading whenever you are not turning. On from the start; press to switch it off or on, also in the hangar |
+| `X` Hover | Needs a hover flight computer. Stops and holds still, also over the ground. Then `W` climbs, `S` lands softly, `A`/`D` drift |
+| `F` Fly to | Needs a trajectory flight computer. Flies to the ship, rock or planet the mouse is on, then stays beside it at its speed. Goes around planets, but not around rocks. Pushing or turning ends it |
 | `A` `D` `S` with wheels on the ground | Drive left, drive right, brake |
-| `V` Against path | Points the nose backward along your path |
 
-The arrow keys also push and turn. All of these can be changed in the hangar.
+Without a balance computer a turning ship keeps turning: hold the other turn key and it stops. The arrow keys also push and turn. All of these can be changed in the hangar.
 
 **Manual engines.** An engine without a key is automatic. Give it a key (`E` in the hangar) and
 only that key fires it; the computer leaves it alone. *Automatic* hands it back. Automatic ion
@@ -111,7 +112,7 @@ A short scene opens each boss fight. Nothing else moves while it plays, and a cl
 The comet, the mothership, the giants, the queen and the last boss have their own music, which repeats until the fight is over.
 Only the hangar refuels, recharges, restocks and repairs a ship. Anywhere else a landing is just a rest.
 
-**Turning.** Spin is conserved: with Auto-balance off, let go and the ship keeps turning. The command
+**Turning.** Spin is conserved: without a balance flight computer, let go and the ship keeps turning. The command
 module turns the ship with a small reaction wheel that spins up the opposite way, and gyroscopes add
 much stronger ones. When they are full (see the Wheel bar) only thrusters can turn you further.
 
