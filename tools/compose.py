@@ -1,4 +1,4 @@
-"""Makes the music of the levels and of the comet in music/: python tools/compose.py [track ...]
+"""Makes the music of the levels, the comet and the queen in music/: python tools/compose.py [track ...]
 
 The game does not need this, only whoever wants to change the tunes. Every track is written out below as notes, played
 by FluidSynth with the free FluidR3 sound bank plus a few sounds worked out here, and mixed so that its end runs into
@@ -79,7 +79,7 @@ class Track:
         self.loud = loud
         self.swing, self.room = swing, (echo, dark)
         self.rng = np.random.default_rng(seed)
-        self.voices, self.waves = {}, []
+        self.voices, self.waves, self.nest = {}, [], {}
 
     # ---------------------------------------- writing notes down
 
@@ -188,25 +188,104 @@ class Track:
                     out[:, :n - fits] += sound[fits:] * side
         self.add(out, level, **mix)
 
-    def theremin(self, bar, text, level, **mix):
-        """One gliding, trembling voice."""
-        t = np.arange(self.n) / RATE
-        want, loud = np.full(self.n, np.nan), np.zeros(self.n)
+    def ondes(self, bar, text, level, up=0, glide=0.07, depth=0.4, tone=(1, 0.32, 0.2, 0.09, 0.05, 0.02), strings=0.35, **mix):
+        """An ondes Martenot: one voice that glides between notes, swells on each and starts to tremble as it is held. "E4>B4:2"
+        slides all the way. `strings` is how much its second loudspeaker, strung like a lyre, rings along."""
+        n, t = self.n, np.arange(self.n) / RATE
+        want, loud, shake = np.full(n, np.nan), np.zeros(n), np.zeros(n)
         beat = bar * 4
         for word in text.replace("|", " ").split():
             key, length = word.split(":")
-            a, b = int(beat * self.beat * RATE), int((beat + float(length)) * self.beat * RATE)
+            a, b = round(beat * self.beat * RATE), min(n, round((beat + float(length)) * self.beat * RATE))
             if key != "r":
-                want[a:b], loud[a:b] = pitch(key), 1
+                ends = [pitch(k) + up for k in key.split(">")]
+                first, last = ends[0], ends[-1]
+                x, held = np.linspace(0, 1, b - a), np.arange(b - a) / RATE
+                want[a:b] = first + (last - first) * (x - np.sin(2 * np.pi * x) / (2 * np.pi))
+                loud[a:b] = 0.45 + 0.55 * np.sin(np.pi * np.minimum(1, 0.12 + 0.88 * x) ** 0.75)
+                shake[a:b] = np.clip((held - 0.25) / 0.7, 0, 1)
             beat += float(length)
         good = np.flatnonzero(~np.isnan(want))
-        want = want[good[np.clip(np.searchsorted(good, np.arange(self.n)), 0, len(good) - 1)]]
+        want = want[good[np.clip(np.searchsorted(good, np.arange(n)), 0, len(good) - 1)]]      # in a rest the hand moves on to the next note
         def smooth(x, seconds):
             return shape(x, lambda f: np.exp(-(f * seconds * 2) ** 2))
-        glide, loud = smooth(want, 0.09), np.clip(smooth(loud, 0.15), 0, 1)
-        phase = 2 * np.pi * np.cumsum(hertz(glide + 0.28 * np.sin(2 * np.pi * 5.3 * t))) / RATE
-        wave = loud * (np.sin(phase) + 0.22 * np.sin(2 * phase) + 0.07 * np.sin(3 * phase))
-        self.add(np.stack([wave, wave]), level, **mix)
+        bend = depth * smooth(shake, 0.1) * np.sin(2 * np.pi * (5.6 * t + 0.25 * np.sin(2 * np.pi * 0.31 * t)))
+        phase = 2 * np.pi * np.cumsum(hertz(smooth(want, glide) + bend)) / RATE
+        wave = np.clip(smooth(loud, 0.06), 0, 1) * sum(a * np.sin(k * phase) for k, a in enumerate(tone, 1))
+        ring = np.zeros(n)
+        m = 4 * RATE
+        for key in range(52, 77):
+            ring[:m] += np.sin(2 * np.pi * hertz(key) * t[:m] + key * key) * np.exp(-t[:m] / 1.1) * np.minimum(1, t[:m] / 0.01)
+        echo = fft.irfft(fft.rfft(wave) * fft.rfft(ring), n)
+        wave = np.stack([wave, wave]) / wave.std() + strings * np.stack([echo, np.roll(echo, 700)]) / echo.std()
+        self.add(wave, level, **mix)
+
+    # ---------------------------------------- insects
+
+    def put(self, name, beat, sound, pan=0.0):
+        """Collect short sounds under a name. `settle` puts them in the mix."""
+        out = self.nest.setdefault(name, np.zeros((2, self.n)))
+        sound = sound * np.stack([np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)]).reshape(2, -1)
+        start = round(beat % self.beats * self.beat * RATE)
+        fits = min(sound.shape[1], self.n - start)
+        out[:, start:start + fits] += sound[:, :fits]
+        out[:, :sound.shape[1] - fits] += sound[:, fits:]
+
+    def settle(self, name, level, **mix):
+        self.add(self.nest.pop(name), level, **mix)
+
+    def ticks(self, seconds):
+        n = int(seconds * RATE)
+        return np.arange(n) / RATE, np.linspace(0, 1, n)
+
+    def click(self, name, beat, size=1.0, force=1.0, pan=0.0):
+        """A mandible snapping shut. Large ones sound lower."""
+        t, _ = self.ticks(0.05)
+        f = 2100 / size * self.rng.uniform(0.94, 1.06)
+        sound = np.sin(2 * np.pi * f * t) * np.exp(-t / (0.004 * size)) + 0.6 * np.sin(2 * np.pi * 2.63 * f * t) * np.exp(-t / (0.002 * size))
+        self.put(name, beat, force * (sound + 0.5 * self.rng.standard_normal(len(t)) * np.exp(-t / 0.0015)), pan)
+
+    def scuttle(self, name, beat, length, count, size=1.0, pan=0.0, force=1.0):
+        """Many small legs, passing from one side to the other."""
+        for i in range(count):
+            x = i / count
+            self.click(name, beat + length * (x + 0.25 * self.rng.random() / count), size * self.rng.uniform(0.7, 1.2),
+                       force * (0.3 + 0.7 * np.sin(np.pi * x)) * self.rng.uniform(0.6, 1), pan * (2 * x - 1))
+
+    def chirr(self, name, beat, length, f=4200, teeth=62, force=1.0, pan=0.0):
+        """A wing drawn over a comb."""
+        t, x = self.ticks(length * self.beat)
+        comb = np.maximum(0, np.sin(2 * np.pi * teeth * t * (1 + 0.12 * x))) ** 3
+        sound = np.sin(2 * np.pi * f * t + 2.2 * np.sin(2 * np.pi * f * 0.37 * t)) + 0.5 * np.sin(2 * np.pi * 1.52 * f * t)
+        self.put(name, beat, force * sound * comb * np.sin(np.pi * x ** 0.6) ** 0.7, pan)
+
+    def wings(self, name, beat, length, key="G3", turn=2.0, force=1.0, pan=0.9):
+        """Something flies past. `turn` is how far its pitch drops, in semitones."""
+        t, x = self.ticks(length * self.beat)
+        note = pitch(key) - turn * np.tanh(6 * (x - 0.5)) / 2 + 0.35 * np.sin(2 * np.pi * 7.3 * t) + 0.2 * np.sin(2 * np.pi * 11.9 * t)
+        phase = np.cumsum(hertz(note)) / RATE
+        sound = sum(np.sin(2 * np.pi * k * phase + k * k) * a for k, a in ((1, 0.5), (2, 1), (3, 0.8), (4, 0.9), (5, 0.5), (7, 0.4), (9, 0.3), (12, 0.2)))
+        side = pan * np.tanh(5 * (x - 0.5))
+        near = np.sin(np.pi * x) ** 2
+        self.put(name, beat, force * sound * near, side)
+
+    def buzz(self, name, beat, length, keys, flutter=27.0, force=1.0):
+        """A swarm holding a note: many wings, never quite together."""
+        t, x = self.ticks(length * self.beat)
+        edge = np.minimum(1, t / 0.02) * np.minimum(1, (t[-1] - t) / 0.05)
+        for key in keys.split():
+            for side in (-0.8, -0.3, 0.3, 0.8):
+                f = hertz(pitch(key) + self.rng.normal(0, 0.12))
+                phase = f * t + self.rng.random() + 0.12 * np.sin(2 * np.pi * self.rng.uniform(4, 9) * t)
+                beatwing = 0.55 + 0.45 * np.sin(2 * np.pi * flutter * self.rng.uniform(0.94, 1.06) * t + side)
+                self.put(name, beat, force * edge * beatwing * (2 * (phase % 1) - 1), side)
+
+    def screech(self, name, beat, length, high="D6", low="G4", force=1.0, pan=0.0):
+        t, x = self.ticks(length * self.beat)
+        note = pitch(low) + (pitch(high) - pitch(low)) * np.sin(np.pi * x ** 0.45) + 0.7 * np.sin(2 * np.pi * 31 * t)
+        phase = 2 * np.pi * np.cumsum(hertz(note)) / RATE
+        sound = np.sin(phase + 1.8 * np.sin(1.41 * phase) + 0.8 * np.sin(2.77 * phase))
+        self.put(name, beat, force * sound * np.sin(np.pi * x ** 0.5) * (0.7 + 0.3 * np.sin(2 * np.pi * 47 * t)), pan)
 
     def falling(self, octaves, level, **mix):
         """Tones that sink for ever without getting lower: each fades in high up and out far below."""
@@ -392,107 +471,245 @@ def rust():
 
 
 def roswell():
-    """Level 3. E minor with a lazy swing: a farm at night, crickets, and somebody whistling up there."""
-    t = Track("12-level-roswell", 100, 56, swing=1 / 6, echo=2.2, seed=3)
-    t.voice("vibes", 11, -25, 0.25, 0.3, 0.12)
-    t.voice("bass", 32, -23, 0, 0.06, high=2200)
-    t.voice("guitar", 25, -28, -0.35, 0.2, 0.05, high=7000)
-    t.voice("harmonica", 22, -26, -0.1, 0.4, 0.15, swell=50, high=4200)
-    t.voice("kit", 40, -27.5, 0.05, 0.12, drums=True, high=9000)
-    t.voice("wood", 12, -31, 0.4, 0.25, 0.2, high=6000)
-    A = [("E2", "B1", "G3 B3 D4 F#4"), ("E2", "G2", "G3 B3 D4 E4"), ("G2", "D2", "G3 Bb3 D4 A4"), ("G2", "F#2", "G3 Bb3 D4 F4"),
-         ("E2", "B1", "G3 B3 D4 F#4"), ("E2", "D2", "G3 B3 D4 E4"), ("Bb1", "F2", "F3 Bb3 D4 A4"), ("B1", "F#2", "F#3 A3 D#4 A4")]
-    B = [("A1", "E2", "G3 C4 E4 B4"), ("A1", "C2", "G3 C4 E4 A4"), ("E2", "B1", "G3 B3 D4 F#4"), ("E2", "G2", "G3 B3 D4 E4"),
-         ("F2", "C2", "F3 A3 C4 E4"), ("F2", "A2", "F3 A3 C4 F4"), ("B1", "F#2", "F#3 A3 C4 D#4"), ("B1", "D#2", "F#3 A3 B3 D#4")]
-    plan = [A, A, A, B, A, B, A]
-    pads = []
-    for part, row in enumerate(plan):
-        for i, (one, three, keys) in enumerate(row):
-            bar = part * 8 + i
-            pads.append((bar * 4, 4, keys))
-            t.note("bass", bar * 4, one, 1.6, 82)
-            t.note("bass", bar * 4 + 2, three, 1.3, 72)
-            if part not in (0, 4):
-                t.note("bass", bar * 4 + 3.5, pitch(row[(i + 1) % 8][0]) + (1 if i % 2 else -1), 0.4, 54)       # leans into the next bar
-            if part:
-                for at, long in ((1, 0.35), (3, 0.35)) if part != 4 else ((0, 3.5),):
-                    for k, key in enumerate(keys.split()):
-                        t.note("guitar", bar * 4 + at + k * 0.03, key, long, 58)
-        bars = range(part * 8, part * 8 + 8)
-        if part in (1, 2, 3, 5):
-            t.beatbox("kit", bars, {KICK: "o       .       ", RIDE: "o   . . o   . . ", SNARE: "    .       .   "})
-        elif part in (4, 6):
-            t.beatbox("kit", bars, {RIDE: ".   .   .   . . "})
-    t.pad(pads, -31, bright=2.5, wet=0.45, high=2600)
-    tune = ("E4:1 B4:1 F#5:2 | E5:1 B4:1.5 G4:.5 E4:1 | D5:1 Bb4:.5 A4:.5 G4:2 | r:1 G4:.5 Bb4:.5 D5:1 F5:1 | "
-            "E5:1 B4:1 F#5:2 | G5:1 F#5:.5 E5:.5 B4:2 | D5:1.5 Bb4:.5 F4:2 | D#5:1 B4:1 A4:.5 F#4:1.5")
-    t.line("vibes", 0, "r:2 F#5:1 B4:1 | r:4 | r:2 D5:1 Bb4:1 | r:4 | r:2 F#5:1 E5:1 | r:4 | r:2 A4:1 D5:1 | D#5:1 A4:3", 58)
-    t.line("vibes", 8, tune, 74)
-    t.line("harmonica", 16, tune.replace("F#5:2 | E5:1 B4:1.5 G4:.5 E4:1", "F#5:2 | E5:1 B4:3"), 72)
-    t.line("vibes", 16, "r:2.5 D5:.5 F#5:1 | r:4 | r:2.5 D5:.5 G5:1 | r:4 | r:2.5 D5:.5 B5:1 | r:4 | r:2.5 F5:.5 D5:1 | r:4", 52)
-    t.line("vibes", 24, "C5:1.5 B4:.5 A4:2 | E5:3 r:1 | D5:1.5 B4:.5 G4:2 | B4:3 r:1 | A4:1.5 C5:.5 E5:2 | F5:2 E5:1 C5:1 | D#5:2 C5:1 A4:1 | B4:3 r:1", 70)
-    t.theremin(32, "E5:4 | B5:3 r:1 | D5:4 | G5:3 r:1 | E5:4 | F#5:2 G5:2 | F5:4 | D#5:3 r:1", -26, pan=0.15, wet=0.7, delay=0.2, high=5000)
-    t.line("harmonica", 40, "C5:1.5 B4:.5 A4:2 | E5:3 r:1 | D5:1.5 B4:.5 G4:2 | B4:3 r:1 | A4:1.5 C5:.5 E5:2 | F5:2 E5:1 C5:1 | D#5:2 C5:1 A4:1 | B4:3 r:1", 70)
-    t.line("vibes", 48, tune, 62)
-    for bar in range(8, 48):                                                                    # tiptoes
-        if bar % 4 == 3 and bar // 8 != 4:
-            for i, key in enumerate(("B4", "G4", "E4")):
-                t.note("wood", bar * 4 + 2 + i * 0.5, key, 0.3, 56)
-    t.crickets(-42, wet=0.2)
-    return t
-
-
-def hive():
-    """Level 4. G minor, warm and dry: strings plucked over a drone and hand drums, a reed, and now and then small legs."""
-    t = Track("13-level-the-hive", 88, 48, echo=2.6, dark=5000, seed=4)
-    t.voice("oud", 24, -25, -0.2, 0.2, 0.12, high=6000)
-    t.voice("santur", 15, -29, 0.35, 0.35, 0.25, high=8000)
-    t.voice("reed", 69, -24, 0.05, 0.45, 0.12, swell=45, high=5000)
-    t.voice("horns", 60, -27, -0.2, 0.55, swell=10, high=2500)
-    t.voice("strings", 48, -29, 0.15, 0.5, swell=8, high=4000)
-    t.voice("bass", 32, -25, 0, 0.08, high=1500)
-    t.voice("drums", 48, -26, 0, 0.2, drums=True, high=6000)
-    t.voice("shakers", 0, -35.5, -0.3, 0.2, drums=True, high=9000)
-    t.voice("legs", 115, -38, 0.0, 0.4, 0.3, low=500, high=7000)
-    A = [("G2", "G3 Bb3 D4 G4"), ("G2", "G3 A3 D4 G4"), ("Ab2", "Ab3 C4 Eb4 G4"), ("G2", "G3 Bb3 D4 G4"),
-         ("G2", "G3 Bb3 D4 A4"), ("C2", "G3 C4 Eb4 G4"), ("Ab2", "Ab3 C4 Eb4 Ab4"), ("D2", "A3 C4 F#4 A4")]
-    B = [("Eb2", "G3 Bb3 Eb4 G4"), ("F2", "A3 C4 F4 A4"), ("G2", "Bb3 D4 G4 Bb4"), ("G2", "A3 D4 G4 A4"),
-         ("Eb2", "G3 Bb3 Eb4 Bb4"), ("F2", "A3 C4 F4 C5"), ("C2", "G3 C4 Eb4 G4"), ("D2", "A3 C4 F#4 A4")]
-    plan = [A, A, B, A, B, A]
+    """Level 3. E minor, at night on a farm. An ondes Martenot sings in the sky over plucked basses and a celesta, and the chords
+    move in ways that chords from Earth do not."""
+    t = Track("12-level-roswell", 92, 48, echo=3.6, dark=4200, seed=3)
+    t.voice("pizz", 45, -24, -0.1, 0.25, high=5000)
+    t.voice("bass", 32, -25, 0, 0.06, high=1600)
+    t.voice("celesta", 8, -30, 0.4, 0.45, 0.35, high=7000)
+    t.voice("harp", 46, -28, -0.4, 0.4, 0.15, high=6000)
+    t.voice("shiver", 44, -30.5, 0.2, 0.5, high=4500)
+    t.voice("clarinet", 71, -28, 0.15, 0.35, swell=10, high=3000)
+    t.voice("kit", 40, -32, 0.1, 0.2, drums=True, high=8000)
+    t.voice("gong", 14, -35, 0.3, 0.8, high=2500)
+    A = [("E2", "G4 B4 D#5 E5"), ("E2", "G4 B4 D5 E5"), ("C2", "G4 C5 D5 Eb5"), ("C2", "G4 C5 Eb5 G5"),
+         ("E2", "G4 B4 D#5 E5"), ("F2", "A4 C5 E5 F5"), ("B1", "F#4 A4 D#5 F#5"), ("B1", "F#4 A4 C5 D#5")]
+    B = [("A1", "A4 C5 E5 G5"), ("F2", "Ab4 C5 F5 G5"), ("E2", "G4 B4 E5 F#5"), ("C#2", "G#4 C#5 E5 G#5"),
+         ("A1", "A4 C5 E5 B5"), ("F2", "A4 C5 E5 F5"), ("Bb1", "F4 Bb4 D5 F5"), ("B1", "F#4 A4 B4 D#5")]
+    plan = [A, A, A, B, A, A]           # 0 something is up there, 1 tune, 2 tune for two, 3 the far side, 4 they talk, 5 tune
     pads = []
     for part, row in enumerate(plan):
         bars = range(part * 8, part * 8 + 8)
         for bar, (low, keys) in zip(bars, row):
-            pads.append((bar * 4, 4, keys))
-            if part:
-                t.note("bass", bar * 4, low, 1.4, 80)
-                t.note("bass", bar * 4 + 1.5, low, 0.9, 58)
-                t.note("bass", bar * 4 + 3, pitch(low) + 7, 0.8, 62)
-        order = (0, 2, 3, 2, 1, 2, 3, 1) if part % 2 else (0, None, 2, 3, None, 2, 1, None)
-        picked(t, "oud", bars, [k for _, k in row], order, 66, length=0.9)
-        if part in (2, 4):
-            picked(t, "santur", bars, [" ".join(k.split()) for _, k in row], (3, 2, 1, 2) * 4, 48, each=0.25, length=0.8)
-        if part:
-            t.beatbox("drums", bars, {LOWTOM: "x     o   x     ", TOM: "   .    o    . o" if part != 3 else "        o       "})
-            t.beatbox("shakers", bars, {SHAKER: ". . o . . . o ..", TAMB: "            .   "})
-        else:
-            t.beatbox("drums", bars, {LOWTOM: "o         .     "})
-    t.pad(pads, -30, bright=2.5, wet=0.4, high=2400)
-    t.pad([(b * 4, 16, "G2 D3") for b in range(0, 48, 4) if plan[b // 8] is A], -31, bright=5, attack=2.5, wet=0.3, high=1200)
+            root, notes = pitch(low), keys.split()
+            pads.append((bar * 4, 4, " ".join(f"{k[:-1]}{int(k[-1]) - 1}" for k in (notes[0], notes[1], notes[3]))))
+            if part in (0, 4):
+                t.note("bass", bar * 4, root + 12 if root < 33 else root, 3.6, 62)
+            else:                                                                               # on tiptoe
+                for at, up, force in ((0, 12, 84), (1, 19, 58), (2, 12, 72), (3, 19, 58), (3.5, 18, 44)):
+                    t.note("pizz", bar * 4 + at, root + up, 0.5, force)
+                t.note("bass", bar * 4, root + 12 if root < 33 else root, 1.5, 70)
+            if part in (1, 2, 5):
+                for k, i in enumerate((3, 1, 2, 0)):
+                    t.note("celesta", bar * 4 + 0.5 + k, pitch(notes[i]) + 12, 0.8, 52 - 4 * k)
+            if part == 3:
+                for k in range(8):
+                    t.note("harp", bar * 4 + k / 2, pitch(notes[(0, 1, 2, 3, 2, 3, 1, 2)[k]]) - 12 * (k < 2), 0.9, 66 if k == 0 else 50)
+            if part in (2, 3, 4):
+                for key in (notes[0], notes[1], notes[3]):
+                    t.note("shiver", bar * 4, pitch(key), 3.9, 56)
+        if part in (1, 2, 3, 5):
+            t.beatbox("kit", bars, {KICK: "o               ", RIDE: "    .       . . ", STICK: "            .   "})
+    t.pad(pads, -30, bright=2.5, attack=1.5, wet=0.5, high=1800)
+    tune = ("E4:1 B4:1 F#5:2 | E5:1.5 D#5:.5 B4:2 | C5:1 G4:1 D5:2 | C5>Eb5:2 G5:2 | "
+            "E4:1 B4:1 G5:2 | F5:1.5 E5:.5 C5:2 | D#5:1 F#5:1 A5:2 | A5>D#5:3 r:1")
+    far = "E5:1 C5:1 G5:2 | F5:1 C5:1 Ab5:2 | G5:1.5 F#5:.5 B4:2 | G#4>G#5:3 r:1 | E5:1 C5:1 B5:2 | A5:1.5 G5:.5 E5:2 | D5:1 F5:1 Bb5:2 | B5:3 r:1"
+    talk = ["B4>B5:2 r:2 | r:4 | G5>Eb5:1.5 D5:1 r:1.5 | r:4 | F#5>B5:1 B5>E5:2 r:1 | r:4 | A5>F#5:1 F#5>A5:1 D#5:1 r:1 | r:4",
+            "r:4 | E4>G4:1 G4>D4:2 r:1 | r:4 | Eb4>C5:2 G4:1 r:1 | r:4 | F4>C5:1 C5>A4:2 r:1 | r:4 | B3>B4:3 r:1"]
+    sky = dict(wet=0.6, delay=0.15, high=6000)
+    t.ondes(0, "r:4 | B4>E5:2 D#5:2 | r:4 | G4>D5:2 C5:2 | r:4 | C5>F5:2 E5:2 | r:2 F#4>D#5:2 | D#5:1 B4:2 r:1", -25, glide=0.12, pan=0.25, **sky)
+    t.ondes(8, tune, -20.5, pan=0.05, **sky)
+    t.ondes(16, tune, -21.5, up=12, depth=0.45, pan=0.2, tone=(1, 0.2, 0.08, 0.03), **sky)
+    t.ondes(16, "B3:4 | G4:4 | Eb4:4 | G4:2 Eb4:2 | E4:4 | A4:4 | F#4:2 D#4:2 | F#4:3 r:1", -25.5, pan=-0.35, **sky)
+    t.ondes(24, far, -20.5, pan=0.05, tone=(1, 0.1, 0.35, 0.05, 0.18, 0.02, 0.08), **sky)
+    t.ondes(32, talk[0], -21.5, glide=0.05, depth=0.55, pan=0.5, **sky)
+    t.ondes(32, talk[1], -22.5, glide=0.05, depth=0.5, pan=-0.5, tone=(1, 0.1, 0.4, 0.05, 0.22, 0.02, 0.1), **sky)
+    t.ondes(40, tune.replace("A5>D#5:3 r:1", "A5>B4:3 r:1"), -20.5, pan=0.05, **sky)
+    t.line("clarinet", 24, "C4:4 | C4:4 | B3:4 | E4:4 | C4:4 | C4:4 | D4:4 | D#4:3 r:1", 60)
+    t.line("clarinet", 40, "G3:4 | B3:4 | Eb4:4 | C4:4 | B3:4 | C4:4 | A3:4 | F#3:3 r:1", 56)
+    for bar in (0, 8, 24, 32, 40):
+        t.note("gong", bar * 4, "E3", 6, 60)
+    t.crickets(-43, wet=0.2)
+    return t
+
+
+CHARGE = ("G4:1 D5:1 A5:1.5 G5:.5 | G5:.5 F5:.5 Eb5:1 Bb4:2 | C5:1 F5:1 A5:1.5 G5:.5 | D5:3 r:1 | "
+          "G4:1 D5:1 Bb5:1.5 A5:.5 | G5:1 Eb5:1 C5:2 | Eb5:1 C5:1 Ab5:1.5 G5:.5 | F#5:2 D5:1 r:1")             # the soldiers' tune
+RANKS = [("G2", "G3 Bb3 D4"), ("Eb2", "G3 Bb3 Eb4"), ("F2", "A3 C4 F4"), ("G2", "G3 Bb3 D4"),
+         ("G2", "G3 Bb3 D4"), ("C2", "G3 C4 Eb4"), ("Ab2", "Ab3 C4 Eb4"), ("D2", "A3 D4 F#4")]                # and its chords
+MARCH = {SNARE: "x  .o .ox  .o.o."}
+
+
+def hive():
+    """Level 4. G minor. A patrol marches through the dark with a field drum and a horn, and the dark clicks, chirrs and answers."""
+    t = Track("13-level-the-hive", 96, 48, echo=2.6, dark=4500, seed=4)
+    t.voice("snare", 48, -29, 0.15, 0.3, drums=True, high=6500)
+    t.voice("drum", 48, -27, 0, 0.25, drums=True, high=1500)
+    t.voice("boots", 45, -26, -0.2, 0.2, high=3500)
+    t.voice("bass", 43, -27, 0, 0.15, high=1200)
+    t.voice("horn", 60, -23.5, -0.1, 0.45, swell=12, high=3500)
+    t.voice("trumpet", 59, -25, 0.25, 0.5, 0.1, swell=15, high=4500)
+    t.voice("fife", 72, -28.5, 0.35, 0.45, swell=15, high=7000)
+    t.voice("low brass", 57, -28, -0.2, 0.4, high=1800)
+    t.voice("strings", 48, -29, 0.1, 0.5, swell=8, high=3500)
+    #       0 only insects, 1 a patrol and answers from the dark, 2 marching on, 3 surrounded, 4 pushing through, 5 a bugle at nightfall
+    pads = []
+    for part in range(6):
+        bars = range(part * 8, part * 8 + 8)
+        for i, bar in enumerate(bars):
+            low, keys = RANKS[i]
+            root, human = pitch(low), part in (2, 4) or part == 1 and i % 4 < 2 or part == 5 and i < 4
+            if part in (0, 3):
+                pads.append((bar * 4, 4, "G2 D3" if i % 4 < 2 else "G2 Db3"))
+            else:
+                pads.append((bar * 4, 4, keys))
+            if human:
+                for at, up, force in ((0, 0, 84), (1, 7, 62), (2, 0, 76), (3, 7, 62)):          # boots
+                    t.note("boots", bar * 4 + at, root + up + (12 if root < 38 else 0), 0.5, force)
+                t.note("bass", bar * 4, root, 1.8, 72)
+                t.note("bass", bar * 4 + 2, root, 1.6, 62)
+                t.beatbox("snare", [bar], MARCH if part != 5 else {SNARE: "o  .. ..o  .. . "})
+                t.beatbox("drum", [bar], {KICK: "x       o       "})
+            # the insects: clicks in groups of three against the march, chirring that answers, and wings
+            busy = {0: 0.9, 1: 0.0 if human else 1.0, 2: 0.35, 3: 1.2, 4: 0.6, 5: 0.5 if human else 0.9}[part]
+            if busy >= 0.6:
+                for k in range(16):
+                    if k % 3 == 0 or k in (10, 13):
+                        t.click("jaws", bar * 4 + k / 4, 1.0 if k % 6 else 1.9, busy * (1 if k % 6 == 0 else 0.55), -0.5 if k % 2 else 0.45)
+                for k, (at, f, side) in enumerate(((0.5, 3900, -0.7), (2, 4500, 0.7), (2.75, 4500, 0.7))):
+                    if (bar + k) % 3 != 1:
+                        t.chirr("song", bar * 4 + at, 0.7, f, 58 + 6 * k, busy, side)
+            elif busy and i % 2:
+                t.chirr("song", bar * 4 + 3, 0.9, 4200, 60, 0.7, 0.8 if i % 4 == 1 else -0.8)
+            if i % 4 == 3 and busy:
+                t.scuttle("legs", bar * 4 + 2, 1.9, 20, 0.8, 0.9 if i == 3 else -0.9)
+        if part in (0, 3, 5):
+            for at, key, side in ((6, "G3", 0.9), (21, "Ab3", -0.9)):
+                t.wings("wings", part * 32 + at, 5, key, 3, 1, side)
+        if part in (0, 3):                                                                      # a swarm, humming a half-step apart
+            for at, keys in ((8, "G2"), (12, "Ab2"), (24, "G2"), (28, "Db3")):
+                t.buzz("swarm", part * 32 + at, 3.6, keys, 21)
+    t.screech("far cry", 28 * 4 + 1, 2.5, "Bb5", "G4", pan=0.5)
+    t.screech("far cry", 30 * 4 + 2, 2, "A5", "D4", pan=-0.6)
+    t.pad(pads, -30, bright=2.5, attack=0.8, wet=0.4, high=1700)
     t.wind(-40, 300, 1100, wet=0.2)
-    tune = ("G3:1 D4:1 A4:2 | G4:.5 A4:.5 Bb4:1 A4:.5 G4:.5 D4:1 | Eb4:1 C5:2 Bb4:.5 Ab4:.5 | G4:3 r:1 | "
-            "G4:1 Bb4:1 D5:2 | Eb5:1 D5:.5 C5:.5 G4:2 | Ab4:1 C5:1 Bb4:1 Ab4:1 | F#4:1.5 G4:.5 D4:1 r:1")
-    t.line("reed", 8, tune, 76)
-    t.line("horns", 16, "G3:1.5 Bb3:.5 Eb4:2 | F4:3 C4:1 | D4:1.5 G3:.5 D4:2 | A4:3 r:1 | G4:1.5 Eb4:.5 Bb3:2 | C4:2 F4:2 | Eb4:2 D4:1 C4:1 | D4:3 r:1", 70)
-    t.line("santur", 24, tune, 70, up=12)
-    t.line("strings", 24, "D4:4 | D4:4 | Eb4:4 | D4:4 | D4:4 | Eb4:4 | Eb4:4 | D4:3 r:1", 54)
-    t.line("reed", 32, "Bb4:2 G4:1 Eb4:1 | C5:3 A4:1 | D5:2 Bb4:1 G4:1 | A4:3 r:1 | Bb4:1 Eb5:2 D5:1 | C5:2 A4:2 | G4:1.5 Ab4:.5 G4:1 Eb4:1 | F#4:3 r:1", 74)
-    t.line("horns", 32, "Eb3:4 | F3:4 | G3:4 | D3:3 r:1 | Eb3:4 | F3:4 | C4:4 | A3:3 r:1", 54)
-    t.line("reed", 40, "G3:1 D4:1 A4:2 | r:4 | r:1 C5:2 Bb4:.5 Ab4:.5 | G4:3 r:1 | r:4 | Eb5:1 D5:.5 C5:.5 G4:2 | r:4 | F#4:1.5 G4:.5 D4:1 r:1", 66)
-    for bar in (2, 6, 13, 19, 23, 27, 30, 37, 42, 46):                                          # something small, over there
-        n = int(t.rng.integers(6, 11))
-        for i in range(n):
-            t.note("legs", bar * 4 + 2 + (i + 0.3 * t.rng.random()) * 0.11, int(t.rng.integers(76, 88)), 0.1, 40 + 25 * np.sin(np.pi * i / n))
+    t.settle("jaws", -29.5, wet=0.3, delay=0.1, high=8000)
+    t.settle("song", -31, wet=0.35, high=8000)
+    t.settle("legs", -30, wet=0.35, high=8000)
+    t.settle("wings", -27, wet=0.4, high=3500)
+    t.settle("swarm", -26, wet=0.35, high=1600)
+    t.settle("far cry", -28, wet=0.9, high=3500)
+    t.line("horn", 8, "G3:1 D4:1 A4:1.5 G4:.5 | G4:.5 F4:.5 Eb4:1 Bb3:2 | r:8 | G3:1 D4:1 Bb4:1.5 A4:.5 | G4:1 Eb4:1 C4:2 | r:8", 76)
+    t.line("horn", 16, CHARGE, 78, up=-12)
+    t.line("fife", 16, "r:4 | r:2 Bb5:.5 C6:.5 D6:1 | r:4 | D6:.5 C6:.5 Bb5:.5 A5:.5 G5:1 r:1 | r:4 | r:2 Eb6:.5 D6:.5 C6:1 | r:4 | A5:1 F#5:1 D5:1 r:1", 66)
+    t.line("trumpet", 24, "r:4 | G4:.5 D5:1.5 r:2 | r:4 | r:4 | r:4 | r:1 G4:.5 Db5:1.5 r:1 | r:4 | r:4", 62)           # the tune, cut short
+    t.line("trumpet", 32, CHARGE, 74, up=0)
+    t.line("low brass", 32, "G2:4 | Eb3:4 | F3:4 | G3:4 | G2:4 | C3:4 | Ab2:4 | D3:3 r:1", 70)
+    t.line("strings", 32, "D4:4 | Eb4:4 | F4:4 | D4:4 | D4:4 | Eb4:4 | C4:4 | D4:3 r:1", 64)
+    t.line("trumpet", 40, "Bb4:1 D5:1 F5:2 | D5:1 Bb4:1 G4:2 | A4:1 C5:1 F5:2 | D5:3 r:1 | r:4 | r:2 G4:1 C5:1 | C5:2 Ab4:2 | A4:3 r:1", 64)
+    return t
+
+
+def queen():
+    """Boss of level 4. G minor at war: brass and field drums on one side, jaws and wings on the other. First each has its turn, then
+    they trade blows, then both go at once."""
+    t = Track("9-boss-insect-queen", 132, 72, echo=2.0, dark=4500, seed=9, loud=BOSS)
+    t.voice("snare", 48, -24.5, 0.15, 0.2, drums=True, high=8000)
+    t.voice("drum", 48, -22, 0, 0.2, drums=True, high=2000)
+    t.voice("taiko", 116, -23.5, -0.15, 0.25, high=2500)
+    t.voice("kit", 16, -25, 0, 0.15, drums=True, high=8000)
+    t.voice("bass", 38, -24, 0, 0.05, high=1200)
+    t.voice("trombones", 57, -22.5, -0.3, 0.3, high=3500)
+    t.voice("brass", 61, -20.5, 0.05, 0.35, swell=8, high=5500)
+    t.voice("trumpets", 56, -23, 0.3, 0.35, swell=8, high=6500)
+    t.voice("horns", 60, -23, -0.1, 0.4, swell=8, high=3500)
+    t.voice("strings", 48, -25.5, 0.2, 0.4, swell=10, high=6000)
+    t.voice("choir", 52, -26, 0, 0.5, high=4000)
+    t.voice("bugle", 56, -25, 0.3, 0.9, 0.2, swell=20, high=3000)
+    #       0 they stir, 1 soldiers, 2 soldiers in full, 3 the swarm strikes, 4 blow for blow, 5 the queen herself, 6 rally, 7 and 8 all at once
+    sides = ["b" * 8, "s" * 8, "s" * 8, "b" * 8, "ssbbssbb", "q" * 8, "s" * 8, "w" * 8, "w" * 8]
+    swarm = ["G2", "G2", "Ab2", "G2", "Db3", "Db3", "Ab2", "F#2"]
+    pads = []
+    for part, side in enumerate(sides):
+        for i, who in enumerate(side):
+            bar, (low, keys) = part * 8 + i, RANKS[i]
+            at, root, notes = bar * 4, pitch(low), keys.split()
+            pads.append((at, 4, keys if who in "sw" else {"G2": "G3 D4", "Ab2": "Ab3 D4", "Db3": "G3 Db4", "F#2": "F#3 C4"}[swarm[i]]))
+            if who in "sw":
+                quiet = part == 6 and i < 4
+                t.beatbox("snare", [bar], {SNARE: "x  .o .ox .o.oxo" if i % 4 == 3 else "x  .o .ox  .o.o."})
+                t.beatbox("drum", [bar], {KICK: "x   o   x   o  o" if not quiet else "x       o       "})
+                for k in range(8):
+                    t.note("bass", at + k / 2, root + (12 if k % 4 == 3 else 0), 0.4, 84 if k % 2 == 0 else 62)
+                if not quiet:
+                    for k, long in ((0, 0.8), (1, 0.3), (1.5, 0.3), (2, 0.8), (3, 0.3), (3.5, 0.3)):
+                        for key in notes[:2] + [low if root > 38 else notes[2]]:
+                            t.note("trombones", at + k, key, long, 84 if k in (0, 2) else 68)
+            if who in "bw":
+                force = 1.0 if who == "b" else 0.7
+                for k in range(16):                                                             # threes against the soldiers' fours
+                    strong = k in (0, 3, 6, 9, 12, 14)
+                    if strong or k % 2 or who == "b" and part:
+                        t.click("jaws", at + k / 4, 2.2 if strong else 0.9, force * (1 if strong else 0.4), (-0.6, 0.6, 0)[k % 3])
+                if who == "b":
+                    for k in (0, 1.5, 3) if part else (0,):
+                        t.buzz("swarm", at + k, (0.9 if k == 3 else 1.35) if part else 3.7, swarm[i] + (" " + swarm[i].replace("2", "3") if part else ""), 33)
+                    if part:
+                        for k, force_ in ((0, 96), (0.75, 70), (1.5, 88), (2.25, 70), (3, 92), (3.5, 74)):
+                            t.note("taiko", at + k, 43 if k in (0, 1.5, 3) else 50, 0.4, force_)
+                        t.beatbox("kit", [bar], {KICK: "x     x     x   "})
+                else:                                                                           # the swarm pushes in between the beats
+                    for k in (0.75, 2.25, 3.5):
+                        t.buzz("swarm", at + k, 0.45 if k == 3.5 else 0.7, low.replace("2", "3") + " " + notes[2], 33, 0.9)
+                for k, side_ in ((0.75, -0.8), (2.25, 0.8), (3.5, -0.2)):
+                    if who == "b" or k > 2:
+                        t.chirr("song", at + k, 0.45, 3700 + 500 * (k > 2), 74, force, side_)
+                if i % 4 == 3:
+                    t.scuttle("legs", at + 1, 3, 34, 0.8, 0.9 if i == 3 else -0.9)
+            if who == "q":                                                                      # slow, and very large
+                t.buzz("swarm", at, 3.8, swarm[i] + " " + {"G2": "G1", "Ab2": "Ab1", "Db3": "Db2", "F#2": "F#1"}[swarm[i]], 17)
+                t.note("taiko", at, 38, 1, 100)
+                t.note("taiko", at + 2.5, 36, 1, 76)
+                for k in (1, 1.5, 3):
+                    t.click("jaws", at + k, 4.0, 1.3, 0.3 * (-1) ** i)
+                if i % 2:
+                    t.chirr("song", at + 2, 1.8, 3300, 46, 0.9, 0.7 * (-1) ** (i // 2))
+        if part in (1, 2, 4, 7, 8):
+            t.note("kit", part * 32, 49, 2, 86)
+        if part in (7, 8):
+            t.beatbox("kit", range(part * 8, part * 8 + 8), {SNARE: "    x       x   ", HAT: "o . o . o . o . "})
+    for part, at, length, high, side in ((0, 10, 4, "D6", 0.5), (0, 26, 5, "F6", -0.5), (3, 1, 3, "D6", 0.6), (3, 15, 3, "Eb6", -0.6), (3, 28, 3.5, "G6", 0), (4, 9, 3, "D6", 0.6),
+                                         (4, 25, 3, "F6", -0.6), (5, 4, 6, "Bb5", 0), (5, 20, 7, "Db6", 0), (7, 15, 2, "D6", 0.7), (8, 14, 2, "Eb6", -0.7), (8, 29, 3, "G6", 0)):
+        t.screech("screech", part * 32 + at, length, high, "G4", pan=side)
+    for part, at, key, side in ((0, 4, "G3", 0.9), (0, 18, "Bb3", -0.9), (3, 6, "D4", -0.9), (3, 20, "G3", 0.9), (4, 12, "Bb3", 0.9), (4, 28, "G3", -0.9), (8, 6, "D4", 0.9)):
+        t.wings("wings", part * 32 + at, 4, key, 4, 1, side)
+    for k in range(64):                                                                         # a drum roll, coming closer
+        t.note("snare", 6 * 4 + k / 8, SNARE, 0.1, 24 + k)
+        t.note("snare", 54 * 4 + k / 8, SNARE, 0.1, 30 + k)
+    t.pad(pads, -28.5, bright=4, attack=0.4, wet=0.35, high=2800)
+    t.settle("jaws", -23.5, wet=0.2, high=9000)
+    t.settle("song", -25, wet=0.25, high=9000)
+    t.settle("legs", -26.5, wet=0.3, high=9000)
+    t.settle("swarm", -20.5, wet=0.2, low=45, high=3000)
+    t.settle("screech", -22.5, wet=0.6, delay=0.1, high=5000)
+    t.settle("wings", -22.5, wet=0.3, high=4500)
+    t.line("brass", 8, CHARGE, 92, up=-12)
+    t.line("brass", 16, CHARGE, 96)
+    t.line("horns", 16, CHARGE, 84, up=-12)
+    t.line("strings", 16, "D5:4 | Eb5:4 | F5:4 | G5:3 D5:1 | D5:4 | Eb5:4 | C5:2 Eb5:2 | D5:3 r:1", 76)
+    t.line("trumpets", 24, "r:8 | r:2 Ab4:.5 Ab4:.5 Ab4:1 | r:4 | r:8 | r:2 Ab4:.5 Ab4:.5 Eb5:1 | r:4", 84)              # calling for help
+    t.line("brass", 32, "G4:1 D5:1 A5:1.5 G5:.5 | G5:.5 F5:.5 Eb5:1 Bb4:2 | r:8 | G4:1 D5:1 Bb5:1.5 A5:.5 | G5:1 Eb5:1 C5:2 | r:8", 98)
+    t.line("trumpets", 32, "D5:4 | G5:2 Eb5:2 | r:8 | D5:4 | Eb5:2 G5:2 | r:8", 84)
+    t.line("bugle", 40, "r:4 | r:4 | r:4 | r:1 D5:1 G5:2 | r:4 | r:4 | r:4 | r:2 D5:.5 D5:.5 F#5:1", 70)                 # somebody is still out there
+    t.line("horns", 48, "G3:1 D4:1 A4:2 | Bb4:2 G4:2 | A4:1 C5:1 F4:2 | D4:4 | G4:1 D5:1 Bb4:2 | C5:1 Eb5:1 G4:2 | Ab4:1 C5:1 Eb5:2 | F#4:1 A4:1 D5:2", 88)
+    for part in (7, 8):
+        t.line("brass", part * 8, CHARGE, 100)
+        t.line("horns", part * 8, CHARGE, 86, up=-12)
+        for i, (_, keys) in enumerate(RANKS):
+            for key in keys.split():
+                t.note("choir", part * 32 + i * 4, pitch(key) + 12, 3.8, 82)
+    t.line("trumpets", 64, "D5:4 | Bb5:4 | F5:2 C6:2 | Bb5:4 | D5:2 G5:2 | C6:4 | C6:2 Eb5:2 | A5:3 r:1", 84)
+    t.line("strings", 56, "D6:4 | G5:4 | A5:4 | Bb5:4 | D6:4 | C6:4 | C6:2 Ab5:2 | A5:3 r:1", 80)
     return t
 
 
@@ -641,7 +858,7 @@ def comet():
     return t
 
 
-TRACKS = {"comet": comet, "home": home, "rust": rust, "roswell": roswell, "hive": hive, "holes": holes}
+TRACKS = {"comet": comet, "home": home, "rust": rust, "roswell": roswell, "hive": hive, "queen": queen, "holes": holes}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or TRACKS:
