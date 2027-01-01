@@ -28,7 +28,7 @@ STEPS = {
     "mothership": (("hover", "field", "wheel", "ion"), "Armor, plenty of guns, missiles for its missiles, a laser for its generators: use everything you have."),
     "shotgun": ((), "You are on foot for this one, and your ship stays in the hangar. Walk in afterwards and build a car for the next mission."),
     "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with. In a ship, a hover flight computer holds you still over the herd: X, then S to land."),
-    "saucers": ((), "They swerve and drag you in. Bring plenty of guns and ammo, and aim for the beam under a saucer first. "
+    "saucers": ((), "They swerve and drag you in. Bring plenty of guns and ammo, and keep shooting: their hulls crack until they burst. "
                 "A force field keeps their rocks off."),
     "carrier": (("tractor", "trajectory", "harpoon"), "Their heads are the weak spot. Lasers burn them well, and big ships are easy to hit. A force field takes the edge off plasma, and side thrusters help you dodge it."),
     "gold": ((), "The grays left you their tractor beam: it holds a rock beside the ship while you fly, and two are better than one. A trajectory flight computer flies you to a rock: mouse on it, then F. A harpoon can tow it too. Gold is heavy, so bring "

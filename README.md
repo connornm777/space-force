@@ -223,11 +223,11 @@ Afterwards, walk into the hangar to get to the ship builder.
 Shoot a saucer down and everybody on it floats back to the ground. Lose all 24 and you have to start again.
 
 **They came from space.** Six flying saucers come, one or two at a time. They ignore inertia, fire short bursts, and use tractor
-beams to throw rocks at you or drag you in. Shooting off the beam part stops that. Every second one goes for the farms instead.
+beams to throw rocks at you or drag you in. Nothing can be shot off a saucer: its hull cracks more and more, and then the whole thing bursts. Every second one goes for the farms instead.
 
 **Ayyy lmao.** Three grays zap themselves and one of their saucers with a ray gun until they are giants. The giant grays walk around
 Roswell, shoot big slow bolts of plasma, and kick ships that get too close. Their guns glow just before they fire. Hits on the head count
-double. The giant saucer fights like the small ones, but it only breaks once its health is gone. Destroy all four.
+double. The giant saucer fights like the small ones and takes far more damage. Destroy all four.
 
 **Whale rider.** Something enormous circles, then charges and swallows what it catches. Its fins push asteroids backward, and
 each one drives it forward, so it is slower where there are no rocks. Get out of the way of its mouth, harpoon it, wind yourself

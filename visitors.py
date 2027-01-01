@@ -139,7 +139,7 @@ class Giant(Gray):
 
 class Giants:
     """The boss of the third level: all the giants together."""
-    shielded = None
+    shielded, whole = None, False
 
     def __init__(self, world, planet, angle):
         self.planet, self.angle = planet, angle
@@ -149,9 +149,14 @@ class Giants:
         up = np.array([math.cos(angle), math.sin(angle)])
         craft = Craft(Design.load("saucer", ENEMY_DIR).flight_parts(), planet.pos + (planet.radius + HOVER) * up, angle - math.pi / 2)
         world.crafts.append(craft)
-        craft.scale, craft.owner = WIDE_SAUCER, self
-        craft.command.saucer = saucers.Pilot()
+        craft.scale = WIDE_SAUCER
+        saucers.board(craft, saucers.Pilot(), self)
         self.core, self.health, self.spare, self.shot_wait = craft.command, HULL, 0.0, SAUCER_WAIT
+
+    @property
+    def hurt(self):
+        """How badly the saucer is damaged, from 0 to 1."""
+        return 1 - max(0.0, self.health) / HULL
 
     def craft(self, world):
         return next((c for c in world.crafts if self.core in c.parts), None)

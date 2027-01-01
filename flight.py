@@ -51,7 +51,6 @@ CLOSEST = 16.0      # pixels per unit when zoomed in all the way
 PLASMA = (225, 120, 255)
 HOLE_RIM, GOLD = (255, 170, 90), (246, 200, 70)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
-SAUCER_PARTS = 9    # in a flying saucer that is still whole
 ALERT, LAST_CALL = 9.0, 45.0      # the comet warning shows for this long at the start, and again when this is left
 ANGEL_ZOOM = 2.4    # the archangel does not fit on the screen otherwise
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
@@ -2066,22 +2065,44 @@ class Flight:
             pygame.draw.circle(surf, (int(255 * k), int(60 * k), int(40 * k)), at(look, 0), max(2, far * z))
 
     def draw_saucer(self, surf, craft):
-        """A classic flying saucer, until it loses a part and what is inside shows."""
+        """A classic flying saucer. Damage shows as cracks, holes, dead lights and smoke."""
         z, (c, s) = self.shown_zoom * craft.scale, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
         x, y = self.px(craft.command and craft.world_parts()[craft.parts.index(craft.command)])
         at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         ring = lambda wide, high, up, a0=0.0, a1=2 * math.pi: [at(wide * math.cos(a0 + (a1 - a0) * k / 28), up + high * math.sin(a0 + (a1 - a0) * k / 28))
                                                               for k in range(29)]
-        hurt = 1 - craft.owner.health / visitors.HULL if craft.owner else max(p.damage for p in craft.parts)
+        hurt, time = craft.owner.hurt if craft.owner else 1.0, self.world.time
+        dice = random.Random(id(craft.command))
+        for k in range(int(9 * (hurt - 0.45) / 0.55)):       # smoke that trails away behind it
+            age = (time * 0.7 + k / 9) % 1
+            spot = at(dice.uniform(-2, 2) + 0.5 * math.sin(5 * k + time), 0.6 + 3.5 * age)
+            pygame.draw.circle(surf, tuple(int(c * (1 - 0.7 * age)) for c in (88, 84, 92)), spot, max(1, (0.25 + 0.5 * age) * z))
         pygame.draw.polygon(surf, (120, 195, 215), ring(1.5, 1.6, 0.3, 0, math.pi))
         pygame.draw.polygon(surf, INK, ring(1.5, 1.6, 0.3, 0, math.pi), 1)
-        pygame.draw.polygon(surf, tuple(int(a + (b - a) * 0.6 * hurt) for a, b in zip((150, 155, 172), (255, 90, 50))), ring(3.1, 0.95, 0.0))
+        pygame.draw.polygon(surf, tuple(int(a + (b - a) * 0.6 * hurt) for a, b in zip((150, 155, 172), (92, 78, 76))), ring(3.1, 0.95, 0.0))
         pygame.draw.polygon(surf, (95, 100, 118), ring(3.1, 0.95, 0.0, math.pi, 2 * math.pi))
         pygame.draw.polygon(surf, (70, 74, 90), ring(1.2, 0.5, -0.85))
         pygame.draw.polygon(surf, BAD, ring(3.1, 0.95, 0.0), max(1, int(z * 0.1)))
         for k in range(7):                            # lights that run around the rim
-            lit = int(self.world.time * 8) % 7 == k
-            pygame.draw.circle(surf, (255, 240, 140) if lit else (150, 120, 60), at(-2.4 + 0.8 * k, -0.1), max(1, 0.17 * z))
+            lit = int(time * 8) % 7 == k
+            dead = hurt > 0.15 + 0.8 * (k * 3 % 7) / 7       # they go out one by one
+            pygame.draw.circle(surf, (48, 46, 50) if dead else (255, 240, 140) if lit else (150, 120, 60), at(-2.4 + 0.8 * k, -0.1), max(1, 0.17 * z))
+
+        thin, black = max(1, int(z * 0.09)), (24, 22, 28)
+        dice = random.Random(id(craft.command) + 1)          # so that old cracks stay where they are
+        for k in range(math.ceil(11 * hurt)):                # cracks that start at the rim and grow towards the middle
+            a, grown = dice.uniform(0, 2 * math.pi), min(1.0, 11 * hurt - k)
+            points = [at(3.1 * r * math.cos(a + bend), 0.95 * r * math.sin(a + bend))
+                      for r, bend in ((1.0, 0.0), *((1 - 0.24 * j * grown, dice.uniform(-0.28, 0.28)) for j in (1, 2, 3)))]
+            pygame.draw.lines(surf, black, False, points, thin)
+        dice = random.Random(id(craft.command) + 2)
+        for k in range(int(5 * max(0.0, hurt - 0.35) / 0.65 + 0.5)):       # holes, with fire inside
+            u, v, r = dice.uniform(-2.3, 2.3), dice.uniform(-0.45, 0.35), dice.uniform(0.2, 0.34)
+            pygame.draw.circle(surf, black, at(u, v), max(2, r * z))
+            pygame.draw.circle(surf, (255, int(110 + 60 * math.sin(13 * time + k)), 40), at(u, v), max(1, 0.5 * r * z))
+        if hurt > 0.4:                                       # the dome cracks too
+            for u, v in ((-0.9, 1.1), (0.2, 1.7), (0.9, 0.9)):
+                pygame.draw.lines(surf, INK, False, [at(0.1, 0.9), at(0.5 * u + 0.1, 0.5 * v + 0.35), at(u, v)], thin)
 
     def draw_craft(self, surf, craft):
         if craft.angel and archangel.RADIUS * self.shown_zoom * craft.scale > 12:
@@ -2106,7 +2127,7 @@ class Flight:
             cattle.draw_farmer(surf, lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z), 1.6 * craft.walked, -craft.facing, aim,
                                0.35 * max(0.0, 1 - craft.unfired / 0.2))
             return
-        if craft.command and craft.command.saucer and len(craft.parts) == SAUCER_PARTS:
+        if craft.command and craft.command.saucer:
             self.draw_saucer(surf, craft)
             return
         R, z = craft.rotation(), self.shown_zoom * craft.scale

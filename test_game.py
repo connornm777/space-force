@@ -2753,14 +2753,55 @@ def test_saucer_throws_rocks_at_the_player(monkeypatch):
     assert held * DT > saucers.AIM_TIME and best < 2
 
 
-def test_saucer_pulls_the_player_in_and_stops_without_its_beam():
+def test_saucer_pulls_the_player_in_for_a_while():
     w, c, pilot = saucer_world()
     run(w, 1.2, turn=0)
     assert pilot.beam and pilot.beam.thing is w.player.command
     assert float((w.player.vel - 0) @ (c.pos - w.player.pos)) > 0 and np.hypot(*w.player.vel) > 3
-    w.hurt(c, next(i for i, p in enumerate(c.parts) if p.kind == "tractor"), 9)
-    run(w, 6, turn=0)
-    assert pilot.beam is None
+    pulled = 0
+    for _ in range(int(4 / DT)):
+        w.step()
+        pulled += pilot.beam is not None
+    assert pulled * DT < saucers.PULL_TIME
+
+
+def test_a_saucer_stays_whole_until_it_breaks_all_at_once():
+    w, c, pilot = saucer_world()
+    pilot.wait = 99.0
+    size, hits = len(c.parts), 0
+    while c in w.crafts:
+        assert len(c.parts) == size and c.solid.all()
+        w.bullets = [weapons.Bullet(c.pos + (20.0, 0.3), c.vel + (-220.0, 0), False)]
+        for _ in range(12):
+            w.step()
+        hits += 1
+        assert hits < 40
+    assert hits > 10 and w.kills == 1
+    run(w, 0.1)
+    assert all(x is w.player for x in w.crafts)                      # no pieces left over
+
+
+@pytest.mark.parametrize("threat", ["plasma", "blast", "crash"])
+def test_one_hit_never_breaks_a_fresh_saucer(threat):
+    w, c, pilot = saucer_world()
+    pilot.wait = 99.0
+    if threat == "plasma":
+        w.bullets = [weapons.Plasma(c.pos + (12.0, 0), c.vel + (-110.0, 0), False)]
+    elif threat == "blast":
+        missiles.blast(w, c.pos + (3.0, 0), c.vel)
+    else:
+        w.break_up(c, [0, 1, 2, 3, 4], [0])
+        w.break_up(c, [0, 1, 2, 3, 4], [0])                          # the same crash, a moment later
+    run(w, 0.3)
+    assert c in w.crafts and len(c.parts) == 9 and 0.1 < c.owner.hurt < 1
+
+
+def test_a_saucer_shoots_in_all_directions():
+    w, c, _ = saucer_world()
+    gun = next(i for i, p in enumerate(c.parts) if p.kind == "gun")
+    for way in ((0, 50.0), (0, -50.0), (50.0, 0), (-50.0, 0)):
+        c.aim = c.pos + way
+        assert weapons.can_fire(c, gun)
 
 
 def test_saucer_mission_sends_six(monkeypatch):
@@ -2859,8 +2900,7 @@ def rustled(seconds=20):
 def test_saucer_takes_somebody_who_floats_down_when_it_is_shot():
     w, c = rustled()
     assert w.herd.taken == 1 and len(w.herd.animals) == 24
-    c.command.damage = 5.0
-    c.command.used = True                        # nobody flies it any more
+    w.hurt(c, 0, 9)
     w.mission.wait = 99                          # and no other one comes
     run(w, 15)
     assert w.herd.taken == 0 and all(a.height == 0 and a.saucer is None for a in w.herd.animals)
