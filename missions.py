@@ -455,7 +455,7 @@ def hole_place(world):
 
 
 def awaken(world):
-    """An ordinary hole, until somebody flies into it. He wakes it, see arrival.py."""
+    """An ordinary hole, until cursed gold falls into it, see arrival.py."""
     world.sleep()
     world.arrival = Arrival(world)
 
@@ -471,8 +471,6 @@ def thrown(world):
 
 def beam_state(world):
     k = world.kraken
-    if k.phase == "fade":
-        return "It is falling apart"
     if world.player and k.gap(world.player) > 650:
         return "It only peeks out for somebody close. Go back towards it"
     return "Shoot its eye NOW" if k.looking > 0 else "Keep out of its beams, and shoot its eye when it peeks out"
@@ -607,13 +605,12 @@ CHAPTERS = [
                       lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
                 lambda w: w.sleep(), ships=["scout", "two-stage"], flows=True),
-        Mission("kraken", "The hungry dark", "Somebody has moved into the black hole, and it has opened an eye. Shots go through its arms until "
+        Mission("kraken", "The hungry dark", "The black hole has tasted greed, and it has opened an eye. Shots go through its arms until "
                 "you hit that eye, and it only opens when you come close. Then cut off all six. That is only the beginning.", "kraken",
                 [Goal(arm_state, lambda w: w.kraken and w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
                  Goal(thrown, lambda w: w.kraken.phase not in ("swell", "throw")),
-                 Goal(beam_state, lambda w: w.kraken.phase in ("man", "judged", "dead"), lambda w: w.kraken.hole.pos),
-                 Goal(lambda w: "Shoot him, or just fly into him", lambda w: w.kraken.phase in ("judged", "dead"), lambda w: w.kraken.eye.pos)],
+                 Goal(beam_state, lambda w: w.kraken.phase in ("judged", "fade", "dead"), lambda w: w.kraken.hole.pos)],
                 awaken, ships=["corsair", "longbow"]),
     ]),
 ]

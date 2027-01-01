@@ -24,14 +24,14 @@ FADE_IN, FADE_OUT = 1.5, 2.0       # seconds
 def theme(world):
     """What to play: the theme of the boss the player is up against, or else the track of the level."""
     beast = world.kraken
-    if beast and beast.phase in ("man", "judged", "dead"):       # the end is quiet
+    if beast and beast.phase in ("judged", "fade", "dead"):       # the end is quiet
         return None
     return fight(world) or LEVELS.get(world.level)
 
 
 def fight(world):
     beast, run = world.kraken, world.mission
-    if beast and beast.phase in ("arms", "swell", "throw", "beams", "fade"):
+    if beast and beast.phase in ("arms", "swell", "throw", "beams"):
         return "dark"
     if world.queen and not world.queen.dead:
         return "queen"
