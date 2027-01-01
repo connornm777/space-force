@@ -272,7 +272,7 @@ def count_lap(world):
     """Add up how far round Home the ship has flown. Touching the ground on the way does no harm, but a
     ship that rests at the hangar too early starts again."""
     run, craft = world.mission, world.player
-    if craft is None or run.stage != 1:
+    if craft is None:
         return
     if run.rested > STAND_TIME and world.at_base():
         if abs(run.turned) > math.radians(60):
@@ -523,8 +523,7 @@ CHAPTERS = [
                 None, scatter_rocks, ships=["scout"]),
         Mission("lap", "Once around", "Take off from Home, fly all the way around it, and land again. Speed along the ground is what keeps "
                 "you up.", "pad",
-                [land("Home", "Land on Home", to_base),
-                 Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP)], sweep_rocks, count_lap, ships=["scout"]),
+                [Goal(lap_state, lambda w: abs(w.mission.turned) >= LAP)], sweep_rocks, count_lap, ships=["scout"]),
         Mission("trip", "There and back", "Fly to Pebble, the small moon, and land there. Then come back to Home. The dashed line shows where "
                 "you are heading, and the map helps.", "pad",
                 [land("Pebble", "Land on Pebble")], ships=["scout", "two-stage"]),
