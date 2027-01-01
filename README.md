@@ -190,7 +190,7 @@ Small rocks that come in fast burn up. The dashed path takes the air into accoun
 it is going to miss. Push it with the ship, or hit it with anything heavy. It can also be broken up: small pieces burn up in the
 air, but each big piece is a new danger. If one hits, a tidal wave of rock and wreckage runs around Home, the planet burns, and the mission is lost.
 
-**The hungry dark.** After the close pass a pirate on a ship of black magic drops his cursed treasure into the hole and jumps in after it. The greed wakes the hole up, and it opens an eye. Its six arms go up to 520
+**The hungry dark.** After the close pass a pirate comes for the gold that circles the hole. He loses his cursed treasure in it and jumps in after it, and his greedy soul wakes the hole up. From then on it keeps eating the gold around it, and its arms grab that first. Its six arms go up to 520
 from the hole for rocks and ships, hold on and pull them in, and now and then one lunges further. They are only darkness, and shots go right
 through them. Come within 540 and the eye opens: hit it until it shuts, and every arm lets go and can be hurt for 16 seconds. Then they are
 darkness again, so go back for the eye. An arm that is hurt comes after you. You can also pull away with strong engines. In free flight they grow back.

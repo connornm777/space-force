@@ -1015,6 +1015,25 @@ def test_a_black_ship_wakes_the_hole_and_can_be_skipped():
     assert w.kraken and w.arrival.inside and w.player
 
 
+def test_the_hole_eats_gold_once_it_has_a_greedy_soul():
+    random.seed(1)
+    gold = lambda w: [a for a in w.asteroids if a.gold]
+    assert not gold(mission("flyby"))
+    w = mission("kraken")
+    before = gold(w)
+    assert len(before) > 10
+    run(w, arrival.KNOCKS - 1)
+    assert gold(w) == before and w.arrival.lump is not None and w.arrival.soul is None        # it circles in peace until the pirate is inside
+    run(w, arrival.ENTERS + 2 - arrival.KNOCKS)
+    assert w.arrival.inside and w.arrival.soul
+    size = w.bodies[0].radius
+    w.player.pos, w.player.vel = np.array([0.0, 1400.0]), np.array([w.bodies[0].orbit_speed(1400.0), 0.0])
+    run(w, 40)
+    left = gold(w)
+    assert sum(a not in left for a in before) > 8 and len(left) > 4        # it keeps eating, and there is always more
+    assert w.kraken.phase == "arms" and w.bodies[0].radius < size + 3
+
+
 def test_the_merged_hole_settles_to_the_size_of_the_next_one():
     w = mission("feed", "whaler")
     w.populate = lambda: None

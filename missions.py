@@ -455,8 +455,9 @@ def hole_place(world):
 
 
 def awaken(world):
-    """An ordinary hole, until cursed gold falls into it, see arrival.py."""
+    """An ordinary hole with gold around it, until a greedy soul falls into it, see arrival.py."""
     world.sleep()
+    world.gild()
     world.arrival = Arrival(world)
 
 
@@ -605,8 +606,8 @@ CHAPTERS = [
                       lambda w: nearest_hole(w)[0] < CLOSE, lambda w: nearest_hole(w)[1]),
                  Goal(lambda w: f"Get {CLEAR:,.0f} away from the middle ({middle(w):.0f} now)", lambda w: middle(w) > CLEAR)],
                 lambda w: w.sleep(), ships=["scout", "two-stage"], flows=True),
-        Mission("kraken", "The hungry dark", "The black hole has tasted greed, and it has opened an eye. Shots go through its arms until "
-                "you hit that eye, and it only opens when you come close. Then cut off all six. That is only the beginning.", "kraken",
+        Mission("kraken", "The hungry dark", "Gold circles the black hole, and a pirate came for it. Now his greed has woken something up in there. Shots go through its arms until "
+                "you hit its eye, and it only opens that when you come close. Then cut off all six. That is only the beginning.", "kraken",
                 [Goal(arm_state, lambda w: w.kraken and w.kraken.phase != "arms", nearest_arm),
                  Goal(lambda w: "Get away from the hole! It is growing", lambda w: w.kraken.phase != "swell"),
                  Goal(thrown, lambda w: w.kraken.phase not in ("swell", "throw")),
