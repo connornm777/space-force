@@ -21,8 +21,10 @@ import droplet
 import ending
 import harpoon
 import hostiles
+import intro
 import lightning
 import tractor
+import visitors
 import missiles
 import mining
 import missions
@@ -50,6 +52,7 @@ PLASMA = (225, 120, 255)
 HOLE_RIM, GOLD = (255, 170, 90), (246, 200, 70)
 GOOD, WARP_BLUE = (110, 225, 130), (120, 205, 255)
 SAUCER_PARTS = 9    # in a flying saucer that is still whole
+ALERT, LAST_CALL = 9.0, 45.0      # the comet warning shows for this long at the start, and again when this is left
 ANGEL_ZOOM = 2.4    # the archangel does not fit on the screen otherwise
 ICON_ZOOM = 2.0     # below this many pixels per unit the ship is drawn as a marker
 HELP = [("Engines", "run by the flight computer, unless you gave one its own key"),
@@ -123,6 +126,7 @@ class Flight:
 
     def restart(self):
         self.world = make_world(self.parts_factory(), self.start)
+        self.intro = intro.begin(self.world)       # the scene before a boss fight
         self.computer = Computer(self.controls)
         self.held, self.trigger, self.smiting = set(), False, False
         self.zoom_before = None                    # the pilot's own zoom, while the ending is played
@@ -207,7 +211,7 @@ class Flight:
         """Back to how everything was at the last landing at the hangar. Without one, the mission starts again."""
         self.paused = False
         if self.saved:
-            self.world, self.saved = self.saved, None
+            self.world, self.saved, self.intro = self.saved, None, None
             self.next_wait = float(bool(self.world.mission and (self.world.mission.done or self.world.mission.mission is not self.start)))      # then the next one was about to start
             self.zoom_before, self.warping, self.dark, self.docked = None, False, None, True
             self.cam = self.world.player.pos.copy()
@@ -260,6 +264,7 @@ class Flight:
                 self.zoom = self.world.zoom
             self.path_age = 99
         self.recorded, self.gains, self.next_wait = False, (), 0.0
+        self.intro = intro.begin(self.world)
         self.world.events.append(f"{missions.label(self.start)}: {self.start.name}")
 
     def drop_keys(self):
@@ -353,7 +358,7 @@ class Flight:
     @property
     def scene(self):
         """The scene before or after the last fight, while it is played."""
-        return next((s for s in (self.world.doom, self.world.arrival, self.world.ending) if s and not s.over), None)
+        return next((s for s in (self.intro, self.world.doom, self.world.arrival, self.world.ending) if s and not s.over), None)
 
     def play_scene(self):
         """Move the view to where the ending takes place, and back afterwards."""
@@ -440,7 +445,16 @@ class Flight:
                 self.world.course = None
             elif self.trigger and self.pressed > 0.25 and not self.map:        # the button is held: keep after the mouse
                 self.seek()
-        self.clock = min(self.clock + dt, 3 * DT)      # never fall into a catch-up spiral
+        if self.intro:                                 # the world waits
+            self.intro.update(self.world, dt)
+            self.world.time += dt
+            for s in self.world.sparks:
+                s[0], s[1], s[4] = s[0] + s[2] * dt, s[1] + s[3] * dt, s[4] - dt
+            self.world.sparks = [s for s in self.world.sparks if s[4] > 0]
+            self.clock = 0.0
+            if self.intro.over:
+                self.intro = None
+        self.clock = min(self.clock + (0.0 if self.intro else dt), 3 * DT)      # never fall into a catch-up spiral
         while self.clock >= DT * 0.99:
             self.clock -= DT
             riding = self.world.whale and self.world.whale.saddle
@@ -505,6 +519,8 @@ class Flight:
         if self.world.player:
             self.heading = self.world.player.angle
         self.turn = -math.remainder(self.heading, 2 * math.pi) * ending.smooth(self.lean)      # how far the world is turned on the screen
+        if self.intro and self.intro.upright is not None:
+            self.turn += math.remainder(math.pi / 2 - self.intro.upright, 2 * math.pi) * self.intro.focus
 
     # ------------------------------------------------------------ drawing
 
@@ -787,7 +803,9 @@ class Flight:
                 text(surf, "Click to skip", (w / 2, h - 30), DIM, 18, "center")
             return
         last = scene is self.world.ending
-        flash = 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
+        if scene is self.intro:
+            intro.draw(surf, scene, self)
+        flash = 0.0 if scene is self.intro else 1 - (scene.time - (ending.SMITE if last else arrival.ENTERS)) / 0.7
         if 0 < flash <= 1:
             surf.fill((int(190 * flash),) * 3 if last else (int(120 * flash), 0, int(170 * flash)), special_flags=pygame.BLEND_ADD)
         if scene.words:
@@ -1251,10 +1269,6 @@ class Flight:
         for c in self.world.crafts:
             if c.command and c.command.saucer and c.command.saucer.beam:
                 self.draw_beam(surf, c, c.command.saucer.beam, (130, 255, 140))
-        grip = getattr(self.world.boss, "grip", None)
-        holder = self.world.boss.craft(self.world) if grip else None
-        if holder:                                 # it may have blown up with a beam on
-            self.draw_beam(surf, holder, grip, (130, 255, 140))
         beam, craft = self.world.tractor, self.world.player
         if beam and craft and beam.pos is not None:
             self.draw_beam(surf, craft, beam, (120, 215, 255))
@@ -1749,11 +1763,10 @@ class Flight:
 
     def draw_crew(self, surf, crew):
         """The grays, with their guns pointing at the player."""
-        z = self.shown_zoom
         for g in crew:
-            if not self.visible(g.pos, 3):
+            if not self.visible(g.pos, 3 * g.tall):
                 continue
-            x, y = self.px(g.pos)
+            (x, y), z = self.px(g.pos), self.shown_zoom * g.tall
             if getattr(g, "height", 0) > 0:   # still on the way down
                 side = perp(g.up)
                 for wide, color in ((1.7, (24, 74, 48)), (1.0, (46, 128, 82))):
@@ -1762,38 +1775,35 @@ class Flight:
             if z < 1.5:                       # too small for legs
                 surf.fill((170, 190, 175), (x, y, 2, 2))
                 continue
-            c, s = math.cos(g.angle_on - math.pi / 2 + self.turn), math.sin(g.angle_on - math.pi / 2 + self.turn)
+            fallen = getattr(g, "fallen", 0.0)
+            lean = g.facing * math.pi / 2 * fallen ** 2              # a beaten giant falls over, around its feet
+            c, s = math.cos(g.angle_on - math.pi / 2 + self.turn + lean), math.sin(g.angle_on - math.pi / 2 + self.turn + lean)
             gun = g.gun - g.angle_on + math.pi / 2
-            cattle.draw_gray(surf, lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z), g.walk, -g.facing, gun)
+            foot = self.px(g.pos - 0.9 * g.tall * g.up)
+            at = lambda u, v: (foot[0] + (u * c - (v + 0.9) * s) * z, foot[1] - (u * s + (v + 0.9) * c) * z)
+            cattle.draw_gray(surf, at, g.walk / g.tall, -g.facing, gun)
+            glow = getattr(g, "charging", 0.0)
+            if glow > 0 and not self.intro:
+                pygame.draw.circle(surf, (int(190 * glow), int(255 * glow), int(200 * glow)), at(1.12 * math.cos(gun), 0.35 + 1.12 * math.sin(gun)), 0.3 * z * glow)
 
-    def draw_carrier(self, surf, craft):
-        """What a saucer has that its parts do not show: a dome, lights and legs."""
-        z, (c, s) = self.shown_zoom, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
+    def draw_scanner(self, surf, craft):
+        """The red eye of the machine people's mothership, which looks from side to side."""
         x, y = self.px(craft.world_parts()[craft.parts.index(craft.command)])
+        z, c, s = self.shown_zoom, math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn)
         at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
-        have = {(p.x, p.y) for p in craft.parts}
-        for u in (-7, 7):
-            if (u, -2) in have:
-                foot = -5.4
-                pygame.draw.line(surf, (120, 125, 140), at(u, -2.4), at(u * 1.12, foot), max(2, int(0.35 * z)))
-                pygame.draw.line(surf, (150, 155, 172), at(u * 1.12 - 1, foot), at(u * 1.12 + 1, foot), max(2, int(0.4 * z)))
-        if (0, 2) in have:
-            dome = [at(3.6 * math.cos(math.pi * k / 20), 2.5 + 2.4 * math.sin(math.pi * k / 20)) for k in range(21)]
-            pygame.draw.polygon(surf, (120, 195, 215), dome)
-            pygame.draw.polygon(surf, INK, dome, 1)
-        for k, u in enumerate(range(-10, 11, 2)):
-            if (u, 0) in have:
-                lit = int(self.world.time * 8) % 11 == k
-                pygame.draw.circle(surf, (255, 240, 140) if lit else (150, 120, 60), at(u, 0), max(2, 0.3 * z))
+        pygame.draw.line(surf, (24, 8, 10), at(-2.4, 0), at(2.4, 0), max(3, int(1.1 * z)))
+        look = 1.9 * math.sin(1.8 * self.world.time)
+        for far, k in ((0.55, 0.35), (0.35, 0.7), (0.18, 1.0)):
+            pygame.draw.circle(surf, (int(255 * k), int(60 * k), int(40 * k)), at(look, 0), max(2, far * z))
 
     def draw_saucer(self, surf, craft):
         """A classic flying saucer, until it loses a part and what is inside shows."""
-        z, (c, s) = self.shown_zoom, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
+        z, (c, s) = self.shown_zoom * craft.scale, (math.cos(craft.angle + self.turn), math.sin(craft.angle + self.turn))
         x, y = self.px(craft.command and craft.world_parts()[craft.parts.index(craft.command)])
         at = lambda u, v: (x + (u * c - v * s) * z, y - (u * s + v * c) * z)
         ring = lambda wide, high, up, a0=0.0, a1=2 * math.pi: [at(wide * math.cos(a0 + (a1 - a0) * k / 28), up + high * math.sin(a0 + (a1 - a0) * k / 28))
                                                               for k in range(29)]
-        hurt = max(p.damage for p in craft.parts)
+        hurt = 1 - craft.owner.health / visitors.HULL if craft.owner else max(p.damage for p in craft.parts)
         pygame.draw.polygon(surf, (120, 195, 215), ring(1.5, 1.6, 0.3, 0, math.pi))
         pygame.draw.polygon(surf, INK, ring(1.5, 1.6, 0.3, 0, math.pi), 1)
         pygame.draw.polygon(surf, tuple(int(a + (b - a) * 0.6 * hurt) for a, b in zip((150, 155, 172), (255, 90, 50))), ring(3.1, 0.95, 0.0))
@@ -1849,8 +1859,8 @@ class Flight:
                 pygame.draw.circle(surf, (255, 90, 50), (cx, cy), max(1, 0.4 * z * min(1, p.damage)), max(1, int(z * 0.08)))
             if p.kind == "command" and craft is not self.world.player:
                 pygame.draw.circle(surf, BAD, (cx, cy), 0.75 * z, max(1, int(z * 0.1)))
-        if craft.command and craft.command.saucer and len(craft.parts) > SAUCER_PARTS:
-            self.draw_carrier(surf, craft)
+        if self.world.boss and craft.command is self.world.boss.core:
+            self.draw_scanner(surf, craft)
         spots = craft.world_parts()
         for (a, b), load in zip(craft.joints, craft.stress):
             if load > 0.4:       # show welds that are working hard
@@ -1905,6 +1915,11 @@ class Flight:
             pygame.draw.rect(surf, BAD, (w - 236, 134, math.ceil(220 * left), 10))      # empty only when it is dead
         if self.world.boss and self.world.boss.shielded is not None:
             text(surf, "Force field up" if self.world.boss.shielded else "Force field down", (w - 16, 150), DIM, 18, "topright")
+        peril = self.world.peril
+        if peril and peril.threats and not run.beaten and craft:
+            hits = peril.threats[0].hits
+            if hits is not None and (hits > comet.COMING - ALERT or hits < LAST_CALL):
+                intro.warning(surf, self.world.time, "COMET INCOMING", f"It hits Home in {int(hits) // 60}:{int(hits) % 60:02d}")
         place = run.goal.target(self.world) if run.goal.target and craft else None
         if place is not None:
             self.point_to(surf, place, WARN)

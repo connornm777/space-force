@@ -21,6 +21,7 @@ from parts import Design, Part
 import fort
 import harpoon
 import hostiles
+import intro
 import levels
 import lightning
 import air
@@ -44,6 +45,7 @@ import ui
 import saucers
 import sound
 import tractor
+import visitors
 import twins
 import droplet
 import ending
@@ -1840,7 +1842,7 @@ def test_harpoon_pulls_ships_and_right_click_lets_go(monkeypatch):
     w = f.world
     foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (0, 45.0), 0.0, w.player.vel.copy())
     w.crafts.append(foe)
-    w.boss = SimpleNamespace(core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
+    w.boss = SimpleNamespace(alive=lambda w: True, core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
     f.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
     f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(700, 70)))
     for _ in range(120):
@@ -2640,7 +2642,7 @@ def test_tractor_beam_works_with_the_mouse_on_a_ship(monkeypatch):
     w = f.world
     foe = Craft(Design.load("raider", parts.ENEMY_DIR).flight_parts(), w.player.pos + (0, 45.0), 0.0, w.player.vel.copy())
     w.crafts.append(foe)
-    w.boss = SimpleNamespace(core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
+    w.boss = SimpleNamespace(alive=lambda w: True, core=foe.command, craft=lambda w: foe, update=lambda *a: None)          # it does not steer
     send = lambda kind, **data: f.handle(pygame.event.Event(kind, **data))
     send(pygame.KEYDOWN, key=pygame.K_3)
     send(pygame.MOUSEBUTTONDOWN, button=1, pos=(700, 140))
@@ -2841,62 +2843,67 @@ def test_later_every_second_saucer_is_after_the_cows():
     assert [x.command.saucer.rustler for x in c] == [False, True, False, True]
 
 
-# ---------------------------------------------------------------- the saucer mother ship
+# ---------------------------------------------------------------- the giants
 
-def visited(ship="corsair", seconds=45):
+def giants(ship="corsair"):
     random.seed(2)
     np.random.seed(2)
     w = mission("carrier", ship)
-    for _ in range(int(seconds / DT)):
-        w.step()
-        if w.boss.landed and len(w.boss.crew) > 2:
-            break
+    w.step()
     return w
 
 
-def test_mother_ship_lands_in_one_piece_and_grays_come_out():
-    w = visited()
-    assert w.boss.landed and w.boss.hull(w) == 1 and len(w.boss.crew) > 2
-    run(w, 25)
-    assert any(c.command.saucer for c in hostiles.ships(w)) and w.player
-
-
-def test_grays_shoot_and_can_be_shot():
-    w = visited()
-    g = w.boss.crew[0]
-    w.player.pos, w.player.vel = g.pos + 60 * g.up, np.zeros(2)
-    w.boss.core.saucer.wait = 99
+def test_giants_walk_shoot_and_go_down_one_by_one():
+    w = giants()
+    g, head = w.boss.crew[1], w.boss.crew[1].body[1]
+    assert w.boss.hull(w) == 1 and math.hypot(*(head.pos - w.bodies[0].pos)) > w.bodies[0].radius + 25
+    w.player.pos, w.player.vel = g.pos + 200 * g.up, np.zeros(2)
     g.wait = 0.0
     g.update(w, DT)
-    assert w.bullets[-1].hostile and w.bullets[-1].touched >= set(w.boss.crew)
-    w.wear_down(g, 9.0, np.array([1.0, 0]))
-    assert g not in w.boss.crew and g not in w.asteroids
-
-
-def test_mother_ship_beams_drag_the_player_in_until_they_are_shot_off():
-    w = visited()
-    craft = w.boss.craft(w)
-    w.player.pos, w.player.vel = craft.pos + 150 * w.boss.up, np.zeros(2)
-    w.boss.beam_wait = 0.0
-    for _ in range(60):
-        w.player.damage = 0
-        w.step()
-    assert w.boss.grip and w.player.vel @ w.boss.up < -7
-    for p in [p for p in craft.parts if p.kind == "tractor"]:
-        craft = w.boss.craft(w)
-        w.hurt(craft, craft.parts.index(p), 99)
+    assert w.bullets[-1].hostile and w.bullets[-1].touched >= set(g.body)
+    w.bullets.clear()
+    w.wear_down(head, 10.0, np.array([1.0, 0]))
+    w.wear_down(g.body[0], 10.0, np.array([1.0, 0]))
+    assert g.health == visitors.HEALTH - 30                              # the head is the weak spot
+    w.wear_down(head, visitors.HEALTH, np.array([1.0, 0]))
+    assert len(w.boss.standing) == 2 and not set(g.body) & set(w.asteroids) and not w.mission.beaten
+    for g in w.boss.standing:
+        w.wear_down(g.body[1], visitors.HEALTH, np.array([1.0, 0]))
     w.step()
-    assert w.boss.grip is None
+    assert "giant saucer" in w.mission.goal.text(w) and not w.mission.beaten
+    w.hurt(w.boss.craft(w), 0, 9 * visitors.HULL)
+    w.step()
+    assert w.boss.craft(w) is None and w.boss.hull(w) == 0 and w.mission.beaten
 
 
-@pytest.mark.parametrize("key", ["carrier", "mothership"])
-def test_a_big_ship_with_hardly_anything_left_blows_up(key):
-    w = mission(key, "longbow")
-    w.player.pos = w.player.pos + (0.0, 3000.0)
-    for _ in range(60 * 60):
+def test_giant_saucer_stays_in_one_piece_until_it_is_beaten():
+    w = giants()
+    craft = w.boss.craft(w)
+    size = len(craft.parts)
+    w.break_up(craft, [1, 2], [0])
+    w.break_up(craft, [1, 2], [0])                                       # the same impact, a moment later
+    assert w.boss.craft(w) is craft and len(craft.parts) == size and w.boss.health == visitors.HULL - 5
+    assert craft.radius > 20
+    w.player.pos, w.player.vel = craft.pos + 150 * w.boss.crew[1].up, np.zeros(2)
+    for _ in range(int(8 / DT)):
         w.step()
-        if key == "mothership" or w.boss.landed:
+        if any(b.hostile for b in w.bullets):
             break
+    assert any(b.hostile for b in w.bullets)
+
+
+def test_giants_kick_ships_that_come_too_close():
+    w = giants()
+    g = w.boss.crew[0]
+    w.player.pos, w.player.vel, w.player.landed = g.body[0].pos + (1.0, 0.0), np.zeros(2), False
+    g.update(w, DT)
+    assert math.hypot(*w.player.vel) > 20
+
+
+def test_a_big_ship_with_hardly_anything_left_blows_up():
+    w = mission("mothership", "longbow")
+    w.player.pos = w.player.pos + (0.0, 3000.0)
+    w.step()
     last = 1.0
     for _ in range(80):
         craft = w.boss.craft(w)
@@ -2916,43 +2923,60 @@ def test_wear_shows_on_the_health_of_a_big_ship():
     assert 0.9 < w.boss.hull(w) < 1
 
 
-def test_mother_ship_can_blow_up_while_its_beams_hold_the_player(monkeypatch):
-    f, screen = flying("corsair", monkeypatch, (700, 430))
-    f.start = find_mission("carrier")
-    f.restart()
-    f.world = w = visited()
-    craft = w.boss.craft(w)
-    w.player.pos, w.player.vel = craft.pos + 150 * w.boss.up, np.zeros(2)
-    w.boss.beam_wait = 0.0
-    w.step()
-    assert w.boss.grip
-    w.hurt(craft, craft.parts.index(w.boss.core), 99)
-    f.draw(screen)                                      # shot after its own turn, so the beam is still on
-    w.step()
+# ---------------------------------------------------------------- scenes before boss fights
+
+@pytest.mark.parametrize("skip", (False, True))
+@pytest.mark.parametrize("key", list(intro.SCENES))
+def test_a_scene_plays_before_each_boss_fight_and_the_world_waits(key, skip, monkeypatch):
+    f, screen = campaign_flight(monkeypatch, key)
+    w, scene = f.world, f.intro
+    assert f.scene is scene
+    plain = mission(key, "corsair")
+    spot, age, seconds = w.player.pos.copy(), w.mission.rested, 0.0
+    for k in range(int(20 / DT)):
+        f.update(DT)
+        seconds += DT
+        if k % 40 == 0:
+            f.draw(screen)
+        if skip and k == 30:
+            f.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(700, 400)))
+        if f.intro is None:
+            break
+        assert w.mission.rested == age and (w.player.pos == spot).all()
+    assert f.intro is None and seconds < (2.5 if skip else 15)
+    for _ in range(3):
+        f.update(DT)
     f.draw(screen)
-    assert w.boss.grip is None
+    assert f.scene is None and w.mission.rested > age
+    if key == "carrier":
+        assert all(g.tall == visitors.GIANT for g in w.boss.crew) and w.boss.craft(w).scale == visitors.WIDE_SAUCER
+    if key == "queen":
+        assert w.queen.heave == 0
+    if key == "mothership":
+        assert np.hypot(*(w.boss.craft(w).pos - plain.boss.craft(plain).pos)) < 10
 
 
-def test_no_more_saucers_or_grays_come_once_the_mother_ship_is_gone():
-    w = visited()
-    craft = w.boss.craft(w)
-    w.hurt(craft, craft.parts.index(w.boss.core), 99)
-    w.step()
-    before = {id(c.command) for c in hostiles.ships(w)}
-    for _ in range(int(40 / DT)):
-        w.player.damage = 0
-        w.player.pos, w.player.vel = w.boss.body.pos + (0.0, 900.0), np.zeros(2)
-        w.step()
-        assert {id(c.command) for c in hostiles.ships(w)} <= before and not w.boss.crew
+def test_missions_without_a_boss_start_right_away(monkeypatch):
+    for m in missions.MISSIONS:
+        if m.key not in intro.SCENES and m.key != "shotgun":
+            f, _ = campaign_flight(monkeypatch, m.key)
+            assert f.intro is None
 
 
-def test_mother_ship_dies_with_its_command_module_and_takes_the_crew_along():
-    w = visited()
-    craft = w.boss.craft(w)
-    w.hurt(craft, craft.parts.index(w.boss.core), 99)
-    run(w, 1)
-    assert w.mission.done and not w.boss.crew
-
+def test_a_big_sign_warns_of_the_comet_at_the_start_and_at_the_end(monkeypatch):
+    f, screen = campaign_flight(monkeypatch, "comet")
+    f.intro, said = None, []
+    monkeypatch.setattr(intro, "warning", lambda surf, time, title, line: said.append(line))
+    f.update(DT)
+    f.draw(screen)
+    assert said
+    said.clear()
+    f.world.peril.threats[0].hits = 100.0
+    f.draw(screen)
+    assert not said
+    f.world.peril.threats[0].hits = 30.0
+    f.draw(screen)
+    assert "0:30" in said[0]
 
 
 # ---------------------------------------------------------------- the giant whale

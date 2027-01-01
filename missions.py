@@ -325,7 +325,7 @@ def whale_state(world):
     return "Harpoon it and wind yourself in" if not whale.ridden else f"Stay on its back: {min(whale.ridden, 20):.0f} of 20 seconds"
 
 
-LANDING = math.pi / 2 - 1.05    # where on Roswell the mother ship comes down
+LANDING = math.pi / 2 - 1.05    # where on Roswell the giants stand
 SPIDERS, PREY = 8, 4           # spiders to kill in the first insect mission, and to feed to the whale
 
 
@@ -405,19 +405,17 @@ def meet_mothership(world):
     world.boss = Mothership(world, rust, 1200, away)
 
 
-def meet_carrier(world):
-    """It lands a little way from the hangar, with a farm in between."""
-    from visitors import Carrier
-    world.boss = Carrier(world, world.bodies[0], LANDING)
-    world.events.append("Something huge is coming down")
+def meet_giants(world):
+    """A little way from the hangar, with a farm in between."""
+    from visitors import Giants
+    world.boss = Giants(world, world.bodies[0], LANDING)
 
 
-def carrier_state(world):
-    boss, craft = world.boss, world.boss.craft(world)
-    if craft is None or boss.landed:
-        beams = sum(p.kind == "tractor" for p in craft.parts) if craft else 0
-        return f"Destroy the mother ship. Tractor beams left: {beams}. Grays: {len(boss.crew)}"
-    return "It is landing"
+def giants_state(world):
+    boss = world.boss
+    saucer = "the giant saucer" if boss.craft(world) else ""
+    grays = f"{len(boss.standing)} giant gray{'s' * (len(boss.standing) != 1)}" if boss.standing else ""
+    return "Destroy " + " and ".join(filter(None, (grays, saucer)))
 
 
 def bring_whale(world):
@@ -538,16 +536,16 @@ CHAPTERS = [
                 [Goal(lambda w: "Come down anywhere on Rust. An intact ship and the landing pad score more", lambda w: w.base is w.pads[1] and down(w),
                       lambda w: w.pads[1].pos, landing=True)],
                 leave_home, ships=["scout", "two-stage"], home=False),
-        Mission("rust", "Battle of Rust", "Hostile ships are circling Rust. Take off and destroy all five. The hangar here fixes and "
+        Mission("rust", "Battle of Rust", "The machine people were human once, and they want Rust for themselves. Take off and destroy five of their ships. The hangar here fixes and "
                 "refills your ship.", "fort",
                 [shoot_down("Hostile ships", 5)], None, send("raider", (1, 2, 2), 5.0), ships=["corsair"]),
-        Mission("siege", "Battle of Anvil", "They come from a base on Anvil, the planet next door. Destroy its three buildings. Rail guns "
+        Mission("siege", "Battle of Anvil", "The machines come from a base on Anvil, the planet next door. Destroy its three buildings. Rail guns "
                 "shoot from far away, so keep changing course, or sneak in low behind the planet.", "fort",
                 [Goal(lambda w: f"Destroy the base on Anvil: {3 - len(w.fort.buildings)} of 3 buildings", lambda w: not w.fort.buildings,
                       lambda w: w.fort.nearest(w))], ships=["corsair", "longbow"]),
-        Mission("mothership", "The mothership", "A huge warship has come to Rust. Shoot down its missiles, laser the two "
+        Mission("mothership", "The mothership", "The machine people have sent their biggest ship to Rust. Shoot down its missiles, laser the two "
                 "field generators at its edges, then break through to the command module.", "fort",
-                [Goal(lambda w: "Destroy the mothership", lambda w: w.boss.craft(w) is None, boss_place)],
+                [Goal(lambda w: "Destroy the mothership", lambda w: not w.boss.alive(w), boss_place)],
                 meet_mothership, ships=["corsair"]),
     ]),
     Chapter("Level 3", "Flying saucers", [
@@ -561,10 +559,10 @@ CHAPTERS = [
         Mission("saucers", "They came from space", "Now they are after you. Destroy six flying saucers. Their beams throw rocks and drag you in, "
                 "and some still go for the cows. A tractor beam of your own can throw rocks back.", "roswell",
                 [shoot_down("Flying saucers", 6)], None, send("saucer", (1, 1, 2, 2), 4.0), ships=["corsair", "whaler"]),
-        Mission("carrier", "Take me to your leader", "Their mother ship is landing by the farms, with a crew of armed grays and more saucers. "
-                "Shoot off the tractor beams underneath, then its command module.", "roswell",
-                [Goal(carrier_state, lambda w: w.boss.craft(w) is None, boss_place)],
-                meet_carrier, ships=["corsair", "longbow"]),
+        Mission("carrier", "Ayyy lmao", "The grays have turned a ray gun on themselves and on one of their saucers, and now they are giants. "
+                "Shoot all three in the head, dodge their plasma, and bring down the saucer.", "roswell",
+                [Goal(giants_state, lambda w: not w.boss.alive(w), lambda w: w.boss.place(w))],
+                meet_giants, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 4", "The hive", [
         Mission("gold", "Gold rush", "This is what the war with the insects is about: rocks full of gold circle Sahra, their planet. Catch "
