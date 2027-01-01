@@ -1,5 +1,5 @@
 """The music: a calm track for each level of the campaign, and themes for the boss fights. The files are in music/, and each
-repeats without a seam for as long as it is wanted. tools/compose.py makes those of the levels and the comet.
+repeats without a seam for as long as it is wanted. tools/compose.py makes those of the levels, the comet and the queen.
 
 Unlike the effects they are streamed from their files, one at a time. In the browser a file is only downloaded when
 its level or fight begins, see `fetch`; what is playing goes on until it is there."""
@@ -12,7 +12,7 @@ from visitors import Giants
 
 FOLDER = Path(__file__).parent / "music"
 THEMES = {"base": "5-boss-rail-gun-base", "mothership": "6-boss-mothership", "saucers": "7-boss-flying-saucers",
-          "dark": "8-boss-black-hole-monster", "queen": "9-bug-planet",
+          "dark": "8-boss-black-hole-monster", "queen": "9-boss-insect-queen",
           "home": "10-level-home", "rust": "11-level-rust-and-anvil", "roswell": "12-level-roswell", "hive": "13-level-the-hive",
           "holes": "14-level-black-holes", "comet": "15-boss-comet"}
 LEVELS = {"pad": "home", "orbit": "home", "fort": "rust", "roswell": "roswell", "homestead": "roswell", "hive": "hive", "whale": "hive",
