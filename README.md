@@ -12,7 +12,7 @@ Or play it in the browser at https://connornm777.github.io/space-force/
 
 ## Career and sandbox
 
-In the **career** you start with a gun, a thruster, a tank and struts, and one mission. Each win opens the next
+In the **career** you start in the hangar with just a command module. Build your first ship from guns, thrusters, tanks and struts, and fly the first mission. Each win opens the next
 mission and unlocks parts that help with it, so rebuild your ship in between. Parts and missions you have not unlocked yet stay hidden. The hangar shows advice for the
 next mission, and **Launch** always flies that one. Win them all to get the droplet and to fly any mission again. Progress and your ship are kept in `saves/career.txt`; **Start over** in the level menu erases them.
 
