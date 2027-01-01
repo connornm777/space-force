@@ -81,6 +81,7 @@ class Whale:
         self.saddle = None                           # (hook, piece, angle around that piece) of a ship on its back
         self.ridden, self.eaten = 0.0, 0             # seconds on its back, and enemy ships it has swallowed
         self.fins, self.boost = [Fin(1), Fin(-1)], 0.0
+        self.led, self.drift, self.poison = None, None, 0.0      # (heading, speed, turning) in a scene, velocity of the corpse, and see sting.py
         self.roar = 0.0                              # seconds left of the shaking that its call causes
 
     @property
@@ -123,7 +124,11 @@ class Whale:
 
     def update(self, world, dt):
         self.roar = max(0.0, self.roar - dt)
-        self.swim(dt, *self.decide(world, dt))
+        if self.drift is not None:
+            self.shift(self.drift * dt)
+        if self.led:
+            self.speed = self.led[1]
+        self.swim(dt, *(self.led or self.decide(world, dt)))
         if not self.dead and self.jaw > 0.5:
             self.eat(world)
         for fin in self.fins:
@@ -191,10 +196,15 @@ class Whale:
         self.jaw = max(0.0, min(1.0, self.jaw + (0.7 if opening else -1) * dt))
         return math.atan2(way[1], way[0]) + (0 if self.dead else sway), speed
 
-    def swim(self, dt, heading, speed):
+    def shift(self, step):
+        """Move all of it, without swimming."""
+        for b in self.body:
+            b.pos = b.pos0 = getattr(b, "pos0", b.pos) + step
+
+    def swim(self, dt, heading, speed, turning=None):
         off = (heading - self.heading + math.pi) % (2 * math.pi) - math.pi
         if not self.dead:
-            turn = (AIM_TURN if self.lunging else RIDE_TURN if self.tamed and self.saddle else TURN) * dt
+            turn = (turning if turning else AIM_TURN if self.lunging else RIDE_TURN if self.tamed and self.saddle else TURN) * dt
             self.heading += max(-turn, min(turn, off))
         self.speed += max(-SLOW * dt, min(QUICKEN * dt, speed - self.speed))
         gain = min(self.boost, 30 * dt)

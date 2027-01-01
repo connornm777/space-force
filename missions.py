@@ -478,6 +478,19 @@ def beam_state(world):
     return "Shoot its eye NOW" if k.looking > 0 else "Keep out of its beams, and shoot its eye when it peeks out"
 
 
+def bite_state(world):
+    whale, craft = world.whale, world.player
+    if whale is None or whale.saddle:
+        return "Steer the whale at the queen with the mouse, and it will bite her"
+    if craft and not any(p.kind == "harpoon" for p in craft.parts):
+        return "You need the whale to crack her shell, and a harpoon to ride it. Get one at the hangar"
+    return "Only the whale can crack her shell. Harpoon it and wind yourself in"
+
+
+def bite_place(world):
+    return world.queen.body[2].pos if world.whale is None or world.whale.saddle else world.whale.body[0].pos
+
+
 def queen_state(world):
     craft, queen = world.player, world.queen
     if craft and math.hypot(*(craft.pos - queen.body[2].pos)) > 850:
@@ -574,8 +587,9 @@ CHAPTERS = [
                 [Goal(whale_state, lambda w: w.whale.tamed or w.whale.dead, lambda w: w.whale.body[0].pos),
                  Goal(hunt_state, lambda w: w.whale.eaten >= PREY or w.whale.dead, whale_prey)], bring_whale, ships=["whaler", "longbow"]),
         Mission("queen", "The queen", "The mother of them all sits on Sahra. Her eggs stick to ships and hatch there. Her shell stops shots "
-                "from above, so attack from the side, or land near her. The whale is on your side: harpoon it, ride it, and let it eat her spiders.", "hive",
-                [Goal(queen_state, lambda w: w.queen.dead, lambda w: w.queen.body[2].pos)], bring_queen, ships=["corsair", "longbow"]),
+                "from above, so attack from the side, or land near her. Only the whale can crack it open: harpoon it, ride it, and steer it at her.", "hive",
+                [Goal(bite_state, lambda w: w.queen.dead or not w.queen.guarded(w), bite_place),
+                 Goal(queen_state, lambda w: w.queen.dead, lambda w: w.queen.body[2].pos)], bring_queen, ships=["corsair", "longbow"]),
     ]),
     Chapter("Level 5", "Black holes", [
         Mission("needle", "Thread the needle", "Two black holes circle each other. Fly between them and get away. Brown "

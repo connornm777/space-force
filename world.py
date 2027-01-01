@@ -169,6 +169,7 @@ class World:
         self.queen = None          # see queen.py
         self.ending = None         # see ending.py
         self.arrival = None        # see arrival.py
+        self.sting = None          # see sting.py
         self.bolts, self.smite_wait = [], 0.0      # lightning, see lightning.py
         self.peril = None          # a comet that is going to hit a planet, see comet.py
         self.doom = None           # and what happens when it does, see doom.py

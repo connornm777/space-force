@@ -3666,13 +3666,52 @@ def test_eggs_stick_to_ships_and_rocks_and_hatch_there():
     assert len(w.swarm.spiders) == 2
 
 
-def court(gap=60.0, high=40.0):
-    """Next to the queen: so far along the ground from her, and this high."""
+def court(gap=60.0, high=40.0, bitten=True):
+    """Next to the queen, after the whale has cracked her shell: so far along the ground from her, and this high."""
     random.seed(5)
     np.random.seed(5)
     w = mission("queen", "corsair")
     w.player.pos, w.player.vel = w.queen.at(gap, high), np.zeros(2)
+    w.queen.bitten = bitten
     return w
+
+
+def riding_to_the_queen():
+    """On the back of the tame whale, which the mouse steers at her."""
+    w = court(60.0, 400.0, bitten=False)
+    w.refit(Design.load("whaler").flight_parts())
+    whale, q = w.whale, w.queen
+    for k, b in enumerate(whale.body):
+        b.pos = b.pos0 = q.at(420 + 42 * k, 330)
+    whale.heading = math.atan2(*(whale.body[0].pos - whale.body[1].pos)[::-1])
+    part = next(p for p in w.player.parts if p.kind == "harpoon")
+    w.player.pos, w.player.vel, w.player.landed = whale.body[3].pos + q.up * 80, np.zeros(2), False
+    hook = harpoon.Hook(part, whale.body[3].pos + q.up * 60, np.zeros(2))
+    hook.catch = whale.body[3]
+    w.hooks.append(hook)
+    whale.saddle = (hook, whale.body[3], math.pi / 2)
+    return w
+
+
+def test_whale_cracks_the_queens_shell_and_dies_of_her_sting():
+    for skip in (False, True):
+        w = riding_to_the_queen()
+        q, whale, parts = w.queen, w.whale, len(w.player.parts)
+        w.player.aim = q.body[2].pos
+        w.wear_down(q.body[2], 100.0, np.zeros(2))
+        assert q.guarded(w) and q.health == queen.HEALTH and w.mission.stage == 0          # nothing gets through yet
+        for k in range(int(40 / DT)):
+            w.hold(set(), None, q.body[2].pos, None)
+            w.step()
+            if skip and w.sting and w.sting.time > 1:
+                w.sting.skip(w)
+            if w.sting and w.sting.over:
+                break
+        assert w.sting.over and whale.dead and whale.saddle is None and not w.hooks
+        assert q.bitten and q.health == pytest.approx(queen.HEALTH * 0.75) and not q.guarded(w)
+        assert len(w.player.parts) == parts
+        w.step()
+        assert w.mission.stage == 1                                      # and now she can be shot
 
 
 def test_queen_shoots_webs_that_pull_the_ship_in_until_it_gets_free():
@@ -3809,6 +3848,7 @@ def test_queen_lays_eggs_throws_rocks_and_dies():
     w = court(150.0, 30.0)
     w.wear_down(w.queen.body[2], queen.HEALTH, np.zeros(2))
     w.step()
+    w.step()                                     # one goal after the other
     assert w.mission.done and not w.swarm.crawlers
 
 

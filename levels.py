@@ -7,6 +7,7 @@ import numpy as np
 
 import bug
 import missions
+import sting
 from base import Pad
 from craft import perp
 from fort import Fort
@@ -128,7 +129,8 @@ class Deep(World):
         super().step()
         if self.whale and not self.queen:
             self.swarm.most = self.HUNTED if self.whale.tamed and not self.whale.dead else 0
-        self.swarm.update(self, DT)
+        if not self.sting or self.sting.over:
+            self.swarm.update(self, DT)
 
     def populate(self):
         """Drifting rocks. The whale pushes itself off them, and spiders hop between them."""
@@ -183,8 +185,16 @@ class Hive(Deep):
 
     def step(self):
         super().step()
-        for b in self.bugs:
-            b.update(self, DT)
+        if self.sting is None and sting.begins(self):
+            self.sting = sting.Sting(self)
+        if self.sting and not self.sting.over:
+            self.sting.update(self, DT)
+        else:
+            for b in self.bugs:
+                b.update(self, DT)
+        if self.whale and self.whale.drift is not None and self.whale.dead and all(self.queen.gap(b.pos) > 700 for b in self.whale.body):
+            self.asteroids = [a for a in self.asteroids if a.whale is not self.whale]       # gone into the dark
+            self.whale = None
         self.mine.update(self, DT)
         if self.queen:
             self.queen.update(self, DT)
@@ -205,7 +215,7 @@ class Hive(Deep):
             self.whale = None
         if self.whale is None:
             self.meet_whale((self.player.pos if self.player else self.base.pos) + (-500.0, 400.0), tame=True)
-        self.events.append("The whale is with you. Harpoon it to ride it")
+        self.events.append("The whale is with you. Harpoon it, ride it, and steer it at her")
         self.swarm.most, self.swarm.place = 0, None
         self.queen = Queen(self, self.bodies[1], self.NEST)
 

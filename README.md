@@ -241,7 +241,9 @@ of Sahra and hurl boulders at ships within 900. Closer than about 130 to the gro
 **The queen.** She sits on Sahra, on the side without ant lions. Her eggs stick to ships, rocks and the ground, and hatch a spider after
 3.5 seconds unless they are shot. She also throws asteroids. From above, her shell lets through only a sixteenth of the damage, so
 come in low or land beside her, but not within reach of her claws.
-The tame whale is there to help. Harpoon it, ride it, and steer it with the mouse so that it eats her spiders. It keeps rocks and ant lions off its rider, and eggs burst on its hide.
+At first her shell is closed and nothing gets through it. Only the tame whale can crack it: harpoon it, ride it, and steer it at her with the mouse.
+On the way it eats her spiders and keeps rocks and ant lions off its rider, and eggs burst on its hide. Once it is close it bites her, which costs her a quarter of
+her health, but she drives her stinger into it and the poison kills it. From then on you fight her alone.
 She lays three eggs at a time, and up to 18 spiders hatch. She also spits webs: one that hits slows your ship and drags it towards her for 7 seconds. Shoot it, spin fast, or switch on a force field to get free.
 
 **Siege of Anvil.** Four rail guns on the ground guard a base of three buildings. Win by
@@ -309,7 +311,7 @@ Then open http://localhost:8000. The first build downloads 400 MB and keeps 16 M
 | `career.py` | What each mission unlocks, and the pilot's progress |
 | `saucers.py`, `visitors.py` | The flying saucers, the grays and the giants |
 | `intro.py` | The scenes before the boss fights |
-| `whale.py` | The space whale |
+| `whale.py`, `sting.py` | The space whale, and its end in the fight against the queen |
 | `herd.py`, `cattle.py` | The cows and people that saucers take, and how they are drawn |
 | `mothership.py` | The mothership boss |
 | `fort.py` | The base on Anvil and its rail guns |
