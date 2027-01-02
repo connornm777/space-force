@@ -35,7 +35,7 @@ import warp
 import whale
 import weapons
 from base import PAD
-from computer import SIDES, Computer, aboard
+from computer import SIDES, Computer
 from craft import perp
 from levels import TEST, make_world
 from parts import WEAPONS, draw_part
@@ -58,7 +58,6 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Left mouse", "fire the chosen weapons at the mouse"),
         ("Weapon keys", "choose which weapons the mouse fires"),
         ("Red mark", "point there and the shot meets its target, if neither of you changes course"),
-        ("F", "fly to what the mouse is on and stay with it (default key)"),
         ("Missiles", "hold the click on a target to lock, let go to launch"), ("Rail gun", "hold the click to arm it, let go to fire; the longer, the faster"),
         ("Your part keys", "listed bottom left"),
         ("Harpoon", "click to shoot, hold the click to wind in, right click to let go"),
@@ -70,7 +69,7 @@ HELP = [("Engines", "run by the flight computer, unless you gave one its own key
         ("Tab", "map on or off; drag to look around, wheel to zoom"),
         ("F5", "start this mission again"),
         ("F2, F3 / F4", "sound options, volume down / up"), ("Space", "at the hangar: go in and change your ship"), ("Esc", "pause, with a menu"), ("F1", "close this help")]
-HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive", "F": "trajectory"}      # only shown to ships that have one
+HELP_FOR = {"Missiles": "missile", "Rail gun": "rail", "Harpoon": "harpoon", "Tractor beam": "tractor", "T": "warpdrive"}      # only shown to ships that have one
 
 
 def make_stars():
@@ -384,22 +383,12 @@ class Flight:
         if self.world.player and self.world.player.walker:
             return
         if action in controls.MANEUVERS:
-            self.computer.choose(self.world, action, self.under_mouse() if action == "follow" else None)
+            self.computer.choose(self.world, action)
             self.speaker.play("click")
         elif action in SIDES and self.world.player and self.computer.mode != "hover":
             drives = action != "forward" and self.world.player.wheels.any() and self.world.player.landed
             if not drives and self.computer.able(self.world, self.world.player)[action] == 0:
                 self.world.events.append(f"No working automatic engine pushes {action}")
-
-    def under_mouse(self):
-        """What the mouse is on or near: a ship or rock, as radar.token, or a planet."""
-        self.set_pick_radius()
-        aim, reach = self.pointer(), self.world.pick_radius
-        track = self.world.radar.pick(aim, reach)
-        planet = min(self.world.bodies, key=lambda b: math.hypot(*(b.pos - aim)) - b.radius)
-        if track is None and math.hypot(*(planet.pos - aim)) < planet.radius + reach:
-            return planet
-        return track and track.token
 
     @property
     def weapon(self):
@@ -717,7 +706,6 @@ class Flight:
         self.draw_arming(surf)
         self.draw_mark(surf)
         self.draw_obstructed(surf)
-        self.draw_goal(surf)
         self.draw_targeting(surf)
         if self.flash > 0:
             veil = pygame.Surface(self.size)
@@ -1389,24 +1377,6 @@ class Flight:
             pygame.draw.circle(surf, BAD, (x, y), 15, 2)
             pygame.draw.line(surf, BAD, (x - 10, y + 10), (x + 10, y - 10), 2)
             text(surf, "Your ship is in the way", (x, y + 48 if self.slug_path else y + 20), BAD, 18, "midtop")
-
-    def draw_goal(self, surf):
-        """Corners around what the flight computer is flying to."""
-        computer, craft = self.computer, self.world.player
-        if computer.mode != "follow" or craft is None:
-            return
-        goal = computer.goal
-        thing = goal if hasattr(goal, "surface_gravity") else getattr(self.world.radar.tracks.get(id(goal)), "thing", None)
-        if thing is None:
-            return
-        (x, y), k = self.px(thing.pos), max(12, 1.15 * thing.radius * self.shown_zoom)
-        if not (-k < x < self.size[0] + k and -k < y < self.size[1] + k):
-            return
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                pygame.draw.lines(surf, ACCENT, False, [(x + sx * k * 0.6, y + sy * k), (x + sx * k, y + sy * k), (x + sx * k, y + sy * k * 0.6)], 2)
-        gap = max(0.0, math.hypot(*(thing.pos - craft.pos)) - thing.radius - craft.radius)
-        text(surf, "Staying with it" if computer.there else f"Flying there, {gap:,.0f}", (x, y + k + 6), ACCENT, 18, "midtop")
 
     def draw_targeting(self, surf):
         """Brackets that close in on the target under the mouse and turn red once it is locked."""
@@ -2217,8 +2187,8 @@ class Flight:
     def draw_flight_keys(self, surf):
         """The maneuver keys along the bottom, lit while they are on, and the keys that push and turn."""
         keys, w, h = self.controls.keys, *self.size
-        chips = [(name, f"{keys[name].upper()}  {'Balance' if name == 'steady' else 'Fly to' if name == 'follow' else name.capitalize()}")
-                 for name in controls.MANEUVERS if self.world.player and aboard(self.world.player, name)]
+        chips = [(name, f"{keys[name].upper()}  {'Along path' if name == 'along' else 'Against path' if name == 'against' else 'Balance' if name == 'steady' else name.capitalize()}")
+                 for name in controls.MANEUVERS]
         x = w / 2 - 56 * len(chips)
         for name, label in chips:
             on = self.controls.steady if name == "steady" else self.computer.mode == name

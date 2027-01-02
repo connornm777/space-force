@@ -17,21 +17,21 @@ LEFT_OUT = "droplet"                 # the ship that is only for those who beat 
 # For every mission: what the win unlocks, and building advice for the mission itself.
 STEPS = {
     "rocks": ((), "One thruster under a tank is enough to lift off. A second gun breaks rocks twice as fast. Land at the hangar when you run low."),
-    "lap": ((), "Climb straight up first, then turn and burn sideways until the dashed line goes all the way around. Nothing stops a spin for you yet, so tap the other turn key. To land, lose your sideways speed, then fall with the engine down and burn in short bursts."),
+    "lap": ((), "Climb straight up first, then turn and burn sideways until the dashed line goes all the way around. To land, lose your sideways speed, then fall with the engine down and burn in short bursts."),
     "trip": (("ammo", "ram"), "Pebble pulls only gently, so short bursts are enough. Short, wide ships do not tip over."),
-    "comet": (("balance", "side", "laser", "battery", "solar", "shock", "gyro", "armor", "missile", "rack", "separator"), "Meet it far out and keep shooting: two guns with an ammo store break it up in about a minute. A battering ram on the nose lets "
+    "comet": (("side", "laser", "battery", "solar", "shock", "gyro", "armor", "missile", "rack", "separator"), "Meet it far out and keep shooting: two guns with an ammo store break it up in about a minute. A battering ram on the nose lets "
               "you push it without breaking your ship."),
-    "crossing": ((), "A balance flight computer stops any spin for you, and side thrusters steer without turning. It is a long way, so bring tanks, and shock absorbers for the landing. You need half of your push to stop again."),
+    "crossing": ((), "Side thrusters steer without turning. It is a long way, so bring tanks, and shock absorbers for the landing. You need half of your push to stop again."),
     "rust": (("rail", "slugs"), "Missiles chase ships that dodge your guns. Mount a launcher, and armor where you get hit."),
     "siege": ((), "A rail gun hits the base from far away. It kicks hard, so mount it in line with the middle of the ship. Each one holds two slugs, "
               "and the hangar refills it."),
-    "mothership": (("hover", "field", "wheel", "ion"), "Armor, plenty of guns, missiles for its missiles, a laser for its generators: use everything you have."),
+    "mothership": (("field", "wheel", "ion"), "Armor, plenty of guns, missiles for its missiles, a laser for its generators: use everything you have."),
     "shotgun": ((), "You are on foot for this one, and your ship stays in the hangar. Walk in afterwards and build a car for the next mission."),
-    "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with. In a ship, a hover flight computer holds you still over the herd: X, then S to land."),
+    "farm": ((), "Wheels make a car, which is the quickest way around the farms. Put the gun on top, and a thruster underneath to jump with. In a ship, hover to hold still over the herd: F, then S to land."),
     "saucers": ((), "They swerve and drag you in. Bring plenty of guns and ammo, and keep shooting: their hulls crack until they burst. "
                 "A force field keeps their rocks off."),
-    "carrier": (("tractor", "trajectory", "harpoon"), "Their heads are the weak spot. Lasers burn them well, and big ships are easy to hit. A force field takes the edge off plasma, and side thrusters help you dodge it."),
-    "gold": ((), "The grays left you their tractor beam: it holds a rock beside the ship while you fly, and two are better than one. A trajectory flight computer flies you to a rock: mouse on it, then F. A harpoon can tow it too. Gold is heavy, so bring "
+    "carrier": (("tractor", "harpoon"), "Their heads are the weak spot. Lasers burn them well, and big ships are easy to hit. A force field takes the edge off plasma, and side thrusters help you dodge it."),
+    "gold": ((), "The grays left you their tractor beam: it holds a rock beside the ship while you fly, and two are better than one. A harpoon can tow it too. Gold is heavy, so bring "
              "strong engines."),
     "spiders": ((), "A force field, or a fast spin, throws spiders off your ship. A laser picks them off before they jump."),
     "whale": ((), "Bring a harpoon to hook it, strong side thrusters to get out of its way, and a laser or gun with a free view for the spiders."),
