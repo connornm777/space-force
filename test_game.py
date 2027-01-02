@@ -1335,12 +1335,24 @@ def test_auto_balance_can_be_switched_and_is_remembered():
 
 
 @pytest.mark.parametrize("name", SHIPS)
-def test_hover_brings_any_starter_ship_to_a_standstill(name):
+def test_stop_brings_any_starter_ship_to_a_standstill(name):
     w = in_space(name, vel=(14, 6), spin=0.6)
     n, c = len(w.player.parts), Computer()
-    c.choose(w, "hover")
+    c.choose(w, "stop")
     pilot(w, 40, computer=c)
-    assert np.hypot(*w.player.vel) < 1 and c.mode == "hover" and len(w.player.parts) == n
+    assert np.hypot(*w.player.vel) < 1 and c.mode is None and len(w.player.parts) == n
+
+
+def test_point_along_and_against_the_path():
+    for mode, sign in (("along", 1), ("against", -1)):
+        w = in_space("scout", vel=(20, 0))
+        c = Computer()
+        c.choose(w, mode)
+        pilot(w, 6, computer=c)
+        nose = w.player.rotation() @ (0, 1)
+        assert nose @ (sign, 0) > 0.99 and abs(w.player.spin) < 0.05
+        pilot(w, 0.1, "turn left", c)
+        assert c.mode is None
 
 
 @pytest.mark.parametrize("name", SHIPS)
@@ -1459,10 +1471,10 @@ def test_every_usual_key_is_under_the_left_hand():
 
 def test_usual_key_taken_by_another_action_is_left_out():
     c = Controls()
-    c.change("steady", "x")
+    c.change("steady", "f")
     text = (parts.SAVE_DIR / "controls.txt").read_text()
     (parts.SAVE_DIR / "controls.txt").write_text("".join(l for l in text.splitlines(True) if not l.startswith("hover")))
-    assert Controls().keys["hover"] == "" and Controls().action("x") == "steady"
+    assert Controls().keys["hover"] == "" and Controls().action("f") == "steady"
 
 
 def test_auto_balance_fires_thrusters_against_a_spin():
@@ -1692,13 +1704,13 @@ def test_old_flight_keys_and_part_keys_move_to_the_new_layout():
     parts.SAVE_DIR.mkdir(exist_ok=True)
     (parts.SAVE_DIR / "controls.txt").write_text("steady = 1\nstop = 2\nalong = 3\nagainst = g\nhover = 5\nslower = z\nfaster = c\n")
     keys = Controls().keys
-    assert [keys[k] for k in ("steady", "hover", "follow")] == ["z", "x", "f"] and Controls().action("c") is Controls().action("v") is None
+    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["z", "x", "c", "f", "g"]
     (parts.SAVE_DIR / "controls.txt").write_text("stop = b\nhover = 1\nagainst = 2\nlayout = 2\n")
     keys = Controls().keys
-    assert [keys[k] for k in ("hover", "follow")] == ["x", "f"]
-    (parts.SAVE_DIR / "controls.txt").write_text("stop = x\nhover = f\nlayout = 3\n")
+    assert [keys[k] for k in ("stop", "hover", "against")] == ["b", "f", "v"]
+    (parts.SAVE_DIR / "controls.txt").write_text("steady = b\nhover = x\nfollow = f\nlayout = 4\n")      # from when there was "fly to"
     keys = Controls().keys
-    assert [keys[k] for k in ("hover", "follow")] == ["x", "f"]
+    assert [keys[k] for k in ("steady", "stop", "along", "hover", "against")] == ["b", "x", "c", "f", "v"]
     rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 2}
             for x, (k, ks) in enumerate([("command", ["r"]), ("separator", ["x"]), ("booster", ["x", "space"]), ("separator", ["c"])])]
     (parts.SAVE_DIR / "older.json").write_text(json.dumps(rows))
@@ -2875,10 +2887,10 @@ def test_car_rolls_back_onto_its_wheels():
     assert w.player.rolling and lean(w) < 0.1
 
 
-def test_hover_key_brakes_a_car():
+def test_stop_key_brakes_a_car():
     w, computer = buggy()
     pilot(w, 4, "right", computer)
-    computer.choose(w, "hover")
+    computer.choose(w, "stop")
     pilot(w, 4, "", computer)
     assert np.hypot(*w.player.vel) < 0.3 and computer.mode is None
 
@@ -3968,8 +3980,8 @@ def test_career_unlocks_every_part_exactly_once():
 
 
 @pytest.mark.parametrize("key, ship, spare", [
-    ("rocks", "sparrow", ()), ("lap", "sparrow", ()), ("trip", "sparrow", ()), ("comet", "sparrow", ()), ("crossing", "two-stage", ("hover",)), ("rust", "scout", ("hover",)),
-    ("siege", "longbow", ("hover",)), ("mothership", "corsair", ("ion", "plasma", "hover", "field")), ("saucers", "corsair", ("plasma",)), ("carrier", "corsair", ("plasma",)),
+    ("rocks", "sparrow", ()), ("lap", "sparrow", ()), ("trip", "sparrow", ()), ("comet", "sparrow", ()), ("crossing", "two-stage", ()), ("rust", "scout", ()),
+    ("siege", "longbow", ()), ("mothership", "corsair", ("ion", "plasma", "field")), ("saucers", "corsair", ("plasma",)), ("carrier", "corsair", ("plasma",)),
     ("gold", "whaler", ()), ("spiders", "corsair", ("plasma",)), ("whale", "whaler", ()), ("queen", "corsair", ("plasma",)), ("needle", "scout", ()), ("feed", "whaler", ()),
     ("flyby", "scout", ()), ("kraken", "corsair", ())])
 def test_a_ship_that_can_win_is_unlocked_in_time(key, ship, spare):
@@ -4139,7 +4151,7 @@ def test_the_career_hides_what_is_still_locked(monkeypatch):
     game.frame([], DT)
     seen = " ".join(words)
     assert "Main thruster" in seen and "Once around" in seen and "Clear the sky" in seen
-    for hidden in ("Side thruster", "flight computer", "Auto-balance", "Laser", "Plasma", "Warp", "There and back", "Deep impact", "Level 2", "black hole", "Flying saucers"):
+    for hidden in ("Side thruster", "Laser", "Plasma", "Warp", "There and back", "Deep impact", "Level 2", "black hole", "Flying saucers"):
         assert hidden not in seen
 
 
@@ -4546,7 +4558,7 @@ def test_sound_options_pause_the_flight_and_set_the_music(monkeypatch):
     assert game.screen is flight and flight.world.time > time and game.speaker.music.playing == "home"
 
 
-# ------------------------------------------------------------ smart targeting and flying to things
+# ------------------------------------------------------------ smart targeting
 
 @pytest.mark.parametrize("kind, key", [("gun", "4"), ("plasma", "4"), ("rail", "4")])
 def test_shot_at_the_red_mark_hits_what_it_belongs_to(kind, key):
@@ -4594,92 +4606,28 @@ def test_tractor_beam_leaves_giant_things_alone():
     assert w.tractor.thing is gold
 
 
-@pytest.mark.parametrize("name", ["whaler", "scout", "corsair", "heavy-lifter"])
-def test_flies_to_a_moving_rock_and_stays_with_it(name):
-    w = in_space(name, vel=(-5, 3))
-    w.player = with_computer(w.player)
-    w.crafts = [w.player]
-    n, rock, c = len(w.player.parts), Asteroid(w.player.pos + (250, 400), (9, -4), 4.0), Computer()
-    w.asteroids = [rock]
-    w.step()
-    c.choose(w, "follow", rock)
-    pilot(w, 90, computer=c)
-    near = math.hypot(*(rock.pos - w.player.pos)) - rock.radius - w.player.radius
-    assert c.there and 3 < near < 25 and math.hypot(*(rock.vel - w.player.vel)) < 2 and len(w.player.parts) == n
-    pilot(w, 0.1, "left", c)
-    assert c.mode is None
+# ------------------------------------------------------------ flight keys on every ship
+
+def test_ships_and_careers_with_flight_computer_blocks_still_open():
+    rows = [{"kind": k, "x": x, "y": 0, "rot": 0, "toggle": False, "keys": ks, "layout": 8}
+            for x, (k, ks) in enumerate([("command", []), ("balance", []), ("trajectory", []), ("hover", []), ("harpoon", ["c"]), ("separator", ["v"])])]
+    parts.SAVE_DIR.mkdir(exist_ok=True)
+    (parts.SAVE_DIR / career.FILE).write_text(json.dumps({"version": 3, "on": True, "done": ["rocks", "lap", "trip", "comet"], "ship": ["mine", rows[:4]], "kept": ["hover"]}))
+    c = career.Career()
+    assert [p.kind for p in c.current().parts.values()] == ["command", "strut", "strut", "strut"] and not c.kept
+    ship = Design.read("mine", rows)
+    keys = [k for p in ship.parts.values() for k in p.keys]
+    assert len(keys) == 2 and not {"c", "v"} & set(keys)
 
 
-def with_computer(craft):
-    """The same ship, with a trajectory flight computer in place of its balance one."""
-    next((p for p in craft.parts if p.kind == "balance")).kind = "trajectory"
-    return Craft(craft.parts, craft.pos, craft.angle, craft.vel, craft.spin)
-
-
-def test_flies_around_a_planet_to_a_rock_in_orbit_and_to_the_planet_itself():
-    w = World(Design.load("scout").flight_parts())
-    w.populate, w.hostile_wait = (lambda: None), math.inf
-    w.player = with_computer(w.player)
-    w.crafts = [w.player]
-    home = w.home
-    r, up = home.radius + 200, np.array([0.0, 1.0])
-    w.player.pos, w.player.vel = home.pos + up * r, np.array([home.orbit_speed(r), 0.0])
-    way = np.array([math.sin(1.25), math.cos(1.25)])
-    rock = Asteroid(home.pos + way * r, np.array([way[1], -way[0]]) * home.orbit_speed(r), 3.0)
-    w.asteroids = [rock]
-    w.step()
-    n, c, low = len(w.player.parts), Computer(), math.inf
-    c.choose(w, "follow", rock)
-    for _ in range(120):
-        pilot(w, 1, computer=c)
-        low = min(low, altitude(w))
-    assert c.there and math.hypot(*(rock.pos - w.player.pos)) < 40 and low > 20 and len(w.player.parts) == n
-    c.choose(w, "follow")                              # off again
-    assert c.mode is None
-    c.choose(w, "follow", home)
-    pilot(w, 60, computer=c)
-    assert c.mode == "hover" and 50 < altitude(w) < 110 and math.hypot(*w.player.vel) < 2
-
-
-def test_fly_to_key_takes_what_the_mouse_is_on(monkeypatch):
-    f, surf = flying("whaler", monkeypatch, (900, 430))
-    w = f.world
-    f.update(DT)
-    f.fly_key("follow")
-    assert f.computer.mode is None and "Put the mouse on something to fly to" in w.events
-    rock = Asteroid(f.pointer(), w.player.vel, 2.0)
-    w.asteroids = [rock]
-    f.update(DT)
-    f.fly_key("follow")
-    assert f.computer.goal is rock and f.weapon == "gun"
-    f.update(DT)
-    f.draw(surf)
-    assert f.sight.thing is rock
-
-
-# ------------------------------------------------------------ flight computers as parts
-
-def test_maneuvers_need_their_flight_computer_on_the_ship():
-    w = empty_space(Craft([Part("command", 0, 0), Part("tank", 0, -1), Part("thruster", 0, -2), Part("hover", 1, 0)], (0, 0), vel=(6, 0), spin=1.0))
+def test_a_first_ship_has_every_flight_key():
+    w = empty_space(Craft([Part("command", 0, 0), Part("tank", 0, -1), Part("thruster", 0, -2)], (0, 0), vel=(6, 0), spin=1.0))
     c = Computer()
-    for name, part in (("steady", "balance"), ("follow", "trajectory")):
-        c.choose(w, name, w.home)
-        assert c.mode is None and c.controls.steady and parts.PART_TYPES[part].name.lower() in w.events[-1]
-    pilot(w, 2, computer=c)
-    assert w.player.spin == pytest.approx(1.0, abs=0.01)            # nothing stops it
-    pilot(w, 1, "turn right", c)
-    assert abs(w.player.spin) < 0.03                                 # the key against it does, and no more than that
-    pilot(w, 0.1, computer=c)
-    pilot(w, 0.5, "turn right", c)
-    assert w.player.spin < -0.5
-    pilot(w, 1, "turn left", c)
-    assert abs(w.player.spin) < 0.03
-    c.choose(w, "hover")
-    pilot(w, 0.1, computer=c)
-    assert c.mode == "hover"
-    w.player.parts[3].kind = "strut"                                 # as if it had been shot off
-    pilot(w, 0.1, computer=c)
-    assert c.mode is None
+    pilot(w, 5, computer=c)
+    assert abs(w.player.spin) < 0.05
+    for name in ("stop", "along", "hover", "against"):
+        c.choose(w, name)
+        assert c.mode == name
 
 
 def test_first_level_can_be_flown_with_the_keys_alone():
@@ -4702,22 +4650,23 @@ def test_first_level_can_be_flown_with_the_keys_alone():
         rise, side, high = p.vel @ up, p.vel @ right, r - home.radius - 3
         if phase == "climb" and rise > 48:
             phase = "orbit"
-        if phase == "orbit" and w.mission.stage == 1 and up[1] > 0.3 and p.pos[0] - w.base.pos[0] > -120:
+        if phase == "orbit" and w.mission.stage == 1 and up[1] > 0.3 and p.pos[0] - w.base.pos[0] > -300:
             phase = "land"
         if phase == "climb":
             nose, burn = up, True
         elif phase == "orbit":
             lean = np.clip(-0.03 * rise, -0.5, 0.5) if high > 150 or rise < 0 else 0
             nose, burn = right + up * lean, side < home.orbit_speed(r)
+            extra = rise - np.clip(0.05 * (250 - high), -10, 5)
+            if not burn and abs(extra) > 5:          # stay at about the same height
+                nose, burn = -up * np.sign(extra), True
         elif abs(side) > 6:
             nose, burn = -right * np.sign(side) + up * (0.45 if rise < -5 else 0), True
         else:
             nose, burn = up - right * np.clip(side * 0.06, -0.3, 0.3), rise < -math.sqrt(5 * max(0, high - 10)) - 3
         off = (math.atan2(-nose[0], nose[1]) - p.angle + math.pi) % (2 * math.pi) - math.pi
         keys = []
-        if abs(p.spin) > 0.06 and (abs(off) < 0.12 or off * p.spin < 0 or abs(off) < p.spin ** 2 / 8):
-            keys = ["turn right" if p.spin > 0 else "turn left"]
-        elif abs(off) > 0.12:
+        if abs(off) > 0.04 + p.spin ** 2 / 4:          # auto-balance stops the turn once the key is let go
             keys = ["turn left" if off > 0 else "turn right"]
         pilot(w, 0.1, ",".join(keys + ["forward"] * bool(burn and abs(off) < 0.5)), c)
         if w.mission.done or w.player is None:
@@ -4728,7 +4677,7 @@ def test_first_level_can_be_flown_with_the_keys_alone():
 def test_parts_unlock_by_level_and_running_careers_keep_theirs():
     gains = {key: set(step[0]) for key, step in career.STEPS.items()}
     last = [level.missions[-1].key for level in missions.CHAPTERS]
-    assert "balance" in gains[last[0]] and "hover" in gains[last[1]] and {"tractor", "trajectory"} <= gains[last[2]]
+    assert "side" in gains[last[0]] and "field" in gains[last[1]] and "tractor" in gains[last[2]]
     assert {key for key, new in gains.items() if new} - set(last) == {"trip", "rust"}        # only what the next boss needs
     parts.SAVE_DIR.mkdir(exist_ok=True)
     (parts.SAVE_DIR / career.FILE).write_text(json.dumps({"version": 2, "on": True, "done": ["rocks", "lap"], "ship": None}))
@@ -4737,7 +4686,7 @@ def test_parts_unlock_by_level_and_running_careers_keep_theirs():
     c.win(missions.MISSIONS[2])
     c = career.Career()
     assert {"side", "gyro", "ram"} <= c.unlocked()
-    assert "side" not in c.win(missions.MISSIONS[3]) and "balance" in c.fresh
+    assert "side" not in c.win(missions.MISSIONS[3]) and "laser" in c.fresh
     c.restart()
     assert c.unlocked() == career.START
 

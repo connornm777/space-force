@@ -25,6 +25,6 @@
   {"kind": "shock", "x": -1, "y": -5, "rot": 0, "keys": [], "toggle": false, "layout": 7},
   {"kind": "shock", "x": 1, "y": -4, "rot": 0, "keys": [], "toggle": false, "layout": 7},
   {"kind": "shock", "x": 1, "y": -5, "rot": 0, "keys": [], "toggle": false, "layout": 7},
-  {"kind": "balance", "x": -1, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
-  {"kind": "hover", "x": 1, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 8}
+  {"kind": "strut", "x": -1, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 8},
+  {"kind": "strut", "x": 1, "y": 1, "rot": 0, "keys": [], "toggle": false, "layout": 8}
 ]

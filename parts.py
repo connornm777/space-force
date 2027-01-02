@@ -28,18 +28,18 @@ OLD_ENGINE_KEYS = set("wasdqe")   # engines used to need keys like these; now th
 
 # Usual keys are all under the left hand, as the right one is on the mouse. Designs saved before
 # that get the new keys, unless the ship already uses them for something else.
-LAYOUT = 8                         # saved with every part; the oldest designs have none
+LAYOUT = 9                         # saved with every part; the oldest designs have none
 OLD_KEYS = {"laser": "l", "missile": "m", "ion": "i"}         # before layout 2
 LEFT_KEYS = "5bgy"
 NOW_FLIGHT_KEYS = "xcz"            # parts could use these before layout 3
 NOW_NUMBERS = {"gun": "f", "laser": "t", "missile": "v"}      # weapon keys before layout 4, now 1, 2 and 3
 
 # What parts that no longer exist turn into when an old design is opened.
-REPLACED = {"turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "drive": "strut", "wormhole": "strut", "booster": "thruster"}
+REPLACED = {"balance": "strut", "hover": "strut", "trajectory": "strut", "turret": "gun", "bomb": "strut", "rcs": "side", "warp": "strut", "drive": "strut", "wormhole": "strut", "booster": "thruster"}
 
 # How the hangar sorts the parts.
 SECTIONS = {"Engines": ("thruster", "side", "ion", "wheel", "warpdrive"), "Fuel and power": ("tank", "battery", "solar"),
-            "Structure": ("strut", "armor", "shock", "ram", "separator"), "Flight computers": ("balance", "hover", "trajectory"), "Control and defence": ("gyro", "field"),
+            "Structure": ("strut", "armor", "shock", "ram", "separator"), "Control and defence": ("gyro", "field"),
             "Weapons": ("gun", "laser", "missile", "rail", "harpoon", "tractor", "plasma"), "Weapon storage": ("ammo", "rack", "slugs")}
 WEAPONS = {"gun": "guns", "laser": "lasers", "missile": "missiles", "rail": "rail guns", "harpoon": "harpoon", "tractor": "tractor beam",
            "plasma": "plasma"}    # fired with the mouse
@@ -125,14 +125,6 @@ PART_TYPES = {
     "gyro": PartType("Gyroscope", "A heavy wheel that takes up the ship's spin, so the ship turns harder and stays steady "
                      "without burning fuel. Works from anywhere on the ship. When it is full, thrusters have to help.",
                      (150, 130, 200), 1.8, strength=1.5, torque=180.0, spin_room=900.0),
-    "balance": PartType("Balance flight computer", "Stops any spin and holds the heading whenever you are not turning. Its flight key switches it "
-                        "off and on. Without one, the ship keeps spinning until you turn it back.",
-                        (90, 170, 130), 0.3),
-    "hover": PartType("Hover flight computer", "Its flight key stops the ship and holds it still in the air. Then forward climbs and back lands softly.",
-                      (90, 140, 200), 0.3),
-    "trajectory": PartType("Trajectory flight computer", "Put the mouse on a ship, rock or planet and press its flight key. The ship flies there and then "
-                           "stays beside it at its speed.",
-                           (200, 130, 90), 0.3),
     "separator": PartType("Stage separator", "Cuts the weld on its yellow side and pushes the two halves apart.",
                           (70, 74, 84), 0.3, strength=0.6, key="space"),
     "strut": PartType("Strut", "Light and very strong. Shots and asteroids pass over it, and so do your own shots. Use it to brace the ship and to carry weapons clear of it.",
@@ -379,6 +371,8 @@ class Design:
         if before < 8:                              # weapons each had a fixed number
             for p in parts:
                 p.chosen = p.weapon and p.keys not in ([], [p.type.key])
+        if before < 9:                              # C and V were free for a while, and fly the ship again
+            move_keys(parts, "cv")
         return cls(name, parts)
 
     @staticmethod
@@ -477,23 +471,6 @@ def draw_part(surf, part, to_screen, flame=0.0):
         poly(dark, *[(0.3 * x, 0.3 * y) for x, y in ring])
         poly(c, (-0.3, -0.06), (0.3, -0.06), (0.3, 0.06), (-0.3, 0.06))
         poly(c, (-0.06, -0.3), (0.06, -0.3), (0.06, 0.3), (-0.06, 0.3))
-    elif k in ("balance", "hover", "trajectory"):        # a chip with pins and a picture of what it does
-        for n in (-0.3, -0.1, 0.1, 0.3):
-            box(light, n - 0.04, -0.48, n + 0.04, 0.48)
-            box(light, -0.48, n - 0.04, 0.48, n + 0.04)
-        box(dark, -0.4, -0.4, 0.4, 0.4)
-        box((18, 24, 32), -0.32, -0.32, 0.32, 0.32)
-        if k == "balance":
-            box(light, -0.26, -0.03, 0.26, 0.03)
-            poly(light, (-0.12, -0.24), (0.12, -0.24), (0, -0.05))
-            box(light, -0.05, 0.1, 0.05, 0.2)
-        elif k == "hover":
-            box(light, -0.24, -0.25, 0.24, -0.18)
-            poly(light, (-0.2, -0.02), (0, 0.22), (0.2, -0.02), (0.2, -0.12), (0, 0.1), (-0.2, -0.12))
-        else:
-            for u, v in ((-0.24, -0.24), (-0.17, -0.05), (-0.04, 0.09), (0.1, 0.16)):
-                box(light, u - 0.035, v - 0.035, u + 0.035, v + 0.035)
-            poly(light, (0.13, 0.28), (0.28, 0.17), (0.13, 0.06))
     elif k == "harpoon":
         box(dark, -0.4, -0.5, 0.4, 0.0)
         box(c, -0.28, -0.4, 0.28, 0.08)
