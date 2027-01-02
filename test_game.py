@@ -4350,11 +4350,10 @@ def test_gold_in_the_bins_wins(monkeypatch):
     rocks = w.mine.rocks(w)
     assert len(rocks) == mining.ROCKS and w.swarm.most == 0
     assert rocks[0].mass > Asteroid(rocks[0].pos, rocks[0].vel, 3).mass and all(p.gold for p in [rocks[0].piece(rocks[0].pos, rocks[0].vel, 1)])
-    for k, a in enumerate(rocks[:3]):
-        floor, up = w.mine.place(k % 2)
-        a.pos, a.vel = floor + 6 * up, np.zeros(2)
-        run(w, 1.0)
-    assert w.mine.tons == pytest.approx(300) and w.mission.done
+    floor, up = w.mine.place(1)
+    rocks[0].pos, rocks[0].vel = floor + 6 * up, np.zeros(2)
+    run(w, 1.0)
+    assert w.mine.tons == pytest.approx(100) and w.mission.done                    # one is enough
 
 
 def test_lost_gold_is_replaced():

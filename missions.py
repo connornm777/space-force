@@ -15,7 +15,7 @@ from base import PAD
 from craft import perp
 from mothership import Mothership
 
-NEED = 300.0                         # tons of gold to bring home, three whole rocks
+NEED = 100.0                         # tons of gold to bring home, one whole rock
 DONE_FILE = "missions.txt"           # in the saves folder: the missions completed so far
 SAFE_HEIGHT = 150.0                  # an orbit counts if it never gets lower than this
 LAP = math.radians(325)              # a trip round Home counts from here on, so the ends need not meet at the hangar
@@ -336,7 +336,7 @@ def open_mine(world):
 
 def gold_state(world):
     mine = world.mine
-    held = "Drop it in a bin on Oasis" if mine.carried(world) else "Bring gold asteroids from Sahra to the bins on Oasis"
+    held = "Drop it in a bin on Oasis" if mine.carried(world) else "Bring a gold asteroid from Sahra to a bin on Oasis"
     return f"{held}: {min(mine.tons, NEED):.0f} of {NEED:.0f} tons"
 
 
@@ -575,7 +575,7 @@ CHAPTERS = [
     ]),
     Chapter("Level 4", "The hive", [
         Mission("gold", "Gold rush", "This is what the war with the insects is about: rocks full of gold circle Sahra, their planet. Catch "
-                "them with a harpoon or tractor beam and drop them in the bins on the moon Oasis.", "hive",
+                "one with a harpoon or tractor beam and drop it in a bin on the moon Oasis.", "hive",
                 [Goal(gold_state, lambda w: w.mine.tons >= NEED - 0.5, gold_place)], open_mine, ships=["whaler"]),
         Mission("spiders", "Eight legs", "Spiders hop between the rocks around Sahra, latch on to ships and cut them to pieces. Kill eight. "
                 "Ant lions hurl boulders from the ground, so stay high.", "hive",
