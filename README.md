@@ -238,8 +238,8 @@ armed rail guns. Its eyes go out one by one as it weakens. It can also be flown 
 **Black holes.** Fly between the two holes, then feed them asteroids: each one that falls in brings them closer, until they merge into one.
 Next comes a close pass around that hole, and then somebody moves in. All four missions are one flight, without going back to the base.
 
-**Gold rush.** Golden asteroids circle Sahra, the insects' planet, and they are what the war is about. Catch them with a harpoon or
-tractor beam and drop them in either of the two bins on Oasis, next to the hangar. A whole one holds 100 tons and 300 are needed. They are heavy and hard
+**Gold rush.** Golden asteroids circle Sahra, the insects' planet, and they are what the war is about. Catch one with a harpoon or
+tractor beam and drop it in either of the two bins on Oasis, next to the hangar. A whole one holds the 100 tons you need. They are heavy and hard
 to break, and pieces count for what they hold. The ant lions throw boulders at anyone who comes near.
 
 **Eight legs.** Spiders hop between the rocks around Sahra and leap at ships within 240. One that lands on yours cuts through a part in
